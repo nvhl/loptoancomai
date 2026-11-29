@@ -8,11 +8,12 @@
 
 ## 1. Bối cảnh, Mục đích & Lý do xây dựng (Intent & Why)
 
-Cô giáo dạy khối Tự nhiên (khoảng 500 học sinh, chia thành nhiều lớp/ca học) cần một nền tảng riêng thay thế cách giao bài rời rạc trên Azota. Ba động lực cốt lõi của dự án:
+Cô giáo dạy khối Tự nhiên (khoảng 500 học sinh, chia thành nhiều lớp/ca học) cần một nền tảng riêng thay thế cách giao bài rời rạc trên Azota, đồng thời có nhu cầu **chia sẻ nền tảng cho thêm 1 giáo viên nữa cùng sử dụng nhưng tách biệt hoàn toàn học sinh, học liệu và thương hiệu**. Bốn động lực cốt lõi của dự án:
 
-1. **Tổ chức chương trình học bài bản dài hạn:** Thay vì gửi từng đường link bài tập đơn lẻ dễ thất lạc, cô muốn sắp xếp học liệu xuyên suốt theo cấu trúc **Khóa học/Khối → Học kỳ → Chương → Bài học** (dùng chung cho nhiều ca học cùng khối mà không phải tải lại nhiều lần), mỗi bài có đủ lý thuyết, video giảng/chữa bài, đề luyện tập/kiểm tra và lời giải chi tiết.
-2. **Đóng kín học liệu & quản lý sát sao 500 học sinh:** Kho đề, video và lời giải là tài sản chất xám riêng của cô; chỉ học sinh được cô duyệt vào lớp và hoàn tất nghĩa vụ học phí mới truy cập được, chống chia sẻ tài khoản tràn lan và giúp cô lọc nhanh học sinh chưa làm bài.
-3. **Xây dựng thương hiệu cá nhân:** Vận hành trên tên miền riêng, giao diện mang dấu ấn của cô, có trang giới thiệu tuyển sinh, bảng vàng vinh danh, kho đề thi thử miễn phí để thu hút học sinh mới và phiếu báo điểm thương hiệu gửi phụ huynh qua Zalo.
+1. **Đa không gian giáo viên tách biệt hoàn toàn (Multi-Tenant Isolation):** Mỗi giáo viên sở hữu một không gian thương hiệu độc lập (`Tenant`: tên miền/subdomain/đường dẫn riêng, logo, trang chủ, danh sách học sinh, khóa học, đề thi, tài khoản ngân hàng và tệp R2 riêng). Cùng một số điện thoại học sinh nếu học cả 2 cô sẽ có 2 tài khoản độc lập ở 2 không gian, đảm bảo cô A quản lý/reset mật khẩu/chấm bài không bao giờ nhìn thấy hay ảnh hưởng dữ liệu của cô B. Kèm cổng **`SUPER_ADMIN`** để người phát triển tạo/cấp quyền không gian giáo viên mới trên cùng 1 VPS.
+2. **Tổ chức chương trình học bài bản dài hạn:** Trong mỗi không gian giáo viên, học liệu được sắp xếp xuyên suốt theo cấu trúc **Khóa học/Khối → Học kỳ → Chương → Bài học** (dùng chung cho nhiều ca học cùng khối mà không phải tải lại nhiều lần), mỗi bài có đủ lý thuyết, video giảng/chữa bài, đề luyện tập/kiểm tra và lời giải chi tiết.
+3. **Đóng kín học liệu & quản lý sát sao học sinh:** Kho đề, video và lời giải là tài sản chất xám riêng của từng cô; chỉ học sinh được cô duyệt vào lớp và hoàn tất nghĩa vụ học phí mới truy cập được, chống chia sẻ tài khoản tràn lan và giúp cô lọc nhanh học sinh chưa làm bài.
+4. **Xây dựng thương hiệu cá nhân cho từng giáo viên:** Vận hành trên tên miền hoặc subdomain riêng, giao diện mang dấu ấn của từng cô, có trang giới thiệu tuyển sinh, bảng vàng vinh danh, kho đề thi thử miễn phí để thu hút học sinh mới và phiếu báo điểm thương hiệu gửi phụ huynh qua Zalo.
 
 ---
 
@@ -31,6 +32,7 @@ Cô giáo dạy khối Tự nhiên (khoảng 500 học sinh, chia thành nhiều
 - **Không tự lưu trữ file video bài giảng trên máy chủ:** Toàn bộ video nhúng qua YouTube (chế độ *Không công khai / Unlisted*) để tối ưu băng thông bằng 0đ.
 
 ### 2.3. Điều tối kỵ — Nếu xảy ra coi như thất bại (Anti-Goals)
+- **Rò rỉ hoặc lẫn lộn dữ liệu giữa 2 giáo viên (Cross-Tenant Leak):** Cô A tuyệt đối không thể nhìn thấy, tải đề R2, đăng nhập nhầm phiên hay sửa mật khẩu học sinh của Cô B; cùng một SĐT học sinh học cả 2 cô phải hoạt động độc lập ở 2 không gian.
 - **Mất bài làm của học sinh lúc hết giờ hoặc không kịp tải ảnh tự luận phút cuối:** Bài trắc nghiệm phải được lưu nháp chống rớt mạng và phần tự luận phải có cửa sổ bù giờ chụp ảnh riêng sau khi khóa trắc nghiệm.
 - **Báo gian lận oan khi học sinh chụp ảnh nộp bài tự luận:** Mở Camera trên điện thoại làm trình duyệt ẩn đi; hệ thống tuyệt đối không được tính nhầm thao tác hợp lệ này thành vi phạm chuyển tab.
 - **Lộ đáp án/lời giải chéo giữa các ca học hoặc khi chưa hết giờ:** Đáp án đúng và đường dẫn file PDF lời giải phải khóa ở tầng máy chủ (Signed URL) cho tới khi ca học (hoặc tất cả các ca thi lệch ngày) hoàn tất thời gian làm bài + bù giờ nộp ảnh.
@@ -67,17 +69,36 @@ Trong khuôn khổ stack **Next.js (TypeScript) + PostgreSQL (Prisma) + Tailwind
 
 > Các mục đánh dấu **`[Builder's Call]`** là những quyết định kỹ thuật chi tiết do người thiết kế chốt để xử lý triệt để các tình huống biên mà không làm thay đổi yêu cầu sản phẩm đã thống nhất.
 
+### 5.0. Kiến trúc Đa Không gian Giáo viên (`Tenant` Isolation) & `SUPER_ADMIN`
+
+- **Thực thể `Tenant`:** Mỗi giáo viên sở hữu 1 bản ghi `Tenant` độc lập (`id`, `slug` duy nhất như `co-huong`, `co-lan`, `name`, `customDomain` duy nhất tùy chọn như `luyenthicohuong.vn`, `isActive`).
+- **Định danh Không gian (3 tầng ưu tiên — `resolveTenantFromRequest`):**
+  1. **Custom Domain:** Khớp header `x-forwarded-host` / `host` (bỏ cổng) với `Tenant.customDomain`.
+  2. **Subdomain:** `<slug>.<BASE_DOMAIN>` hoặc `<slug>.localhost` (trừ `www` và tên miền gốc).
+  3. **Liên kết chia sẻ chung tên miền (`/t/[slug]`):** Khi chưa gắn tên miền/subdomain riêng, cô gửi link `https://<domain>/t/co-huong`; route này lưu cookie ngữ cảnh `wcb_tenant=<slug>` và điều hướng về trang chủ `/` của đúng cô đó.
+  - `[Builder's Call]` Khi `Tenant.isActive = false`, cả giáo viên và học sinh của không gian đó bị từ chối đăng nhập/duy trì phiên ngay lập tức; chỉ `SUPER_ADMIN` vẫn vào `/super-admin` bình thường để bật/tắt lại.
+- **Cách ly Tài khoản & Dữ liệu 100% theo `tenantId`:**
+  - `UserRole` bổ sung `SUPER_ADMIN` (`tenantId = null`) bên cạnh 3 vai trò gắn chặt `tenantId` (`TEACHER`, `ASSISTANT`, `STUDENT`). Ràng buộc `CHECK` ở PostgreSQL bảo đảm `SUPER_ADMIN` luôn có `tenantId IS NULL` và mọi `TEACHER`/`ASSISTANT`/`STUDENT` luôn có `tenantId IS NOT NULL`.
+  - Bảng `User` dùng khóa duy nhất tổ hợp **`@@unique([tenantId, phone])`** và **`@@unique([tenantId, googleId])`** (kèm partial unique index cho SĐT của `SUPER_ADMIN` khi `tenantId IS NULL`). Cùng một học sinh học cả Cô A và Cô B sẽ có 2 tài khoản hoàn toàn độc lập ở 2 không gian; cô A reset mật khẩu hay import Excel không chạm tới tài khoản bên cô B.
+  - Toàn bộ nghiệp vụ (`SiteSetting`, `Course`, `ClassGroup`, `Exam`, `BankAccount`, `TuitionInvoice`, `HonorEntry`) đều gắn cột `tenantId` bắt buộc. Đường dẫn lưu tệp trên Cloudflare R2 được phân tách theo tiền tố `tenants/<tenantId>/<prefix>/<YYYY>/<MM>/<uuid>.<ext>`, kèm kiểm tra quyền sở hữu `tenantId` trước khi cấp Presigned GET URL.
+- **Phiên Đăng nhập & Google OAuth Đa Tên miền:**
+  - Cookie phiên học viên/giáo viên đặt theo từng không gian (`wcb_session_<slug>`), riêng `SUPER_ADMIN` dùng cookie tách biệt (`wcb_super_session`), đồng thời `validateSessionToken` đối chiếu `session.user.tenantId === activeTenant.id`.
+  - `[Builder's Call]` Luồng Google OAuth sử dụng một `redirect_uri` tập trung duy nhất tại `${APP_URL}/api/auth/google/callback` (để không phải khai báo lại Google Console mỗi khi thêm tên miền riêng cho giáo viên), truyền `state` ký HMAC-SHA256 chứa `{ nonce, tenantId, returnOrigin }` để xác thực đúng không gian và trả người dùng về đúng tên miền/subdomain xuất phát.
+- **Cổng `SUPER_ADMIN` (`/super-admin`):**
+  - Giao diện quản trị riêng dành cho người phát triển/vận hành: xem danh sách các không gian giáo viên, tạo nhanh 1 Không gian mới (tự khởi tạo đồng thời `Tenant` + `SiteSetting` + tài khoản `TEACHER` đầu tiên), chỉnh `slug` / `customDomain`, bật/tắt `isActive`, và đặt lại mật khẩu cho tài khoản `TEACHER`.
+
 ### 5.1. Phân quyền, Tài khoản & Giới hạn 2 thiết bị
 
 - **Vai trò người dùng (`UserRole`):**
-  - `TEACHER`: Cô giáo (quản trị toàn bộ hệ thống). `[Builder's Call]` Khai báo sẵn giá trị `ASSISTANT` trong enum Database để tương lai nếu cô thêm trợ giảng không phải sửa lược đồ gốc, nhưng chưa dựng giao diện phân quyền trợ giảng ở phiên bản đầu.
-  - `STUDENT`: Học sinh chính thức trong các lớp và học sinh ngoài đăng ký làm đề thi thử miễn phí.
+  - `SUPER_ADMIN`: Quản trị nền tảng (`tenantId = null`), chỉ truy cập `/super-admin`, không can thiệp vào việc dạy/chấm bài hàng ngày của các cô.
+  - `TEACHER`: Cô giáo (quản trị toàn bộ không gian `tenantId` của riêng cô). `[Builder's Call]` Khai báo sẵn giá trị `ASSISTANT` trong enum Database để tương lai nếu cô thêm trợ giảng không phải sửa lược đồ gốc, nhưng chưa dựng giao diện phân quyền trợ giảng ở phiên bản đầu.
+  - `STUDENT`: Học sinh chính thức trong các lớp và học sinh ngoài đăng ký làm đề thi thử miễn phí trong không gian của cô.
 - **Đăng ký & Đăng nhập:**
   - Hỗ trợ song song **Số điện thoại + Mật khẩu** (chuẩn hóa SĐT Việt Nam về 10 chữ số `0xxxxxxxxx`, băm mật khẩu bằng `argon2`/`bcryptjs`) và **Google OAuth**.
   - `[Builder's Call]` Học sinh đăng nhập lần đầu qua Google OAuth sẽ qua bước cập nhật nhanh **Họ và tên thật + Số điện thoại + Trường/Khối** trước khi vào lớp để cô luôn có SĐT liên hệ và tự khớp khi Import Excel.
-- **Vào lớp & Quản lý danh sách 500 học sinh:**
-  - **Cách 1 (Học sinh tự tham gia):** Học sinh nhập `Mã Lớp` (`joinCode` trên `ClassGroup`, VD `TOAN12A`) → tạo bản ghi `Enrollment` ở trạng thái `PENDING` chờ cô duyệt (hoặc `ACTIVE` nếu lớp bật tự động duyệt). Cô có nút **Duyệt tất cả** và **Duyệt từng em**.
-  - **Cách 2 (Cô Import từ Excel):** Cô tải file `.xlsx` gồm `Họ tên`, `Số điện thoại`, `Trường/Lớp` (tùy chọn), `Mật khẩu ban đầu` (để trống mặc định là `123456` kèm cờ `mustChangePassword = true`). Nếu SĐT đã tồn tại, tự động gắn tài khoản đó vào `ClassGroup` với trạng thái `ACTIVE`.
+- **Vào lớp & Quản lý danh sách học sinh (theo từng `tenantId`):**
+  - **Cách 1 (Học sinh tự tham gia):** Học sinh nhập `Mã Lớp` (`joinCode` trên `ClassGroup`, duy nhất trong phạm vi `tenantId`, VD `TOAN12A`) → tạo bản ghi `Enrollment` ở trạng thái `PENDING` chờ cô duyệt (hoặc `ACTIVE` nếu lớp bật tự động duyệt). Cô có nút **Duyệt tất cả** và **Duyệt từng em**.
+  - **Cách 2 (Cô Import từ Excel):** Cô tải file `.xlsx` gồm `Họ tên`, `Số điện thoại`, `Trường/Lớp` (tùy chọn), `Mật khẩu ban đầu` (để trống mặc định là `123456` kèm cờ `mustChangePassword = true`). Nếu SĐT đã tồn tại **trong cùng không gian `tenantId` của cô**, tự động gắn tài khoản đó vào `ClassGroup` với trạng thái `ACTIVE` (không đụng chạm tài khoản ở không gian cô khác).
   - **Quên mật khẩu:** Nút **Đặt lại mật khẩu (`123456`)** 1-click ngay trên dòng học sinh trong danh sách lớp.
 - **Giới hạn tối đa 2 thiết bị đăng nhập đồng thời:**
   - Lưu phiên đăng nhập trong bảng `Session` (`id`, `userId`, `tokenHash`, `userAgent`, `deviceLabel`, `lastActiveAt`, `expiresAt`).
@@ -98,7 +119,7 @@ Trong khuôn khổ stack **Next.js (TypeScript) + PostgreSQL (Prisma) + Tailwind
 
 ### 5.3. Thương hiệu, Trang chủ công khai & Kho đề thi thử miễn phí
 
-- **Cấu hình thương hiệu (`SiteSetting`):** Tên thương hiệu/Lớp học, Logo, Ảnh chân dung & Tiểu sử cô giáo, Thông báo chiêu sinh, Số Zalo/Facebook liên hệ, Tông màu chủ đạo.
+- **Cấu hình thương hiệu (`SiteSetting` — gắn 1-1 theo `tenantId`):** Tên thương hiệu/Lớp học, Logo, Ảnh chân dung & Tiểu sử cô giáo, Thông báo chiêu sinh, Số Zalo/Facebook liên hệ, Tông màu chủ đạo của riêng cô đó.
 - **Trang chủ công khai (`/`):**
   1. Hồ sơ cô giáo & thành tích giảng dạy.
   2. Danh sách các Lớp/Khóa đang tuyển sinh (nút Đăng ký tham gia).
