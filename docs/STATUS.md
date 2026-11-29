@@ -1,7 +1,7 @@
 # Project Status
 
-- **Current Phase:** Phase 2 — Khóa học (`Course`), Lớp/Ca (`ClassGroup`), Mã lớp, Import Excel & Cây Học liệu (`Term -> Chapter -> Lesson`)
-- **Status:** Phase 1.5 Hoàn thành trên nhánh `feat/phase-1.5-multi-tenant` (sẵn sàng merge về `main`)
+- **Current Phase:** Phase 2 — Khóa học (`Course`), Lớp/Ca (`ClassGroup`), Mã lớp, Import Excel & Cây Học liệu (`Plan ready`)
+- **Status:** Phase 1.5 Đã merge hoàn tất vào `main` (`5bac962`); đã sẵn sàng Plan Phase 2
 - **Last Updated:** 2026-11-29
 
 ## Lộ trình Tổng quan
@@ -48,5 +48,5 @@ npm run build      # Build production standalone (--turbopack)
 
 ## Prompt bắt đầu Phase 2 trong session chat mới
 ```text
-Đọc AGENTS.md, docs/STATUS.md, docs/superpowers/plans/2026-11-29-master-roadmap-and-session-guide.md và docs/superpowers/specs/2026-11-29-web-cham-bai-design.md. Hãy lập kế hoạch chi tiết và triển khai Phase 2 (Khóa học, Lớp/Ca, Mã lớp, Import Excel & Cây Học liệu), đảm bảo mọi dữ liệu mới luôn gắn chặt tenantId và tách biệt theo từng Tenant.
+Đọc AGENTS.md, docs/STATUS.md, docs/superpowers/plans/2026-11-29-phase-2-courses-roster-and-curriculum.md và Mục 5.0, 5.1, 5.2, 5.4 trong docs/superpowers/specs/2026-11-29-web-cham-bai-design.md. Hãy dùng skill subagent-driven-development để thực thi lần lượt từng Task của Phase 2 (Khóa học, Lớp/Ca, Mã lớp, Import Excel & Cây Học liệu), đảm bảo mọi dữ liệu mới luôn gắn chặt tenantId.
 ```
