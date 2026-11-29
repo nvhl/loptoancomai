@@ -14,7 +14,7 @@
 - [ ] **Phase 6:** Thương hiệu Cô giáo, Đề thi thử, Phiếu điểm Zalo, Excel & Docker VPS
 
 ## Kết quả Kiểm thử hiện tại (Phase 1.5)
-- `npm test`: **13/13 files, 107/107 tests passed** (PGlite socket PostgreSQL)
+- `npm test`: **14/14 files, 110/110 tests passed** (PGlite socket PostgreSQL)
 - `npx tsc --noEmit`: **0 errors**
 - `npm run build`: **`next build --turbopack` exited 0** (`.next/standalone` generated; routes `/`, `/t/[slug]`, `/login`, `/register`, `/change-password`, `/complete-profile`, `/admin`, `/student`, `/super-admin`, `/api/super-admin/tenants`, `/api/super-admin/tenants/[id]`)
 
@@ -34,6 +34,7 @@
 - `src/modules/storage/r2.ts`: `validateAndBuildUploadSpec`, `createR2Client`, `createPresignedUpload`, `createPresignedDownloadUrlForTenant`, `UPLOAD_PURPOSES`, `StorageValidationError`
 - `src/modules/super-admin/service.ts`: `listTenants`, `createTeacherTenant`, `updateTenantConfig`, `resetTenantTeacherPassword`, `SuperAdminError`
 - `src/modules/super-admin/http.ts`: `requireSuperAdminApiSession`, `superAdminErrorResponse`
+- `src/modules/super-admin/page-auth.ts`: `requireSuperAdminPageSession`
 - `prisma/seed.ts`: `seedInitialData`, `SeedConfig`, `SeedResult`
 
 ## Lệnh Chạy Local Dev

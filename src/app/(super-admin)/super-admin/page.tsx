@@ -1,4 +1,5 @@
 import { db } from "@/lib/db";
+import { requireSuperAdminPageSession } from "@/modules/super-admin/page-auth";
 import { listTenants } from "@/modules/super-admin/service";
 import {
   TenantManager,
@@ -8,6 +9,7 @@ import {
 export const dynamic = "force-dynamic";
 
 export default async function SuperAdminPage() {
+  await requireSuperAdminPageSession();
   const tenants = await listTenants(db);
 
   const serializedTenants: SerializedTenantItem[] = tenants.map((tenant) => ({

@@ -1,10 +1,8 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
-import { redirect } from "next/navigation";
 import { ShieldCheck } from "lucide-react";
 import { LogoutButton } from "@/app/(auth)/_components/LogoutButton";
-import { getCurrentSuperSession } from "@/modules/auth/cookies";
-import { resolveAccessRedirect } from "@/modules/auth/guards";
+import { requireSuperAdminPageSession } from "@/modules/super-admin/page-auth";
 
 export const dynamic = "force-dynamic";
 
@@ -13,15 +11,7 @@ export default async function SuperAdminLayout({
 }: {
   children: ReactNode;
 }) {
-  const session = await getCurrentSuperSession();
-  const redirectPath = resolveAccessRedirect({
-    user: session?.user ?? null,
-    pathname: "/super-admin",
-  });
-
-  if (redirectPath || !session) {
-    redirect(redirectPath ?? "/login?mode=super-admin");
-  }
+  const session = await requireSuperAdminPageSession();
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900">
