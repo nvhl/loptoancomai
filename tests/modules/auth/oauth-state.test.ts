@@ -7,6 +7,7 @@ import {
   signOAuthHandoff,
   verifyOAuthHandoff,
   isAllowedReturnOrigin,
+  resolveSafeErrorOrigin,
 } from "@/modules/auth/oauth-state";
 
 const SECRET = "super-secret-session-key-at-least-32-chars";
@@ -247,6 +248,79 @@ describe("Google OAuth HMAC state, handoff tokens & origin validation", () => {
           "webchambai.vn"
         )
       ).toBe(false);
+    });
+  });
+
+  describe("resolveSafeErrorOrigin", () => {
+    const tenant = {
+      slug: "co-huong",
+      customDomain: "luyenthicohuong.vn",
+    };
+
+    it("keeps appUrl and verified tenant origins while falling back to appUrl for untrusted hosts", () => {
+      expect(
+        resolveSafeErrorOrigin(
+          "https://webchambai.vn",
+          null,
+          "https://webchambai.vn",
+          "webchambai.vn"
+        )
+      ).toBe("https://webchambai.vn");
+
+      expect(
+        resolveSafeErrorOrigin(
+          "https://co-huong.webchambai.vn",
+          tenant,
+          "https://webchambai.vn",
+          "webchambai.vn"
+        )
+      ).toBe("https://co-huong.webchambai.vn");
+
+      expect(
+        resolveSafeErrorOrigin(
+          "https://luyenthicohuong.vn",
+          tenant,
+          "https://webchambai.vn",
+          "webchambai.vn"
+        )
+      ).toBe("https://luyenthicohuong.vn");
+
+      // Untrusted X-Forwarded-Host must fall back to appUrl even when tenant is null or active
+      expect(
+        resolveSafeErrorOrigin(
+          "https://evil.com",
+          null,
+          "https://webchambai.vn",
+          "webchambai.vn"
+        )
+      ).toBe("https://webchambai.vn");
+
+      expect(
+        resolveSafeErrorOrigin(
+          "https://evil.com",
+          tenant,
+          "https://webchambai.vn",
+          "webchambai.vn"
+        )
+      ).toBe("https://webchambai.vn");
+
+      expect(
+        resolveSafeErrorOrigin(
+          "https://co-lan.webchambai.vn",
+          tenant,
+          "https://webchambai.vn",
+          "webchambai.vn"
+        )
+      ).toBe("https://webchambai.vn");
+
+      expect(
+        resolveSafeErrorOrigin(
+          "https://co-huong.webchambai.vn",
+          null,
+          "https://webchambai.vn",
+          "webchambai.vn"
+        )
+      ).toBe("https://webchambai.vn");
     });
   });
 });

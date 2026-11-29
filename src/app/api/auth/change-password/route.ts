@@ -7,7 +7,10 @@ import {
 } from "@/modules/auth/cookies";
 import { getDefaultHome, resolveAccessRedirect } from "@/modules/auth/guards";
 import { authErrorResponse, parseJsonBody } from "@/modules/auth/http";
-import { changeUserPassword } from "@/modules/auth/service";
+import {
+  TenantDisabledError,
+  changeUserPassword,
+} from "@/modules/auth/service";
 import { resolveTenantFromRequest } from "@/modules/tenant/resolve";
 
 const changePasswordSchema = z.object({
@@ -31,14 +34,16 @@ export async function POST(request: Request) {
     let session = null;
     if (parsed.scope === "super_admin") {
       session = await getCurrentSuperSession();
-    } else if (parsed.scope === "tenant") {
-      const { tenant } = await resolveTenantFromRequest(request);
-      session = await getCurrentTenantSession(tenant);
     } else {
       const { tenant } = await resolveTenantFromRequest(request);
-      session =
-        (tenant ? await getCurrentTenantSession(tenant) : null) ??
-        (await getCurrentSuperSession());
+      if (tenant) {
+        if (!tenant.isActive) {
+          throw new TenantDisabledError();
+        }
+        session = await getCurrentTenantSession(tenant);
+      } else if (parsed.scope === undefined) {
+        session = await getCurrentSuperSession();
+      }
     }
 
     if (!session) {

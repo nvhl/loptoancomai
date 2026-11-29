@@ -91,7 +91,7 @@ export function readCookieFromHeader(
 }
 
 export function getOAuthRuntimeConfig(request: Request): OAuthRuntimeConfig {
-  const requestOrigin = resolveRequestOrigin(request);
+  const fallbackAppOrigin = new URL(request.url).origin;
 
   try {
     const env = getEnv();
@@ -104,12 +104,12 @@ export function getOAuthRuntimeConfig(request: Request): OAuthRuntimeConfig {
     };
   } catch {
     const rawAppUrl = process.env.APP_URL?.trim();
-    let appUrl = requestOrigin;
+    let appUrl = fallbackAppOrigin;
     if (rawAppUrl) {
       try {
         appUrl = new URL(rawAppUrl).origin;
       } catch {
-        appUrl = requestOrigin;
+        appUrl = fallbackAppOrigin;
       }
     }
 

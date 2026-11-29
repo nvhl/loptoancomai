@@ -317,3 +317,37 @@ export function isAllowedReturnOrigin(
   const subSlug = extractSubdomainSlug(parsedReturn.host, baseDomain);
   return subSlug !== null && subSlug === tenant.slug;
 }
+
+export function resolveSafeErrorOrigin(
+  origin: string,
+  tenant: Pick<ResolvedTenant, "slug" | "customDomain"> | null,
+  appUrl: string,
+  baseDomain?: string
+): string {
+  let safeAppUrl: string;
+  try {
+    safeAppUrl = new URL(appUrl).origin;
+  } catch {
+    return appUrl;
+  }
+
+  let parsedOrigin: URL;
+  try {
+    parsedOrigin = new URL(origin);
+  } catch {
+    return safeAppUrl;
+  }
+
+  if (parsedOrigin.origin === safeAppUrl && parsedOrigin.origin === origin) {
+    return safeAppUrl;
+  }
+
+  if (
+    tenant !== null &&
+    isAllowedReturnOrigin(origin, tenant, safeAppUrl, baseDomain)
+  ) {
+    return origin;
+  }
+
+  return safeAppUrl;
+}

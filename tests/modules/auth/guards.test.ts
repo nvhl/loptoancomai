@@ -53,7 +53,16 @@ describe("auth route guards (multi-tenant & SUPER_ADMIN)", () => {
       mustChangePassword: true,
     });
     expect(resolveAccessRedirect({ user: superAdmin, pathname: "/super-admin" })).toBe(
-      "/change-password"
+      "/change-password?mode=super-admin"
+    );
+    expect(resolveAccessRedirect({ user: superAdmin, pathname: "/login" })).toBe(
+      "/change-password?mode=super-admin"
+    );
+    expect(resolveAccessRedirect({ user: superAdmin, pathname: "/admin" })).toBe(
+      "/change-password?mode=super-admin"
+    );
+    expect(resolveAccessRedirect({ user: superAdmin, pathname: "/student" })).toBe(
+      "/change-password?mode=super-admin"
     );
     expect(resolveAccessRedirect({ user: superAdmin, pathname: "/change-password" })).toBeNull();
   });

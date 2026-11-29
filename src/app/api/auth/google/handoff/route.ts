@@ -16,6 +16,7 @@ import {
 import {
   constantTimeStringEqual,
   isAllowedReturnOrigin,
+  resolveSafeErrorOrigin,
   verifyOAuthHandoff,
 } from "@/modules/auth/oauth-state";
 import {
@@ -43,9 +44,16 @@ export async function GET(request: Request) {
   const reqUrl = new URL(request.url);
   const origin = resolveRequestOrigin(request);
   const { appUrl, baseDomain, sessionSecret } = getOAuthRuntimeConfig(request);
+  const { tenant } = await resolveTenantFromRequest(request);
+  const safeErrorOrigin = resolveSafeErrorOrigin(
+    origin,
+    tenant,
+    appUrl,
+    baseDomain
+  );
 
   if (!sessionSecret) {
-    return buildHandoffErrorRedirect(origin, "google_not_configured");
+    return buildHandoffErrorRedirect(safeErrorOrigin, "google_not_configured");
   }
 
   const rawToken = reqUrl.searchParams.get("token");
@@ -60,17 +68,16 @@ export async function GET(request: Request) {
     !savedNonce ||
     !constantTimeStringEqual(payload.nonce, savedNonce)
   ) {
-    return buildHandoffErrorRedirect(origin, "google_invalid_state");
+    return buildHandoffErrorRedirect(safeErrorOrigin, "google_invalid_state");
   }
 
-  const { tenant } = await resolveTenantFromRequest(request);
   if (
     !tenant ||
     !tenant.isActive ||
     tenant.id !== payload.tenantId ||
     !isAllowedReturnOrigin(origin, tenant, appUrl, baseDomain)
   ) {
-    return buildHandoffErrorRedirect(origin, "tenant_unavailable");
+    return buildHandoffErrorRedirect(safeErrorOrigin, "tenant_unavailable");
   }
 
   try {
@@ -105,12 +112,12 @@ export async function GET(request: Request) {
     return response;
   } catch (error) {
     if (error instanceof TenantDisabledError) {
-      return buildHandoffErrorRedirect(origin, "tenant_unavailable");
+      return buildHandoffErrorRedirect(safeErrorOrigin, "tenant_unavailable");
     }
     if (error instanceof AccountDisabledError) {
-      return buildHandoffErrorRedirect(origin, "account_disabled");
+      return buildHandoffErrorRedirect(safeErrorOrigin, "account_disabled");
     }
     console.error("Google OAuth handoff error:", error);
-    return buildHandoffErrorRedirect(origin, "google_auth_failed");
+    return buildHandoffErrorRedirect(safeErrorOrigin, "google_auth_failed");
   }
 }

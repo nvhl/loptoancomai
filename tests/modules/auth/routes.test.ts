@@ -6,6 +6,7 @@ import {
   OAUTH_STATE_COOKIE_NAME,
   SUPER_SESSION_COOKIE_NAME,
   getTenantSessionCookieName,
+  resolveChangePasswordSession,
 } from "@/modules/auth/cookies";
 import {
   createSession,
@@ -423,6 +424,199 @@ describe("auth API routes & multi-domain Google OAuth", () => {
       expect(completeBody.user.tenantId).toBe(tenant.id);
       expect(completeBody.redirectTo).toBe("/student");
     });
+
+    it("prevents forced password-change deadlock/misrouting when both tenant and SUPER_ADMIN cookies exist", async () => {
+      const activeTenant = await createTenant({
+        slug: "co-huong",
+        name: "Cô Hương",
+        isActive: true,
+      });
+      const disabledTenant = await createTenant({
+        slug: "co-locked-cp",
+        name: "Cô Locked",
+        isActive: false,
+      });
+
+      const student = await db.user.create({
+        data: {
+          tenantId: activeTenant.id,
+          phone: "0912345777",
+          passwordHash: await hashPassword("StudentPass1"),
+          fullName: "HS Dual Cookie",
+          role: UserRole.STUDENT,
+          mustChangePassword: true,
+        },
+      });
+      const superAdmin = await db.user.create({
+        data: {
+          tenantId: null,
+          phone: "0900000777",
+          passwordHash: await hashPassword("SuperPass1"),
+          fullName: "SA Must Change",
+          role: UserRole.SUPER_ADMIN,
+          mustChangePassword: true,
+        },
+      });
+      createdUserIds.push(student.id, superAdmin.id);
+
+      // Login as SUPER_ADMIN with mustChangePassword: true -> redirects to /change-password?mode=super-admin
+      const superLoginRes = await loginPost(
+        new Request("https://webchambai.vn/api/auth/login", {
+          method: "POST",
+          headers: {
+            host: "webchambai.vn",
+            cookie: `${TENANT_COOKIE_NAME}=co-huong`,
+            "content-type": "application/json",
+          },
+          body: JSON.stringify({
+            phone: "0900000777",
+            password: "SuperPass1",
+            scope: "super_admin",
+          }),
+        })
+      );
+      expect(superLoginRes.status).toBe(200);
+      const superLoginBody = (await superLoginRes.json()) as {
+        redirectTo: string;
+      };
+      expect(superLoginBody.redirectTo).toBe("/change-password?mode=super-admin");
+
+      const sStudent = await createSession(db, {
+        userId: student.id,
+        tenantId: activeTenant.id,
+        role: UserRole.STUDENT,
+      });
+      const sSuper = await createSession(db, {
+        userId: superAdmin.id,
+        tenantId: null,
+        role: UserRole.SUPER_ADMIN,
+      });
+
+      mockCookies.mockResolvedValue({
+        get: (name: string) => {
+          if (name === SUPER_SESSION_COOKIE_NAME) {
+            return { value: sSuper.rawToken };
+          }
+          if (name === getTenantSessionCookieName("co-huong")) {
+            return { value: sStudent.rawToken };
+          }
+          return undefined;
+        },
+      });
+
+      // Page session resolution with ?mode=super-admin MUST select SUPER_ADMIN even when active tenant + student cookie exist
+      const saCtx = await resolveChangePasswordSession({
+        mode: "super-admin",
+        tenant: activeTenant,
+      });
+      expect(saCtx.scope).toBe("super_admin");
+      expect(saCtx.redirectTo).toBeNull();
+      expect(saCtx.session?.user.id).toBe(superAdmin.id);
+
+      // Page session resolution WITHOUT mode on active tenant selects student (NOT superAdmin)
+      const studentCtx = await resolveChangePasswordSession({
+        mode: undefined,
+        tenant: activeTenant,
+      });
+      expect(studentCtx.scope).toBe("tenant");
+      expect(studentCtx.redirectTo).toBeNull();
+      expect(studentCtx.session?.user.id).toBe(student.id);
+
+      // Disabled tenant WITHOUT mode=super-admin MUST NOT fall back to superSession
+      const disabledCtx = await resolveChangePasswordSession({
+        mode: undefined,
+        tenant: disabledTenant,
+      });
+      expect(disabledCtx.session).toBeNull();
+      expect(disabledCtx.redirectTo).toBe("/login?error=tenant_unavailable");
+
+      // Disabled tenant WITH mode=super-admin still lets SUPER_ADMIN change password
+      const disabledSaCtx = await resolveChangePasswordSession({
+        mode: "super-admin",
+        tenant: disabledTenant,
+      });
+      expect(disabledSaCtx.scope).toBe("super_admin");
+      expect(disabledSaCtx.redirectTo).toBeNull();
+      expect(disabledSaCtx.session?.user.id).toBe(superAdmin.id);
+
+      // API change-password WITHOUT scope on disabled tenant MUST NOT fall back to wcb_super_session
+      const disabledApiRes = await changePasswordPost(
+        new Request("https://co-locked-cp.webchambai.vn/api/auth/change-password", {
+          method: "POST",
+          headers: {
+            host: "co-locked-cp.webchambai.vn",
+            "content-type": "application/json",
+          },
+          body: JSON.stringify({
+            currentPassword: "SuperPass1",
+            newPassword: "NewSuperPass2",
+          }),
+        })
+      );
+      expect(disabledApiRes.status).toBe(403);
+      expect(await disabledApiRes.json()).toMatchObject({
+        code: "TENANT_DISABLED",
+      });
+
+      // API change-password WITHOUT scope on active tenant with ONLY super session cookie MUST NOT fall back to wcb_super_session
+      mockCookies.mockResolvedValue({
+        get: (name: string) =>
+          name === SUPER_SESSION_COOKIE_NAME ? { value: sSuper.rawToken } : undefined,
+      });
+      const activeTenantNoStudentRes = await changePasswordPost(
+        new Request("https://co-huong.webchambai.vn/api/auth/change-password", {
+          method: "POST",
+          headers: {
+            host: "co-huong.webchambai.vn",
+            "content-type": "application/json",
+          },
+          body: JSON.stringify({
+            currentPassword: "SuperPass1",
+            newPassword: "NewSuperPass2",
+          }),
+        })
+      );
+      expect(activeTenantNoStudentRes.status).toBe(401);
+
+      // API change-password WITH scope: "super_admin" updates SUPER_ADMIN password even with dual cookies & active tenant host
+      mockCookies.mockResolvedValue({
+        get: (name: string) => {
+          if (name === SUPER_SESSION_COOKIE_NAME) {
+            return { value: sSuper.rawToken };
+          }
+          if (name === getTenantSessionCookieName("co-huong")) {
+            return { value: sStudent.rawToken };
+          }
+          return undefined;
+        },
+      });
+      const superApiRes = await changePasswordPost(
+        new Request("https://webchambai.vn/api/auth/change-password", {
+          method: "POST",
+          headers: {
+            host: "webchambai.vn",
+            cookie: `${TENANT_COOKIE_NAME}=co-huong`,
+            "content-type": "application/json",
+          },
+          body: JSON.stringify({
+            currentPassword: "SuperPass1",
+            newPassword: "NewSuperPass2",
+            scope: "super_admin",
+          }),
+        })
+      );
+      expect(superApiRes.status).toBe(200);
+      expect(await superApiRes.json()).toEqual({
+        ok: true,
+        redirectTo: "/super-admin",
+      });
+
+      // Confirm student's mustChangePassword was untouched while SUPER_ADMIN's was cleared
+      const studentAfter = await db.user.findUnique({ where: { id: student.id } });
+      const superAfter = await db.user.findUnique({ where: { id: superAdmin.id } });
+      expect(studentAfter?.mustChangePassword).toBe(true);
+      expect(superAfter?.mustChangePassword).toBe(false);
+    });
   });
 
   describe("Multi-domain Google OAuth (/google -> /google/callback -> /google/handoff)", () => {
@@ -661,6 +855,96 @@ describe("auth API routes & multi-domain Google OAuth", () => {
       expect(validated?.user.tenantId).toBe(tenant.id);
       expect(validated?.user.fullName).toBe("HS Custom Domain");
       if (validated) createdUserIds.push(validated.user.id);
+    });
+
+    it("prevents Open Redirect via untrusted X-Forwarded-Host / Host on /api/auth/google and /api/auth/google/handoff error paths", async () => {
+      await createTenant({
+        slug: "co-huong",
+        name: "Cô Hương",
+        isActive: true,
+      });
+
+      // 1. /api/auth/google without tenant cookie + spoofed X-Forwarded-Host -> must redirect to APP_URL, not evil.com
+      const noTenantEvilRes = await googleStartGet(
+        new Request("https://internal:3000/api/auth/google", {
+          headers: {
+            "x-forwarded-host": "evil.com",
+            "x-forwarded-proto": "https",
+          },
+        })
+      );
+      expect(noTenantEvilRes.status).toBe(307);
+      expect(noTenantEvilRes.headers.get("location")).toBe(
+        "https://webchambai.vn/login?error=tenant_unavailable"
+      );
+
+      // 2. /api/auth/google with wcb_tenant cookie + spoofed X-Forwarded-Host -> must redirect to APP_URL, not evil.com
+      const withTenantEvilRes = await googleStartGet(
+        new Request("https://internal:3000/api/auth/google", {
+          headers: {
+            "x-forwarded-host": "evil.com",
+            "x-forwarded-proto": "https",
+            cookie: `${TENANT_COOKIE_NAME}=co-huong`,
+          },
+        })
+      );
+      expect(withTenantEvilRes.status).toBe(307);
+      expect(withTenantEvilRes.headers.get("location")).toBe(
+        "https://webchambai.vn/login?error=tenant_unavailable"
+      );
+
+      // 3. /api/auth/google missing config + spoofed X-Forwarded-Host -> must redirect to APP_URL, not evil.com
+      delete process.env.GOOGLE_CLIENT_ID;
+      const missingConfigEvilRes = await googleStartGet(
+        new Request("https://internal:3000/api/auth/google", {
+          headers: {
+            "x-forwarded-host": "evil.com",
+            "x-forwarded-proto": "https",
+            cookie: `${TENANT_COOKIE_NAME}=co-huong`,
+          },
+        })
+      );
+      expect(missingConfigEvilRes.status).toBe(307);
+      expect(missingConfigEvilRes.headers.get("location")).toBe(
+        "https://webchambai.vn/login?error=google_not_configured"
+      );
+      process.env.GOOGLE_CLIENT_ID = "google-client-id";
+
+      // 4. /api/auth/google/handoff with invalid token + spoofed X-Forwarded-Host -> must redirect to APP_URL
+      const handoffInvalidEvilRes = await googleHandoffGet(
+        new Request(
+          "https://internal:3000/api/auth/google/handoff?token=bad-token",
+          {
+            headers: {
+              "x-forwarded-host": "evil.com",
+              "x-forwarded-proto": "https",
+              cookie: `${TENANT_COOKIE_NAME}=co-huong`,
+            },
+          }
+        )
+      );
+      expect(handoffInvalidEvilRes.status).toBe(307);
+      expect(handoffInvalidEvilRes.headers.get("location")).toBe(
+        "https://webchambai.vn/login?error=google_invalid_state"
+      );
+
+      // 5. /api/auth/google/handoff missing sessionSecret + spoofed X-Forwarded-Host -> must redirect to APP_URL
+      delete process.env.SESSION_SECRET;
+      const handoffNoSecretEvilRes = await googleHandoffGet(
+        new Request(
+          "https://internal:3000/api/auth/google/handoff?token=bad-token",
+          {
+            headers: {
+              "x-forwarded-host": "evil.com",
+              "x-forwarded-proto": "https",
+            },
+          }
+        )
+      );
+      expect(handoffNoSecretEvilRes.status).toBe(307);
+      expect(handoffNoSecretEvilRes.headers.get("location")).toBe(
+        "https://webchambai.vn/login?error=google_not_configured"
+      );
     });
   });
 });

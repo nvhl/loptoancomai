@@ -9,6 +9,7 @@ import {
 import {
   OAUTH_STATE_TTL_SECONDS,
   isAllowedReturnOrigin,
+  resolveSafeErrorOrigin,
   signOAuthState,
 } from "@/modules/auth/oauth-state";
 import { resolveTenantFromRequest } from "@/modules/tenant/resolve";
@@ -19,21 +20,28 @@ export async function GET(request: Request) {
     getOAuthRuntimeConfig(request);
 
   const { tenant } = await resolveTenantFromRequest(request);
+  const safeErrorOrigin = resolveSafeErrorOrigin(
+    returnOrigin,
+    tenant,
+    appUrl,
+    baseDomain
+  );
+
   if (!tenant || !tenant.isActive) {
     return NextResponse.redirect(
-      new URL("/login?error=tenant_unavailable", returnOrigin)
+      new URL("/login?error=tenant_unavailable", safeErrorOrigin)
     );
   }
 
   if (!clientId || !clientSecret || !sessionSecret) {
     return NextResponse.redirect(
-      new URL("/login?error=google_not_configured", returnOrigin)
+      new URL("/login?error=google_not_configured", safeErrorOrigin)
     );
   }
 
   if (!isAllowedReturnOrigin(returnOrigin, tenant, appUrl, baseDomain)) {
     return NextResponse.redirect(
-      new URL("/login?error=tenant_unavailable", appUrl)
+      new URL("/login?error=tenant_unavailable", safeErrorOrigin)
     );
   }
 

@@ -39,7 +39,12 @@ export function resolveAccessRedirect(params: {
   }
 
   if (user.mustChangePassword === true) {
-    return pathname === "/change-password" ? null : "/change-password";
+    if (pathname === "/change-password") {
+      return null;
+    }
+    return user.role === UserRole.SUPER_ADMIN
+      ? "/change-password?mode=super-admin"
+      : "/change-password";
   }
 
   if (user.phone === null) {
