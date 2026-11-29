@@ -1,5 +1,7 @@
 import {
+  AttemptStatus,
   EnrollmentStatus,
+  ExamMode,
   Prisma,
   type PrismaClient,
   UserRole,
@@ -13,6 +15,17 @@ import {
   buildYoutubeEmbedUrl,
   extractYoutubeVideoId,
 } from "@/modules/courses/youtube";
+import { finalizeExpiredOrphanAttempts } from "@/modules/exams/attempts";
+import {
+  type ClassExamAvailability,
+  resolveClassExamWindow,
+} from "@/modules/exams/schedule";
+import { hasPart4Questions, roundScore } from "@/modules/exams/schema";
+import {
+  FINISHED_ATTEMPT_STATUSES,
+  normalizeQuestionsSchemaFromDb,
+  OPEN_ATTEMPT_STATUSES,
+} from "@/modules/exams/student-context";
 import { createPresignedDownloadUrlForTenant } from "@/modules/storage/r2";
 
 const MAX_TITLE_LENGTH = 200;
@@ -20,6 +33,10 @@ const MAX_SORT_ORDER = 2_147_483_647;
 const MAX_R2_KEY_BYTES = 1024;
 const TENANT_ID_PATTERN = /^[A-Za-z0-9_-]+$/;
 const CONTROL_OR_SPACE_REGEX = /[\u0000-\u001F\u007F\s]/;
+const OPEN_STATUS_SET: ReadonlySet<AttemptStatus> = new Set(OPEN_ATTEMPT_STATUSES);
+const FINISHED_STATUS_SET: ReadonlySet<AttemptStatus> = new Set(
+  FINISHED_ATTEMPT_STATUSES
+);
 
 const TERM_SELECT = {
   id: true,
@@ -247,6 +264,23 @@ export interface StudentCurriculumVideo {
   createdAt: Date;
 }
 
+export interface StudentCurriculumExam {
+  id: string;
+  title: string;
+  mode: ExamMode;
+  durationMinutes: number;
+  maxAttempts: number;
+  totalMaxScore: number;
+  hasPart4: boolean;
+  availability: Exclude<ClassExamAvailability, "HIDDEN">;
+  openAt: Date | null;
+  closeAt: Date | null;
+  attemptsUsed: number;
+  hasActiveAttempt: boolean;
+  latestOrBestScore: number | null;
+  latestAttemptStatus: AttemptStatus | null;
+}
+
 export interface StudentCurriculumLesson {
   id: string;
   title: string;
@@ -256,6 +290,7 @@ export interface StudentCurriculumLesson {
   createdAt: Date;
   documents: StudentCurriculumDocument[];
   videos: StudentCurriculumVideo[];
+  exams: StudentCurriculumExam[];
 }
 
 export interface StudentCurriculumChapter {
@@ -1008,13 +1043,96 @@ export async function deleteLessonVideo(
   return { id: videoId, deleted: true };
 }
 
+interface CurriculumExamQueryRow {
+  id: string;
+  title: string;
+  mode: ExamMode;
+  durationMinutes: number;
+  maxAttempts: number;
+  totalMaxScore: number;
+  openAt: Date | null;
+  closeAt: Date | null;
+  questionsSchemaJson: Prisma.JsonValue;
+  classOverrides: Array<{
+    openAt: Date | null;
+    closeAt: Date | null;
+    isHidden: boolean;
+  }>;
+  attempts: Array<{
+    status: AttemptStatus;
+    totalScore: number | null;
+    autoScore: number | null;
+  }>;
+}
+
+function mapStudentCurriculumExams(
+  exams: CurriculumExamQueryRow[],
+  now: Date
+): StudentCurriculumExam[] {
+  const mapped: StudentCurriculumExam[] = [];
+
+  for (const exam of exams) {
+    const window = resolveClassExamWindow(
+      { openAt: exam.openAt, closeAt: exam.closeAt },
+      exam.classOverrides[0] ?? null,
+      now
+    );
+    if (window.availability === "HIDDEN") {
+      continue;
+    }
+
+    const questionsSchema = normalizeQuestionsSchemaFromDb(
+      exam.questionsSchemaJson
+    );
+
+    let attemptsUsed = 0;
+    let hasActiveAttempt = false;
+    let latestOrBestScore: number | null = null;
+
+    for (const attempt of exam.attempts) {
+      if (OPEN_STATUS_SET.has(attempt.status)) {
+        hasActiveAttempt = true;
+      }
+      if (FINISHED_STATUS_SET.has(attempt.status)) {
+        attemptsUsed += 1;
+        const score = attempt.totalScore ?? attempt.autoScore;
+        if (typeof score === "number" && Number.isFinite(score)) {
+          latestOrBestScore =
+            latestOrBestScore === null
+              ? score
+              : Math.max(latestOrBestScore, score);
+        }
+      }
+    }
+
+    mapped.push({
+      id: exam.id,
+      title: exam.title,
+      mode: exam.mode,
+      durationMinutes: exam.durationMinutes,
+      maxAttempts: exam.maxAttempts,
+      totalMaxScore: roundScore(exam.totalMaxScore),
+      hasPart4: hasPart4Questions(questionsSchema),
+      availability: window.availability,
+      openAt: window.openAt,
+      closeAt: window.closeAt,
+      attemptsUsed,
+      hasActiveAttempt,
+      latestOrBestScore,
+      latestAttemptStatus: exam.attempts[0]?.status ?? null,
+    });
+  }
+
+  return mapped;
+}
+
 /**
  * Return the published curriculum tree for an ACTIVE student in an active ClassGroup
  * and published Course, omitting raw R2 keys and masking locked chapter content.
  */
 export async function getStudentCourseCurriculum(
   database: PrismaClient,
-  input: { tenantId: string; userId: string; classGroupId: string }
+  input: { tenantId: string; userId: string; classGroupId: string; now?: Date }
 ): Promise<StudentCourseCurriculum> {
   const tenantId = requireTenantId(input.tenantId);
   const classGroupId = requireEntityId(
@@ -1023,6 +1141,7 @@ export async function getStudentCourseCurriculum(
   );
   const userId =
     typeof input.userId === "string" ? input.userId.trim() : "";
+  const now = input.now ?? new Date();
 
   const classGroup = await database.classGroup.findFirst({
     where: { id: classGroupId, tenantId },
@@ -1101,6 +1220,12 @@ export async function getStudentCourseCurriculum(
     throw new CourseAccessError("Khóa học này chưa được phát hành.");
   }
 
+  await finalizeExpiredOrphanAttempts(database, {
+    tenantId,
+    userId,
+    now,
+  });
+
   const terms = await database.term.findMany({
     where: {
       courseId: classGroup.course.id,
@@ -1151,6 +1276,42 @@ export async function getStudentCourseCurriculum(
                   youtubeUrl: true,
                   sortOrder: true,
                   createdAt: true,
+                },
+              },
+              exams: {
+                where: {
+                  tenantId,
+                  courseId: classGroup.course.id,
+                  isPublished: true,
+                },
+                orderBy: [{ createdAt: "asc" }],
+                select: {
+                  id: true,
+                  title: true,
+                  mode: true,
+                  durationMinutes: true,
+                  maxAttempts: true,
+                  totalMaxScore: true,
+                  openAt: true,
+                  closeAt: true,
+                  questionsSchemaJson: true,
+                  classOverrides: {
+                    where: { classGroupId: classGroup.id },
+                    select: {
+                      openAt: true,
+                      closeAt: true,
+                      isHidden: true,
+                    },
+                  },
+                  attempts: {
+                    where: { userId },
+                    orderBy: [{ startedAt: "desc" }, { createdAt: "desc" }],
+                    select: {
+                      status: true,
+                      totalScore: true,
+                      autoScore: true,
+                    },
+                  },
                 },
               },
             },
@@ -1213,6 +1374,7 @@ export async function getStudentCourseCurriculum(
                   sortOrder: video.sortOrder,
                   createdAt: video.createdAt,
                 })),
+            exams: isLocked ? [] : mapStudentCurriculumExams(lesson.exams, now),
           })),
         };
       }),
