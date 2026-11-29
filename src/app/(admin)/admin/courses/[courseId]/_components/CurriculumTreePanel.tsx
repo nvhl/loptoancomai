@@ -612,21 +612,21 @@ export function CurriculumTreePanel({
 
                   {confirmDelete?.type === "term" &&
                   confirmDelete.id === term.id ? (
-                    <div className="inline-flex items-center gap-1 rounded-md border border-[#FECACA] bg-[#FEF2F2] px-2 py-1">
+                    <div className="inline-flex items-center gap-2 rounded-md border border-[#FECACA] bg-[#FEF2F2] px-2 py-1">
                       <span className="text-xs font-medium text-[#B91C1C]">
                         Xóa học kỳ?
                       </span>
                       <button
                         type="button"
                         onClick={handleConfirmDelete}
-                        className="cursor-pointer rounded bg-[#B91C1C] px-2 py-0.5 text-xs font-medium text-white"
+                        className="min-h-[44px] sm:min-h-[36px] cursor-pointer rounded bg-[#B91C1C] px-2.5 py-1 text-xs font-medium text-white"
                       >
                         Xóa
                       </button>
                       <button
                         type="button"
                         onClick={() => setConfirmDelete(null)}
-                        className="cursor-pointer px-1 text-xs text-[#52525B]"
+                        className="min-h-[44px] sm:min-h-[36px] cursor-pointer px-2 py-1 text-xs text-[#52525B]"
                       >
                         Hủy
                       </button>
@@ -665,10 +665,10 @@ export function CurriculumTreePanel({
                       required
                       value={editTermTitle}
                       onChange={(e) => setEditTermTitle(e.target.value)}
-                      className="mt-1 w-full min-h-[40px] rounded-lg border border-[#E4E3DD] bg-white px-3 py-1.5 text-sm"
+                      className="mt-1 w-full min-h-[44px] rounded-lg border border-[#E4E3DD] bg-white px-3 py-1.5 text-sm"
                     />
                   </div>
-                  <label className="inline-flex min-h-[40px] cursor-pointer items-center gap-2 text-sm text-[#18181B]">
+                  <label className="inline-flex min-h-[44px] cursor-pointer items-center gap-2 text-sm text-[#18181B]">
                     <input
                       type="checkbox"
                       checked={editTermPublished}
@@ -680,14 +680,14 @@ export function CurriculumTreePanel({
                   <button
                     type="submit"
                     disabled={busyKey === `save-term-${term.id}`}
-                    className="min-h-[40px] cursor-pointer rounded-lg bg-[#1D4ED8] px-3.5 py-1.5 text-xs font-medium text-white hover:bg-[#1E40AF]"
+                    className="min-h-[44px] sm:min-h-[36px] cursor-pointer rounded-lg bg-[#1D4ED8] px-3.5 py-1.5 text-xs font-medium text-white hover:bg-[#1E40AF]"
                   >
                     Lưu
                   </button>
                   <button
                     type="button"
                     onClick={() => setEditingTermId(null)}
-                    className="min-h-[40px] cursor-pointer rounded-lg border border-[#E4E3DD] px-3 py-1.5 text-xs font-medium text-[#18181B]"
+                    className="min-h-[44px] sm:min-h-[36px] cursor-pointer rounded-lg border border-[#E4E3DD] px-3 py-1.5 text-xs font-medium text-[#18181B]"
                   >
                     Hủy
                   </button>
@@ -713,11 +713,11 @@ export function CurriculumTreePanel({
                       value={newChapterTitle}
                       onChange={(e) => setNewChapterTitle(e.target.value)}
                       placeholder="Ví dụ: Chương 1. Ứng dụng đạo hàm"
-                      className="mt-1 w-full min-h-[40px] rounded-lg border border-[#E4E3DD] bg-white px-3 py-1.5 text-sm"
+                      className="mt-1 w-full min-h-[44px] rounded-lg border border-[#E4E3DD] bg-white px-3 py-1.5 text-sm"
                     />
                   </div>
                   <div className="flex flex-wrap gap-4">
-                    <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-[#18181B]">
+                    <label className="inline-flex min-h-[44px] cursor-pointer items-center gap-2 text-xs text-[#18181B]">
                       <input
                         type="checkbox"
                         checked={newChapterLocked}
@@ -726,7 +726,7 @@ export function CurriculumTreePanel({
                       />
                       <span>Khóa chương tạm thời</span>
                     </label>
-                    <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-[#18181B]">
+                    <label className="inline-flex min-h-[44px] cursor-pointer items-center gap-2 text-xs text-[#18181B]">
                       <input
                         type="checkbox"
                         checked={newChapterFree}
@@ -740,14 +740,14 @@ export function CurriculumTreePanel({
                     <button
                       type="submit"
                       disabled={busyKey === `create-chapter-${term.id}`}
-                      className="min-h-[38px] cursor-pointer rounded-lg bg-[#1D4ED8] px-3.5 py-1.5 text-xs font-medium text-white hover:bg-[#1E40AF]"
+                      className="min-h-[44px] sm:min-h-[36px] cursor-pointer rounded-lg bg-[#1D4ED8] px-3.5 py-1.5 text-xs font-medium text-white hover:bg-[#1E40AF]"
                     >
                       Lưu chương
                     </button>
                     <button
                       type="button"
                       onClick={() => setAddChapterTermId(null)}
-                      className="min-h-[38px] cursor-pointer rounded-lg border border-[#E4E3DD] bg-white px-3 py-1.5 text-xs font-medium text-[#18181B]"
+                      className="min-h-[44px] sm:min-h-[36px] cursor-pointer rounded-lg border border-[#E4E3DD] bg-white px-3 py-1.5 text-xs font-medium text-[#18181B]"
                     >
                       Hủy
                     </button>
@@ -844,18 +844,18 @@ export function CurriculumTreePanel({
 
                           {confirmDelete?.type === "chapter" &&
                           confirmDelete.id === chapter.id ? (
-                            <div className="inline-flex items-center gap-1 rounded-md border border-[#FECACA] bg-[#FEF2F2] px-2 py-1">
+                            <div className="inline-flex items-center gap-2 rounded-md border border-[#FECACA] bg-[#FEF2F2] px-2 py-1">
                               <button
                                 type="button"
                                 onClick={handleConfirmDelete}
-                                className="cursor-pointer rounded bg-[#B91C1C] px-2 py-0.5 text-xs font-medium text-white"
+                                className="min-h-[44px] sm:min-h-[36px] cursor-pointer rounded bg-[#B91C1C] px-2.5 py-1 text-xs font-medium text-white"
                               >
                                 Xác nhận xóa
                               </button>
                               <button
                                 type="button"
                                 onClick={() => setConfirmDelete(null)}
-                                className="cursor-pointer px-1 text-xs text-[#52525B]"
+                                className="min-h-[44px] sm:min-h-[36px] cursor-pointer px-2 py-1 text-xs text-[#52525B]"
                               >
                                 Hủy
                               </button>
@@ -898,11 +898,11 @@ export function CurriculumTreePanel({
                               onChange={(e) =>
                                 setEditChapterTitle(e.target.value)
                               }
-                              className="mt-1 w-full min-h-[38px] rounded-lg border border-[#E4E3DD] bg-white px-3 py-1.5 text-sm"
+                              className="mt-1 w-full min-h-[44px] rounded-lg border border-[#E4E3DD] bg-white px-3 py-1.5 text-sm"
                             />
                           </div>
                           <div className="flex flex-wrap gap-4 text-xs">
-                            <label className="inline-flex cursor-pointer items-center gap-2">
+                            <label className="inline-flex min-h-[44px] cursor-pointer items-center gap-2">
                               <input
                                 type="checkbox"
                                 checked={editChapterLocked}
@@ -913,7 +913,7 @@ export function CurriculumTreePanel({
                               />
                               <span>Khóa chương</span>
                             </label>
-                            <label className="inline-flex cursor-pointer items-center gap-2">
+                            <label className="inline-flex min-h-[44px] cursor-pointer items-center gap-2">
                               <input
                                 type="checkbox"
                                 checked={editChapterFree}
@@ -924,7 +924,7 @@ export function CurriculumTreePanel({
                               />
                               <span>Học thử</span>
                             </label>
-                            <label className="inline-flex cursor-pointer items-center gap-2">
+                            <label className="inline-flex min-h-[44px] cursor-pointer items-center gap-2">
                               <input
                                 type="checkbox"
                                 checked={editChapterPublished}
@@ -975,7 +975,7 @@ export function CurriculumTreePanel({
                                 setNewLessonTitle(e.target.value)
                               }
                               placeholder="Ví dụ: Bài 1. Tính đơn điệu của hàm số"
-                              className="mt-1 w-full min-h-[38px] rounded-lg border border-[#E4E3DD] bg-white px-3 py-1.5 text-sm"
+                              className="mt-1 w-full min-h-[44px] rounded-lg border border-[#E4E3DD] bg-white px-3 py-1.5 text-sm"
                             />
                           </div>
                           <div>
@@ -994,7 +994,7 @@ export function CurriculumTreePanel({
                               className="mt-1 w-full rounded-lg border border-[#E4E3DD] bg-white px-3 py-1.5 text-sm"
                             />
                           </div>
-                          <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-[#18181B]">
+                          <label className="inline-flex min-h-[44px] cursor-pointer items-center gap-2 text-xs text-[#18181B]">
                             <input
                               type="checkbox"
                               checked={newLessonFree}
@@ -1116,18 +1116,18 @@ export function CurriculumTreePanel({
 
                                   {confirmDelete?.type === "lesson" &&
                                   confirmDelete.id === lesson.id ? (
-                                    <div className="inline-flex items-center gap-1 rounded-md border border-[#FECACA] bg-[#FEF2F2] px-2 py-1">
+                                    <div className="inline-flex items-center gap-2 rounded-md border border-[#FECACA] bg-[#FEF2F2] px-2 py-1">
                                       <button
                                         type="button"
                                         onClick={handleConfirmDelete}
-                                        className="cursor-pointer rounded bg-[#B91C1C] px-2 py-0.5 text-xs font-medium text-white"
+                                        className="min-h-[44px] sm:min-h-[36px] cursor-pointer rounded bg-[#B91C1C] px-2.5 py-1 text-xs font-medium text-white"
                                       >
                                         Xóa
                                       </button>
                                       <button
                                         type="button"
                                         onClick={() => setConfirmDelete(null)}
-                                        className="cursor-pointer px-1 text-xs text-[#52525B]"
+                                        className="min-h-[44px] sm:min-h-[36px] cursor-pointer px-2 py-1 text-xs text-[#52525B]"
                                       >
                                         Hủy
                                       </button>
@@ -1172,7 +1172,7 @@ export function CurriculumTreePanel({
                                       onChange={(e) =>
                                         setEditLessonTitle(e.target.value)
                                       }
-                                      className="mt-1 w-full min-h-[38px] rounded-lg border border-[#E4E3DD] bg-white px-3 py-1.5 text-sm"
+                                      className="mt-1 w-full min-h-[44px] rounded-lg border border-[#E4E3DD] bg-white px-3 py-1.5 text-sm"
                                     />
                                   </div>
                                   <div>
@@ -1193,7 +1193,7 @@ export function CurriculumTreePanel({
                                     />
                                   </div>
                                   <div className="flex flex-wrap gap-4 text-xs">
-                                    <label className="inline-flex cursor-pointer items-center gap-2">
+                                    <label className="inline-flex min-h-[44px] cursor-pointer items-center gap-2">
                                       <input
                                         type="checkbox"
                                         checked={editLessonFree}
@@ -1204,7 +1204,7 @@ export function CurriculumTreePanel({
                                       />
                                       <span>Học thử</span>
                                     </label>
-                                    <label className="inline-flex cursor-pointer items-center gap-2">
+                                    <label className="inline-flex min-h-[44px] cursor-pointer items-center gap-2">
                                       <input
                                         type="checkbox"
                                         checked={editLessonPublished}
@@ -1262,7 +1262,7 @@ export function CurriculumTreePanel({
                                           setDocTitle(e.target.value)
                                         }
                                         placeholder="Để trống sẽ lấy tên tệp"
-                                        className="mt-1 w-full min-h-[38px] rounded-lg border border-[#E4E3DD] bg-white px-3 py-1.5 text-sm"
+                                        className="mt-1 w-full min-h-[44px] rounded-lg border border-[#E4E3DD] bg-white px-3 py-1.5 text-sm"
                                       />
                                     </div>
                                     <div>
@@ -1281,11 +1281,11 @@ export function CurriculumTreePanel({
                                         onChange={(e) =>
                                           setDocFile(e.target.files?.[0] ?? null)
                                         }
-                                        className="mt-1 block w-full min-h-[38px] rounded-lg border border-[#E4E3DD] bg-white px-2.5 py-1 text-xs"
+                                        className="mt-1 block w-full min-h-[44px] rounded-lg border border-[#E4E3DD] bg-white px-2.5 py-1.5 text-xs"
                                       />
                                     </div>
                                   </div>
-                                  <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-[#18181B]">
+                                  <label className="inline-flex min-h-[44px] cursor-pointer items-center gap-2 text-xs text-[#18181B]">
                                     <input
                                       type="checkbox"
                                       checked={docAllowDownload}
@@ -1355,7 +1355,7 @@ export function CurriculumTreePanel({
                                           setVideoTitle(e.target.value)
                                         }
                                         placeholder="Ví dụ: Phần 1 - Lý thuyết trọng tâm"
-                                        className="mt-1 w-full min-h-[38px] rounded-lg border border-[#E4E3DD] bg-white px-3 py-1.5 text-sm"
+                                        className="mt-1 w-full min-h-[44px] rounded-lg border border-[#E4E3DD] bg-white px-3 py-1.5 text-sm"
                                       />
                                     </div>
                                     <div>
@@ -1375,7 +1375,7 @@ export function CurriculumTreePanel({
                                           setVideoUrl(e.target.value)
                                         }
                                         placeholder="https://www.youtube.com/watch?v=..."
-                                        className="mt-1 w-full min-h-[38px] rounded-lg border border-[#E4E3DD] bg-white px-3 py-1.5 text-sm"
+                                        className="mt-1 w-full min-h-[44px] rounded-lg border border-[#E4E3DD] bg-white px-3 py-1.5 text-sm"
                                       />
                                     </div>
                                   </div>
@@ -1437,11 +1437,11 @@ export function CurriculumTreePanel({
 
                                         {confirmDelete?.type === "document" &&
                                         confirmDelete.id === doc.id ? (
-                                          <div className="inline-flex items-center gap-1">
+                                          <div className="inline-flex items-center gap-2">
                                             <button
                                               type="button"
                                               onClick={handleConfirmDelete}
-                                              className="cursor-pointer rounded bg-[#B91C1C] px-2 py-0.5 font-medium text-white"
+                                              className="min-h-[44px] sm:min-h-[32px] cursor-pointer rounded bg-[#B91C1C] px-2.5 py-1 font-medium text-white"
                                             >
                                               Xóa
                                             </button>
@@ -1450,7 +1450,7 @@ export function CurriculumTreePanel({
                                               onClick={() =>
                                                 setConfirmDelete(null)
                                               }
-                                              className="cursor-pointer px-1 text-[#52525B]"
+                                              className="min-h-[44px] sm:min-h-[32px] cursor-pointer px-2 py-1 text-[#52525B]"
                                             >
                                               Hủy
                                             </button>
@@ -1509,11 +1509,11 @@ export function CurriculumTreePanel({
 
                                             {confirmDelete?.type === "video" &&
                                             confirmDelete.id === video.id ? (
-                                              <div className="inline-flex items-center gap-1">
+                                              <div className="inline-flex items-center gap-2">
                                                 <button
                                                   type="button"
                                                   onClick={handleConfirmDelete}
-                                                  className="cursor-pointer rounded bg-[#B91C1C] px-2 py-0.5 font-medium text-white"
+                                                  className="min-h-[44px] sm:min-h-[32px] cursor-pointer rounded bg-[#B91C1C] px-2.5 py-1 font-medium text-white"
                                                 >
                                                   Xóa
                                                 </button>
@@ -1522,7 +1522,7 @@ export function CurriculumTreePanel({
                                                   onClick={() =>
                                                     setConfirmDelete(null)
                                                   }
-                                                  className="cursor-pointer px-1 text-[#52525B]"
+                                                  className="min-h-[44px] sm:min-h-[32px] cursor-pointer px-2 py-1 text-[#52525B]"
                                                 >
                                                   Hủy
                                                 </button>

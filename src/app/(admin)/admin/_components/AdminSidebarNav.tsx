@@ -31,7 +31,7 @@ export function AdminSidebarNav() {
   return (
     <nav
       aria-label="Điều hướng giáo viên"
-      className="flex gap-1 overflow-x-auto md:flex-col md:overflow-visible"
+      className="flex gap-2 overflow-x-auto md:flex-col md:overflow-visible"
     >
       {ADMIN_NAV_ITEMS.map((item) => {
         const Icon = item.icon;

@@ -86,7 +86,7 @@ export default async function AdminDashboardPage() {
           </h2>
           <Link
             href="/admin/courses"
-            className="inline-flex items-center gap-1 text-sm font-medium text-[#1D4ED8] hover:text-[#1E40AF]"
+            className="inline-flex min-h-[44px] sm:min-h-[36px] items-center gap-1.5 text-sm font-medium text-[#1D4ED8] hover:text-[#1E40AF]"
           >
             <span>Xem tất cả</span>
             <ArrowRight className="h-4 w-4" />

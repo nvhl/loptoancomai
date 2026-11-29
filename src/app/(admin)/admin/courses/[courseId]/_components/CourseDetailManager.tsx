@@ -97,7 +97,7 @@ export function CourseDetailManager({ initialCourse }: CourseDetailManagerProps)
       <div className="flex items-center gap-2 text-sm text-[#52525B]">
         <Link
           href="/admin/courses"
-          className="inline-flex min-h-[36px] items-center gap-1.5 font-medium text-[#1D4ED8] hover:text-[#1E40AF]"
+          className="inline-flex min-h-[44px] sm:min-h-[36px] items-center gap-1.5 font-medium text-[#1D4ED8] hover:text-[#1E40AF]"
         >
           <ArrowLeft className="h-4 w-4" />
           <span>Danh sách khóa học</span>

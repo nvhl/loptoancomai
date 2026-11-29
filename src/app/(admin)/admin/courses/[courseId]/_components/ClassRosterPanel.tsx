@@ -1048,14 +1048,14 @@ export function ClassRosterPanel({
                                   onClick={() =>
                                     handleConfirmResetPassword(item.userId)
                                   }
-                                  className="min-h-[36px] cursor-pointer rounded bg-[#1D4ED8] px-2 py-0.5 text-xs font-medium text-white hover:bg-[#1E40AF]"
+                                  className="min-h-[44px] sm:min-h-[36px] cursor-pointer rounded bg-[#1D4ED8] px-2.5 py-1 text-xs font-medium text-white hover:bg-[#1E40AF]"
                                 >
                                   Xác nhận
                                 </button>
                                 <button
                                   type="button"
                                   onClick={() => setConfirmResetUserId(null)}
-                                  className="min-h-[36px] cursor-pointer rounded px-1.5 py-0.5 text-xs font-medium text-[#52525B] hover:text-[#18181B]"
+                                  className="min-h-[44px] sm:min-h-[36px] cursor-pointer rounded px-2 py-1 text-xs font-medium text-[#52525B] hover:text-[#18181B]"
                                 >
                                   Hủy
                                 </button>
