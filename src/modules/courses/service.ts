@@ -3,6 +3,7 @@ import {
   type BankRoutingMode,
   type BillingMode,
   EnrollmentStatus,
+  type ExamMode,
   Prisma,
   type PrismaClient,
 } from "@prisma/client";
@@ -144,6 +145,15 @@ export interface TeacherCourseDetail extends CourseRecord {
           youtubeUrl: string;
           sortOrder: number;
           createdAt: Date;
+        }>;
+        exams: Array<{
+          id: string;
+          title: string;
+          mode: ExamMode;
+          isPublished: boolean;
+          isPublicTrial: boolean;
+          totalMaxScore: number;
+          durationMinutes: number;
         }>;
       }>;
     }>;
@@ -703,6 +713,19 @@ export async function getTeacherCourseDetail(
                       youtubeUrl: true,
                       sortOrder: true,
                       createdAt: true,
+                    },
+                  },
+                  exams: {
+                    where: { tenantId },
+                    orderBy: [{ createdAt: "asc" }],
+                    select: {
+                      id: true,
+                      title: true,
+                      mode: true,
+                      isPublished: true,
+                      isPublicTrial: true,
+                      totalMaxScore: true,
+                      durationMinutes: true,
                     },
                   },
                 },

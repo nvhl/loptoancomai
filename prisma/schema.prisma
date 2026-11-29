@@ -50,6 +50,7 @@ enum SolutionRevealRule {
   AFTER_OWN_GROUP_CLOSE
   AFTER_ALL_GROUPS_CLOSE
   MANUAL
+  ON_PASS_OR_MAX_ATTEMPTS
 }
 
 enum TrueFalseScoringMode {
@@ -290,6 +291,7 @@ model Exam {
   solutionPdfKey          String?
   solutionYoutubeUrl      String?
   solutionRevealRule      SolutionRevealRule   @default(IMMEDIATELY)
+  passScore               Float?
   openAt                  DateTime?
   closeAt                 DateTime?
   durationMinutes         Int                  @default(60)

@@ -1,4 +1,4 @@
-import type { BillingMode, EnrollmentStatus } from "@prisma/client";
+import type { BillingMode, EnrollmentStatus, ExamMode } from "@prisma/client";
 
 export interface ClassGroupSummaryDto {
   id: string;
@@ -57,6 +57,16 @@ export interface LessonVideoDto {
   sortOrder: number;
 }
 
+export interface LessonExamSummaryDto {
+  id: string;
+  title: string;
+  mode: ExamMode;
+  isPublished: boolean;
+  isPublicTrial: boolean;
+  totalMaxScore: number;
+  durationMinutes: number;
+}
+
 export interface LessonDto {
   id: string;
   chapterId: string;
@@ -67,6 +77,7 @@ export interface LessonDto {
   sortOrder: number;
   documents: LessonDocumentDto[];
   videos: LessonVideoDto[];
+  exams: LessonExamSummaryDto[];
 }
 
 export interface ChapterDto {
