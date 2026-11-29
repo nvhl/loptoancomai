@@ -1,11 +1,9 @@
 import {
   AttemptStatus,
-  EnrollmentStatus,
   ExamMode,
   Prisma,
   type PrismaClient,
   SolutionRevealRule,
-  UserRole,
 } from "@prisma/client";
 import { gradeExamObjectiveAnswers } from "@/modules/exams/grading";
 import {
@@ -14,32 +12,28 @@ import {
   ExamNotFoundError,
   ExamValidationError,
 } from "@/modules/exams/errors";
-import { resolveClassExamWindow } from "@/modules/exams/schedule";
 import {
-  type ExamAnswerKey,
-  type ExamQuestionsSchema,
   type StudentAnswersPayload,
   hasPart4Questions,
   studentAnswersPayloadSchema,
 } from "@/modules/exams/schema";
+import {
+  type ExamDbClient,
+  FINISHED_ATTEMPT_STATUSES,
+  OPEN_ATTEMPT_STATUSES,
+  normalizeAnswerKeyFromDb,
+  normalizeQuestionsSchemaFromDb,
+  requireEntityId,
+  requireTenantId,
+  resolveStudentExamContext,
+  verifyActiveStudentInTenant,
+} from "@/modules/exams/student-context";
 
 export const AUTO_SUBMIT_SERVER_GRACE_MS = 30_000;
 export const ORPHAN_FINALIZE_GRACE_MS = 60_000;
 
 const MAX_DRAFT_ENTRIES_PER_PART = 500;
 const MAX_PART3_DRAFT_STRING_LENGTH = 100;
-const TENANT_ID_PATTERN = /^[A-Za-z0-9_-]+$/;
-
-const OPEN_ATTEMPT_STATUSES: AttemptStatus[] = [
-  AttemptStatus.IN_PROGRESS,
-  AttemptStatus.MCQ_LOCKED_UPLOADING_ESSAY,
-];
-
-const FINISHED_ATTEMPT_STATUSES: AttemptStatus[] = [
-  AttemptStatus.SUBMITTED,
-  AttemptStatus.WAITING_ESSAY,
-  AttemptStatus.GRADED,
-];
 
 const ATTEMPT_SESSION_SELECT = {
   id: true,
@@ -58,8 +52,6 @@ const ATTEMPT_SESSION_SELECT = {
   totalScore: true,
   tabSwitchCount: true,
 } as const;
-
-type ExamDbClient = PrismaClient | Prisma.TransactionClient;
 
 type SelectedAttemptSessionRow = Prisma.ExamAttemptGetPayload<{
   select: typeof ATTEMPT_SESSION_SELECT;
@@ -93,88 +85,20 @@ export interface ExamAttemptSessionDto {
   attemptsUsed: number;
 }
 
-function requireTenantId(rawTenantId: string): string {
-  if (typeof rawTenantId !== "string" || !rawTenantId.trim()) {
+function requireOptionalFilterId(
+  raw: string | undefined,
+  fieldLabel: string
+): string | undefined {
+  if (raw === undefined) {
+    return undefined;
+  }
+  if (typeof raw !== "string" || !raw.trim()) {
     throw new ExamValidationError(
-      "Không xác định được không gian giáo viên.",
-      "INVALID_TENANT"
+      `${fieldLabel} không được để trống.`,
+      "INVALID_ID"
     );
   }
-  const trimmed = rawTenantId.trim();
-  if (!TENANT_ID_PATTERN.test(trimmed)) {
-    throw new ExamValidationError(
-      "Không xác định được không gian giáo viên.",
-      "INVALID_TENANT"
-    );
-  }
-  return trimmed;
-}
-
-function requireEntityId(rawId: string, notFoundMessage: string): string {
-  if (typeof rawId !== "string" || !rawId.trim()) {
-    throw new ExamNotFoundError(notFoundMessage);
-  }
-  return rawId.trim();
-}
-
-function normalizeOptionalId(raw: string | null | undefined): string | null {
-  if (raw === undefined || raw === null) {
-    return null;
-  }
-  if (typeof raw !== "string") {
-    throw new ExamValidationError("Mã định danh không hợp lệ.", "INVALID_ID");
-  }
-  const trimmed = raw.trim();
-  return trimmed.length > 0 ? trimmed : null;
-}
-
-function requireStudentUserId(rawUserId: string): string {
-  if (typeof rawUserId !== "string" || !rawUserId.trim()) {
-    throw new ExamAccessError("Bạn không có quyền truy cập phiên làm bài này.");
-  }
-  return rawUserId.trim();
-}
-
-function normalizeQuestionsSchemaFromDb(raw: unknown): ExamQuestionsSchema {
-  const obj =
-    raw && typeof raw === "object" && !Array.isArray(raw)
-      ? (raw as Record<string, unknown>)
-      : {};
-  return {
-    part1: Array.isArray(obj.part1)
-      ? (obj.part1 as ExamQuestionsSchema["part1"])
-      : [],
-    part2: Array.isArray(obj.part2)
-      ? (obj.part2 as ExamQuestionsSchema["part2"])
-      : [],
-    part3: Array.isArray(obj.part3)
-      ? (obj.part3 as ExamQuestionsSchema["part3"])
-      : [],
-    part4: Array.isArray(obj.part4)
-      ? (obj.part4 as ExamQuestionsSchema["part4"])
-      : [],
-  };
-}
-
-function normalizeAnswerKeyFromDb(raw: unknown): ExamAnswerKey {
-  const obj =
-    raw && typeof raw === "object" && !Array.isArray(raw)
-      ? (raw as Record<string, unknown>)
-      : {};
-  return {
-    part1:
-      obj.part1 && typeof obj.part1 === "object" && !Array.isArray(obj.part1)
-        ? (obj.part1 as ExamAnswerKey["part1"])
-        : {},
-    part2:
-      obj.part2 && typeof obj.part2 === "object" && !Array.isArray(obj.part2)
-        ? (obj.part2 as ExamAnswerKey["part2"])
-        : {},
-    part3:
-      obj.part3 && typeof obj.part3 === "object" && !Array.isArray(obj.part3)
-        ? (obj.part3 as ExamAnswerKey["part3"])
-        : {},
-  };
+  return raw.trim();
 }
 
 function normalizeStudentAnswersFromDb(raw: unknown): StudentAnswersPayload {
@@ -231,29 +155,6 @@ function validateDraftAnswersPayload(rawAnswers: unknown): StudentAnswersPayload
     ...(data.part2 !== undefined ? { part2: data.part2 } : {}),
     ...(data.part3 !== undefined ? { part3: data.part3 } : {}),
   };
-}
-
-async function verifyActiveStudentInTenant(
-  database: ExamDbClient,
-  tenantId: string,
-  rawUserId: string
-): Promise<{ id: string }> {
-  const userId = requireStudentUserId(rawUserId);
-  const student = await database.user.findFirst({
-    where: {
-      id: userId,
-      tenantId,
-      isActive: true,
-      role: UserRole.STUDENT,
-    },
-    select: { id: true },
-  });
-  if (!student) {
-    throw new ExamAccessError(
-      "Tài khoản học sinh không hợp lệ hoặc đang bị tạm khóa."
-    );
-  }
-  return student;
 }
 
 function mapAttemptSessionDto(
@@ -349,8 +250,8 @@ export async function finalizeExpiredOrphanAttempts(
   }
 ): Promise<number> {
   const tenantId = requireTenantId(input.tenantId);
-  const examId = normalizeOptionalId(input.examId);
-  const userId = normalizeOptionalId(input.userId);
+  const examId = requireOptionalFilterId(input.examId, "Mã đề thi");
+  const userId = requireOptionalFilterId(input.userId, "Mã học sinh");
   const now = input.now ?? new Date();
   const cutoff = new Date(now.getTime() - ORPHAN_FINALIZE_GRACE_MS);
 
@@ -361,8 +262,8 @@ export async function finalizeExpiredOrphanAttempts(
         tenantId,
         mode: ExamMode.TIMED_EXAM,
       },
-      ...(examId !== null ? { examId } : {}),
-      ...(userId !== null ? { userId } : {}),
+      ...(examId !== undefined ? { examId } : {}),
+      ...(userId !== undefined ? { userId } : {}),
       OR: [
         { essayDeadlineAt: { lt: cutoff } },
         { essayDeadlineAt: null, mcqDeadlineAt: { lt: cutoff } },
@@ -449,204 +350,19 @@ export async function startOrResumeExamAttempt(
     now?: Date;
   }
 ): Promise<ExamAttemptSessionDto> {
-  const tenantId = requireTenantId(input.tenantId);
-  const examId = requireEntityId(
-    input.examId,
-    "Không tìm thấy đề thi trong không gian này."
-  );
-  const requestedClassGroupId = normalizeOptionalId(input.classGroupId);
-  const now = input.now ?? new Date();
-
-  const exam = await database.exam.findFirst({
-    where: { id: examId, tenantId },
-    select: {
-      id: true,
-      tenantId: true,
-      courseId: true,
-      lessonId: true,
-      mode: true,
-      isPublicTrial: true,
-      openAt: true,
-      closeAt: true,
-      durationMinutes: true,
-      hardCutoffAtClose: true,
-      essayUploadGraceMinutes: true,
-      maxAttempts: true,
-      maxTabSwitches: true,
-      autoSubmitOnMaxTab: true,
-      trueFalseScoringMode: true,
-      solutionRevealRule: true,
-      questionsSchemaJson: true,
-      answerKeyJson: true,
-      isPublished: true,
-      course: {
-        select: {
-          id: true,
-          isPublished: true,
-        },
-      },
-      lesson: {
-        select: {
-          id: true,
-          isPublished: true,
-          chapter: {
-            select: {
-              id: true,
-              isPublished: true,
-              unlockLocked: true,
-              term: {
-                select: {
-                  id: true,
-                  isPublished: true,
-                },
-              },
-            },
-          },
-        },
-      },
-    },
-  });
-
-  if (!exam) {
-    throw new ExamNotFoundError("Không tìm thấy đề thi trong không gian này.");
-  }
-  if (!exam.isPublished) {
-    throw new ExamAccessError("Đề thi này hiện chưa được phát hành.");
-  }
-
-  const student = await verifyActiveStudentInTenant(
-    database,
+  const {
     tenantId,
-    input.userId
-  );
+    studentId,
+    now,
+    targetClassGroupId,
+    window,
+    questionsSchema,
+    answerKey,
+    hasPart4,
+    exam,
+  } = await resolveStudentExamContext(database, input);
 
-  const courseGroups = exam.courseId
-    ? await database.classGroup.findMany({
-        where: { courseId: exam.courseId, tenantId },
-        orderBy: [{ createdAt: "asc" }],
-        select: {
-          id: true,
-          isActive: true,
-          examOverrides: {
-            where: { examId: exam.id },
-            select: {
-              openAt: true,
-              closeAt: true,
-              isHidden: true,
-            },
-          },
-        },
-      })
-    : [];
-
-  const overrideByGroupId = new Map<
-    string,
-    { openAt: Date | null; closeAt: Date | null; isHidden: boolean }
-  >();
-  for (const group of courseGroups) {
-    const override = group.examOverrides[0] ?? null;
-    if (override) {
-      overrideByGroupId.set(group.id, override);
-    }
-  }
-
-  let targetClassGroupId: string | null = null;
-
-  if (!exam.isPublicTrial) {
-    if (!exam.courseId || !exam.course || !exam.course.isPublished) {
-      throw new ExamAccessError("Khóa học chứa đề thi này chưa được phát hành.");
-    }
-
-    if (exam.lessonId) {
-      if (
-        !exam.lesson ||
-        !exam.lesson.isPublished ||
-        !exam.lesson.chapter.isPublished ||
-        !exam.lesson.chapter.term.isPublished
-      ) {
-        throw new ExamAccessError("Bài học chứa đề thi này hiện chưa được mở.");
-      }
-      if (exam.lesson.chapter.unlockLocked) {
-        throw new ExamAccessError("Chương học chứa đề thi này đang bị khóa.");
-      }
-    }
-
-    if (requestedClassGroupId !== null) {
-      const enrollment = await database.enrollment.findFirst({
-        where: {
-          userId: student.id,
-          classGroupId: requestedClassGroupId,
-          status: EnrollmentStatus.ACTIVE,
-          classGroup: {
-            tenantId,
-            courseId: exam.courseId,
-            isActive: true,
-          },
-        },
-        select: { classGroupId: true },
-      });
-      if (!enrollment) {
-        throw new ExamAccessError(
-          "Bạn chưa được kích hoạt trong lớp học này để truy cập đề thi."
-        );
-      }
-      targetClassGroupId = enrollment.classGroupId;
-    } else {
-      const activeEnrollments = await database.enrollment.findMany({
-        where: {
-          userId: student.id,
-          status: EnrollmentStatus.ACTIVE,
-          classGroup: {
-            tenantId,
-            courseId: exam.courseId,
-            isActive: true,
-          },
-        },
-        orderBy: [{ joinedAt: "asc" }],
-        select: { classGroupId: true },
-      });
-      if (activeEnrollments.length === 0) {
-        throw new ExamAccessError(
-          "Bạn cần là học sinh đang theo học lớp của khóa học này để truy cập đề thi."
-        );
-      }
-      const visibleEnrollment = activeEnrollments.find(
-        (entry) => overrideByGroupId.get(entry.classGroupId)?.isHidden !== true
-      );
-      targetClassGroupId =
-        (visibleEnrollment ?? activeEnrollments[0]).classGroupId;
-    }
-  } else if (requestedClassGroupId !== null) {
-    const matchedGroup = courseGroups.find(
-      (group) => group.id === requestedClassGroupId && group.isActive
-    );
-    if (!matchedGroup) {
-      throw new ExamNotFoundError(
-        "Không tìm thấy lớp học phù hợp cho đề thi thử này."
-      );
-    }
-    targetClassGroupId = matchedGroup.id;
-  }
-
-  const targetOverride = targetClassGroupId
-    ? (overrideByGroupId.get(targetClassGroupId) ?? null)
-    : null;
-  const window = resolveClassExamWindow(
-    { openAt: exam.openAt, closeAt: exam.closeAt },
-    targetOverride,
-    now
-  );
-
-  if (window.availability === "HIDDEN") {
-    throw new ExamAccessError("Đề thi này hiện đang bị ẩn đối với lớp của bạn.");
-  }
-
-  const questionsSchema = normalizeQuestionsSchemaFromDb(
-    exam.questionsSchemaJson
-  );
-  const answerKey = normalizeAnswerKeyFromDb(exam.answerKeyJson);
-  const hasPart4 = hasPart4Questions(questionsSchema);
-  const lockKey = `exam_attempt:${tenantId}:${exam.id}:${student.id}`;
+  const lockKey = `exam_attempt:${tenantId}:${exam.id}:${studentId}`;
 
   return database.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey})::bigint)`;
@@ -654,14 +370,14 @@ export async function startOrResumeExamAttempt(
     await finalizeExpiredOrphanAttempts(tx, {
       tenantId,
       examId: exam.id,
-      userId: student.id,
+      userId: studentId,
       now,
     });
 
     const openAttempt = await tx.examAttempt.findFirst({
       where: {
         examId: exam.id,
-        userId: student.id,
+        userId: studentId,
         exam: { tenantId },
         status: { in: OPEN_ATTEMPT_STATUSES },
       },
@@ -672,7 +388,7 @@ export async function startOrResumeExamAttempt(
     const attemptsUsed = await tx.examAttempt.count({
       where: {
         examId: exam.id,
-        userId: student.id,
+        userId: studentId,
         exam: { tenantId },
         status: { in: FINISHED_ATTEMPT_STATUSES },
       },
@@ -683,6 +399,7 @@ export async function startOrResumeExamAttempt(
       const shouldAutoLockMcq =
         currentAttempt.status === AttemptStatus.IN_PROGRESS &&
         currentAttempt.mcqDeadlineAt !== null &&
+        currentAttempt.essayDeadlineAt !== null &&
         now.getTime() >
           currentAttempt.mcqDeadlineAt.getTime() + AUTO_SUBMIT_SERVER_GRACE_MS &&
         hasPart4 &&
@@ -702,7 +419,7 @@ export async function startOrResumeExamAttempt(
         const [locked] = await tx.examAttempt.updateManyAndReturn({
           where: {
             id: currentAttempt.id,
-            userId: student.id,
+            userId: studentId,
             status: AttemptStatus.IN_PROGRESS,
             exam: { tenantId },
           },
@@ -756,7 +473,7 @@ export async function startOrResumeExamAttempt(
     const created = await tx.examAttempt.create({
       data: {
         examId: exam.id,
-        userId: student.id,
+        userId: studentId,
         classGroupId: targetClassGroupId,
         status: AttemptStatus.IN_PROGRESS,
         startedAt: now,
@@ -800,7 +517,8 @@ export async function syncExamAttemptDraft(
   const student = await verifyActiveStudentInTenant(
     database,
     tenantId,
-    input.userId
+    input.userId,
+    "Bạn không có quyền truy cập phiên làm bài này."
   );
 
   const attempt = await database.examAttempt.findFirst({

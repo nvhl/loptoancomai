@@ -602,6 +602,47 @@ describe("exam attempts lifecycle, deadlines, draft sync & orphan finalizer", ()
         403
       );
     });
+
+    it("does not auto-lock to MCQ_LOCKED_UPLOADING_ESSAY when attempt essayDeadlineAt is null", async () => {
+      const tenant = await createTenant("no-essay-dl");
+      const student = await createUser({ tenantId: tenant.id });
+      const exam = await createExam(db, {
+        tenantId: tenant.id,
+        title: "Đề không bù giờ tự luận",
+        mode: ExamMode.TIMED_EXAM,
+        isPublicTrial: true,
+        examPdfKey: `tenants/${tenant.id}/exams/2026/12/no-grace.pdf`,
+        durationMinutes: 30,
+        essayUploadGraceMinutes: 5,
+        questionsSchema: questionsWithPart4,
+        answerKey: sampleAnswerKey,
+        isPublished: true,
+      });
+
+      // Seed an attempt explicitly without essayDeadlineAt (e.g. created before grace was enabled)
+      const seeded = await db.examAttempt.create({
+        data: {
+          examId: exam.id,
+          userId: student.id,
+          status: AttemptStatus.IN_PROGRESS,
+          startedAt: new Date("2026-12-01T09:00:00Z"),
+          mcqDeadlineAt: new Date("2026-12-01T09:30:00Z"),
+          essayDeadlineAt: null,
+        },
+      });
+
+      // Between +30s and +60s grace: not orphan-finalized yet, and must NOT enter MCQ_LOCKED_UPLOADING_ESSAY
+      const resumed = await startOrResumeExamAttempt(db, {
+        tenantId: tenant.id,
+        userId: student.id,
+        examId: exam.id,
+        now: new Date("2026-12-01T09:30:45Z"),
+      });
+      expect(resumed.id).toBe(seeded.id);
+      expect(resumed.isResumed).toBe(true);
+      expect(resumed.status).toBe(AttemptStatus.IN_PROGRESS);
+      expect(resumed.essayDeadlineAt).toBeNull();
+    });
   });
 
   describe("syncExamAttemptDraft (Review Focus #1)", () => {
@@ -998,6 +1039,30 @@ describe("exam attempts lifecycle, deadlines, draft sync & orphan finalizer", ()
         where: { id: practiceAttempt.id },
       });
       expect(practiceRow.status).toBe(AttemptStatus.IN_PROGRESS);
+    });
+
+    it("rejects explicit empty or whitespace examId/userId in finalizeExpiredOrphanAttempts", async () => {
+      const tenant = await createTenant("orphan-empty-id");
+
+      await expectError(
+        finalizeExpiredOrphanAttempts(db, {
+          tenantId: tenant.id,
+          examId: "",
+        }),
+        ExamValidationError,
+        400,
+        "INVALID_ID"
+      );
+
+      await expectError(
+        finalizeExpiredOrphanAttempts(db, {
+          tenantId: tenant.id,
+          userId: "   ",
+        }),
+        ExamValidationError,
+        400,
+        "INVALID_ID"
+      );
     });
   });
 

@@ -1,12 +1,9 @@
 import {
-  AttemptStatus,
-  EnrollmentStatus,
   ExamMode,
   Prisma,
   type PrismaClient,
   SolutionRevealRule,
   TrueFalseScoringMode,
-  UserRole,
 } from "@prisma/client";
 import { z } from "zod";
 import {
@@ -20,9 +17,7 @@ import {
 } from "@/modules/exams/errors";
 import {
   type ClassExamAvailability,
-  type ClassGroupOverrideSnapshot,
   evaluateSolutionRevealAccess,
-  resolveClassExamWindow,
   type SolutionRevealAccessResult,
 } from "@/modules/exams/schedule";
 import {
@@ -31,12 +26,20 @@ import {
   hasPart4Questions,
   validateExamQuestionsAndKey,
 } from "@/modules/exams/schema";
+import {
+  FINISHED_ATTEMPT_STATUSES,
+  normalizeAnswerKeyFromDb,
+  normalizeOptionalId,
+  normalizeQuestionsSchemaFromDb,
+  requireEntityId,
+  requireTenantId,
+  resolveStudentExamContext,
+} from "@/modules/exams/student-context";
 import { createPresignedDownloadUrlForTenant } from "@/modules/storage/r2";
 
 const MAX_TITLE_LENGTH = 200;
 const MIN_TITLE_LENGTH = 2;
 const MAX_R2_KEY_BYTES = 1024;
-const TENANT_ID_PATTERN = /^[A-Za-z0-9_-]+$/;
 const CONTROL_OR_SPACE_REGEX = /[\u0000-\u001F\u007F\s]/;
 
 const optionalNullableDateInputSchema = z
@@ -388,41 +391,6 @@ export interface ClassExamOverrideInput {
   isHidden?: boolean;
 }
 
-function requireTenantId(rawTenantId: string): string {
-  if (typeof rawTenantId !== "string" || !rawTenantId.trim()) {
-    throw new ExamValidationError(
-      "Không xác định được không gian giáo viên.",
-      "INVALID_TENANT"
-    );
-  }
-  const trimmed = rawTenantId.trim();
-  if (!TENANT_ID_PATTERN.test(trimmed)) {
-    throw new ExamValidationError(
-      "Không xác định được không gian giáo viên.",
-      "INVALID_TENANT"
-    );
-  }
-  return trimmed;
-}
-
-function requireEntityId(rawId: string, notFoundMessage: string): string {
-  if (typeof rawId !== "string" || !rawId.trim()) {
-    throw new ExamNotFoundError(notFoundMessage);
-  }
-  return rawId.trim();
-}
-
-function normalizeOptionalId(raw: string | null | undefined): string | null {
-  if (raw === undefined || raw === null) {
-    return null;
-  }
-  if (typeof raw !== "string") {
-    throw new ExamValidationError("Mã định danh không hợp lệ.", "INVALID_ID");
-  }
-  const trimmed = raw.trim();
-  return trimmed.length > 0 ? trimmed : null;
-}
-
 function validateExamTitle(raw: string): string {
   if (typeof raw !== "string") {
     throw new ExamValidationError(
@@ -727,48 +695,6 @@ async function resolveExamCourseAndLesson(
   return {
     courseId: lessonCourseId,
     lessonId: lesson.id,
-  };
-}
-
-function normalizeQuestionsSchemaFromDb(raw: unknown): ExamQuestionsSchema {
-  const obj =
-    raw && typeof raw === "object" && !Array.isArray(raw)
-      ? (raw as Record<string, unknown>)
-      : {};
-  return {
-    part1: Array.isArray(obj.part1)
-      ? (obj.part1 as ExamQuestionsSchema["part1"])
-      : [],
-    part2: Array.isArray(obj.part2)
-      ? (obj.part2 as ExamQuestionsSchema["part2"])
-      : [],
-    part3: Array.isArray(obj.part3)
-      ? (obj.part3 as ExamQuestionsSchema["part3"])
-      : [],
-    part4: Array.isArray(obj.part4)
-      ? (obj.part4 as ExamQuestionsSchema["part4"])
-      : [],
-  };
-}
-
-function normalizeAnswerKeyFromDb(raw: unknown): ExamAnswerKey {
-  const obj =
-    raw && typeof raw === "object" && !Array.isArray(raw)
-      ? (raw as Record<string, unknown>)
-      : {};
-  return {
-    part1:
-      obj.part1 && typeof obj.part1 === "object" && !Array.isArray(obj.part1)
-        ? (obj.part1 as ExamAnswerKey["part1"])
-        : {},
-    part2:
-      obj.part2 && typeof obj.part2 === "object" && !Array.isArray(obj.part2)
-        ? (obj.part2 as ExamAnswerKey["part2"])
-        : {},
-    part3:
-      obj.part3 && typeof obj.part3 === "object" && !Array.isArray(obj.part3)
-        ? (obj.part3 as ExamAnswerKey["part3"])
-        : {},
   };
 }
 
@@ -1666,244 +1592,26 @@ export async function getStudentExamSafeAccess(
     now?: Date;
   }
 ): Promise<StudentExamSafeAccessDto> {
-  const tenantId = requireTenantId(input.tenantId);
-  const examId = requireEntityId(
-    input.examId,
-    "Không tìm thấy đề thi trong không gian này."
-  );
-  const requestedClassGroupId = normalizeOptionalId(input.classGroupId);
-  const now = input.now ?? new Date();
-
-  const exam = await database.exam.findFirst({
-    where: { id: examId, tenantId },
-    select: {
-      id: true,
-      tenantId: true,
-      courseId: true,
-      lessonId: true,
-      title: true,
-      mode: true,
-      isPublicTrial: true,
-      isFreePreview: true,
-      examPdfKey: true,
-      solutionPdfKey: true,
-      solutionYoutubeUrl: true,
-      solutionRevealRule: true,
-      passScore: true,
-      openAt: true,
-      closeAt: true,
-      durationMinutes: true,
-      hardCutoffAtClose: true,
-      essayUploadGraceMinutes: true,
-      maxAttempts: true,
-      trueFalseScoringMode: true,
-      questionsSchemaJson: true,
-      answerKeyJson: true,
-      totalMaxScore: true,
-      isPublished: true,
-      course: {
-        select: {
-          id: true,
-          isPublished: true,
-        },
-      },
-      lesson: {
-        select: {
-          id: true,
-          isPublished: true,
-          chapter: {
-            select: {
-              id: true,
-              isPublished: true,
-              unlockLocked: true,
-              term: {
-                select: {
-                  id: true,
-                  isPublished: true,
-                },
-              },
-            },
-          },
-        },
-      },
-    },
-  });
-
-  if (!exam) {
-    throw new ExamNotFoundError("Không tìm thấy đề thi trong không gian này.");
-  }
-
-  if (!exam.isPublished) {
-    throw new ExamAccessError("Đề thi này hiện chưa được phát hành.");
-  }
-
-  const userId =
-    typeof input.userId === "string" ? input.userId.trim() : "";
-  if (!userId) {
-    throw new ExamAccessError("Bạn không có quyền truy cập đề thi này.");
-  }
-
-  const student = await database.user.findFirst({
-    where: {
-      id: userId,
-      tenantId,
-      isActive: true,
-      role: UserRole.STUDENT,
-    },
-    select: { id: true },
-  });
-  if (!student) {
-    throw new ExamAccessError(
-      "Tài khoản học sinh không hợp lệ hoặc đang bị tạm khóa."
-    );
-  }
-
-  const courseGroups = exam.courseId
-    ? await database.classGroup.findMany({
-        where: { courseId: exam.courseId, tenantId },
-        orderBy: [{ createdAt: "asc" }],
-        select: {
-          id: true,
-          isActive: true,
-          examOverrides: {
-            where: { examId: exam.id },
-            select: {
-              openAt: true,
-              closeAt: true,
-              isHidden: true,
-            },
-          },
-        },
-      })
-    : [];
-
-  const overrideByGroupId = new Map<
-    string,
-    { openAt: Date | null; closeAt: Date | null; isHidden: boolean }
-  >();
-  const classGroupSnapshots: ClassGroupOverrideSnapshot[] = courseGroups.map(
-    (group) => {
-      const override = group.examOverrides[0] ?? null;
-      if (override) {
-        overrideByGroupId.set(group.id, override);
-      }
-      return {
-        classGroupId: group.id,
-        isActive: group.isActive,
-        overrideOpenAt: override?.openAt ?? null,
-        overrideCloseAt: override?.closeAt ?? null,
-        isHidden: override?.isHidden ?? false,
-      };
-    }
-  );
-
-  let targetClassGroupId: string | null = null;
-
-  if (!exam.isPublicTrial) {
-    if (!exam.courseId || !exam.course || !exam.course.isPublished) {
-      throw new ExamAccessError("Khóa học chứa đề thi này chưa được phát hành.");
-    }
-
-    if (exam.lessonId) {
-      if (
-        !exam.lesson ||
-        !exam.lesson.isPublished ||
-        !exam.lesson.chapter.isPublished ||
-        !exam.lesson.chapter.term.isPublished
-      ) {
-        throw new ExamAccessError("Bài học chứa đề thi này hiện chưa được mở.");
-      }
-      if (exam.lesson.chapter.unlockLocked) {
-        throw new ExamAccessError("Chương học chứa đề thi này đang bị khóa.");
-      }
-    }
-
-    if (requestedClassGroupId !== null) {
-      const enrollment = await database.enrollment.findFirst({
-        where: {
-          userId: student.id,
-          classGroupId: requestedClassGroupId,
-          status: EnrollmentStatus.ACTIVE,
-          classGroup: {
-            tenantId,
-            courseId: exam.courseId,
-            isActive: true,
-          },
-        },
-        select: { classGroupId: true },
-      });
-      if (!enrollment) {
-        throw new ExamAccessError(
-          "Bạn chưa được kích hoạt trong lớp học này để truy cập đề thi."
-        );
-      }
-      targetClassGroupId = enrollment.classGroupId;
-    } else {
-      const activeEnrollments = await database.enrollment.findMany({
-        where: {
-          userId: student.id,
-          status: EnrollmentStatus.ACTIVE,
-          classGroup: {
-            tenantId,
-            courseId: exam.courseId,
-            isActive: true,
-          },
-        },
-        orderBy: [{ joinedAt: "asc" }],
-        select: { classGroupId: true },
-      });
-      if (activeEnrollments.length === 0) {
-        throw new ExamAccessError(
-          "Bạn cần là học sinh đang theo học lớp của khóa học này để truy cập đề thi."
-        );
-      }
-      const visibleEnrollment = activeEnrollments.find(
-        (entry) => overrideByGroupId.get(entry.classGroupId)?.isHidden !== true
-      );
-      targetClassGroupId =
-        (visibleEnrollment ?? activeEnrollments[0]).classGroupId;
-    }
-  } else if (requestedClassGroupId !== null) {
-    const matchedGroup = courseGroups.find(
-      (group) => group.id === requestedClassGroupId && group.isActive
-    );
-    if (!matchedGroup) {
-      throw new ExamNotFoundError(
-        "Không tìm thấy lớp học phù hợp cho đề thi thử này."
-      );
-    }
-    targetClassGroupId = matchedGroup.id;
-  }
-
-  const targetOverride = targetClassGroupId
-    ? (overrideByGroupId.get(targetClassGroupId) ?? null)
-    : null;
-
-  const window = resolveClassExamWindow(
-    { openAt: exam.openAt, closeAt: exam.closeAt },
-    targetOverride,
-    now
-  );
-  if (window.availability === "HIDDEN") {
-    throw new ExamAccessError("Đề thi này hiện đang bị ẩn đối với lớp của bạn.");
-  }
-
-  const questionsSchema = normalizeQuestionsSchemaFromDb(
-    exam.questionsSchemaJson
-  );
-  const hasPart4 = hasPart4Questions(questionsSchema);
+  const context = await resolveStudentExamContext(database, input);
+  const {
+    tenantId,
+    studentId,
+    now,
+    targetClassGroupId,
+    classGroupSnapshots,
+    window,
+    questionsSchema,
+    answerKey,
+    hasPart4,
+    exam,
+  } = context;
 
   const finishedAttempts = await database.examAttempt.findMany({
     where: {
       examId: exam.id,
-      userId: student.id,
-      status: {
-        in: [
-          AttemptStatus.SUBMITTED,
-          AttemptStatus.WAITING_ESSAY,
-          AttemptStatus.GRADED,
-        ],
-      },
+      userId: studentId,
+      exam: { tenantId },
+      status: { in: FINISHED_ATTEMPT_STATUSES },
     },
     select: {
       totalScore: true,
@@ -1974,12 +1682,12 @@ export async function getStudentExamSafeAccess(
           validateExamR2Key(tenantId, exam.examPdfKey, "exams")
         );
 
-  let answerKey: ExamAnswerKey | null = null;
+  let revealedAnswerKey: ExamAnswerKey | null = null;
   let solutionPdfUrl: string | null = null;
   let solutionYoutubeEmbedUrl: string | null = null;
 
   if (reveal.canReveal) {
-    answerKey = normalizeAnswerKeyFromDb(exam.answerKeyJson);
+    revealedAnswerKey = answerKey;
     if (exam.solutionPdfKey) {
       solutionPdfUrl = await createPresignedDownloadUrlForTenant(
         tenantId,
@@ -2013,7 +1721,7 @@ export async function getStudentExamSafeAccess(
     examPdfUrl,
     reveal,
     attemptProgress,
-    answerKey,
+    answerKey: revealedAnswerKey,
     solutionPdfUrl,
     solutionYoutubeEmbedUrl,
   };
