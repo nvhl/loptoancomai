@@ -1,11 +1,12 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { getCurrentSession } from "@/modules/auth/cookies";
+import { getCurrentTenantSession } from "@/modules/auth/cookies";
 import {
   StorageValidationError,
   UPLOAD_PURPOSES,
   createPresignedUpload,
 } from "@/modules/storage/r2";
+import { resolveTenantFromRequest } from "@/modules/tenant/resolve";
 
 const presignRequestSchema = z.object({
   purpose: z.enum(UPLOAD_PURPOSES),
@@ -14,7 +15,22 @@ const presignRequestSchema = z.object({
 });
 
 export async function POST(request: Request) {
-  const session = await getCurrentSession();
+  const { tenant } = await resolveTenantFromRequest(request);
+  if (!tenant) {
+    return NextResponse.json(
+      { error: "Không xác định được không gian lớp học." },
+      { status: 400 }
+    );
+  }
+
+  if (!tenant.isActive) {
+    return NextResponse.json(
+      { error: "Không gian lớp học này hiện đang tạm ngưng." },
+      { status: 403 }
+    );
+  }
+
+  const session = await getCurrentTenantSession(tenant);
   if (!session) {
     return NextResponse.json({ error: "Chưa đăng nhập." }, { status: 401 });
   }
@@ -50,6 +66,7 @@ export async function POST(request: Request) {
   try {
     const result = await createPresignedUpload({
       user: session.user,
+      tenantId: tenant.id,
       purpose: parsed.data.purpose,
       contentType: parsed.data.contentType,
       contentLength: parsed.data.contentLength,
