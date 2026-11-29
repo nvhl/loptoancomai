@@ -4,15 +4,23 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Loader2, LogOut } from "lucide-react";
 
-export function LogoutButton() {
+interface LogoutButtonProps {
+  scope?: "tenant" | "super_admin";
+}
+
+export function LogoutButton({ scope }: LogoutButtonProps) {
   const router = useRouter();
   const [loading, setLoading] = useState(false);
 
   async function handleLogout() {
     setLoading(true);
     try {
-      await fetch("/api/auth/logout", { method: "POST" });
-      router.push("/login");
+      await fetch("/api/auth/logout", {
+        method: "POST",
+        headers: scope ? { "Content-Type": "application/json" } : undefined,
+        body: scope ? JSON.stringify({ scope }) : undefined,
+      });
+      router.push(scope === "super_admin" ? "/login?mode=super-admin" : "/login");
       router.refresh();
     } finally {
       setLoading(false);

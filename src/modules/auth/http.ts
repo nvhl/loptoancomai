@@ -1,7 +1,16 @@
 import { NextResponse } from "next/server";
 import { ZodError } from "zod";
+import { getEnv } from "@/lib/env";
 import { InvalidPhoneError } from "@/modules/auth/phone";
 import { AuthError } from "@/modules/auth/service";
+
+export interface OAuthRuntimeConfig {
+  appUrl: string;
+  baseDomain?: string;
+  clientId?: string;
+  clientSecret?: string;
+  sessionSecret?: string;
+}
 
 export function extractRequestMeta(request: Request): {
   userAgent?: string;
@@ -14,6 +23,108 @@ export function extractRequestMeta(request: Request): {
     forwardedFor?.split(",")[0]?.trim() || realIp?.trim() || undefined;
 
   return { userAgent, ipAddress };
+}
+
+export function resolveRequestOrigin(request: Request): string {
+  const requestUrl = new URL(request.url);
+  const forwardedHost = request.headers
+    .get("x-forwarded-host")
+    ?.split(",")[0]
+    ?.trim();
+  const hostHeader =
+    forwardedHost || request.headers.get("host")?.split(",")[0]?.trim();
+  const forwardedProto = request.headers
+    .get("x-forwarded-proto")
+    ?.split(",")[0]
+    ?.trim()
+    .toLowerCase();
+  const proto =
+    forwardedProto === "http" || forwardedProto === "https"
+      ? forwardedProto
+      : requestUrl.protocol.replace(/:$/, "");
+
+  if (hostHeader) {
+    try {
+      return new URL(`${proto}://${hostHeader}`).origin;
+    } catch {
+      return requestUrl.origin;
+    }
+  }
+
+  return requestUrl.origin;
+}
+
+export function isSecureOrigin(origin: string): boolean {
+  return (
+    process.env.NODE_ENV === "production" && origin.startsWith("https://")
+  );
+}
+
+export function readCookieFromHeader(
+  cookieHeader: string | null,
+  cookieName: string
+): string | null {
+  if (!cookieHeader) {
+    return null;
+  }
+
+  const prefix = `${cookieName}=`;
+  for (const part of cookieHeader.split(";")) {
+    const trimmed = part.trim();
+    if (!trimmed.startsWith(prefix)) {
+      continue;
+    }
+
+    const rawValue = trimmed.slice(prefix.length).trim();
+    if (!rawValue) {
+      return null;
+    }
+
+    try {
+      return decodeURIComponent(rawValue);
+    } catch {
+      return rawValue;
+    }
+  }
+
+  return null;
+}
+
+export function getOAuthRuntimeConfig(request: Request): OAuthRuntimeConfig {
+  const requestOrigin = resolveRequestOrigin(request);
+
+  try {
+    const env = getEnv();
+    return {
+      appUrl: new URL(env.APP_URL).origin,
+      baseDomain: env.BASE_DOMAIN,
+      clientId: env.GOOGLE_CLIENT_ID,
+      clientSecret: env.GOOGLE_CLIENT_SECRET,
+      sessionSecret: env.SESSION_SECRET,
+    };
+  } catch {
+    const rawAppUrl = process.env.APP_URL?.trim();
+    let appUrl = requestOrigin;
+    if (rawAppUrl) {
+      try {
+        appUrl = new URL(rawAppUrl).origin;
+      } catch {
+        appUrl = requestOrigin;
+      }
+    }
+
+    const rawBaseDomain = process.env.BASE_DOMAIN?.trim()
+      .toLowerCase()
+      .replace(/\.+$/, "");
+
+    return {
+      appUrl,
+      baseDomain: rawBaseDomain || undefined,
+      clientId: process.env.GOOGLE_CLIENT_ID?.trim() || undefined,
+      clientSecret: process.env.GOOGLE_CLIENT_SECRET?.trim() || undefined,
+      sessionSecret: process.env.SESSION_SECRET?.trim() || undefined,
+    };
+  }
 }
 
 export async function parseJsonBody(request: Request): Promise<unknown> {
@@ -50,7 +161,10 @@ export function authErrorResponse(error: unknown): NextResponse {
 
   console.error("Unexpected auth error:", error);
   return NextResponse.json(
-    { error: "Đã xảy ra lỗi hệ thống. Vui lòng thử lại.", code: "INTERNAL_ERROR" },
+    {
+      error: "Đã xảy ra lỗi hệ thống. Vui lòng thử lại.",
+      code: "INTERNAL_ERROR",
+    },
     { status: 500 }
   );
 }

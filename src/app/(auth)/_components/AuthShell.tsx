@@ -4,11 +4,18 @@ import { GraduationCap } from "lucide-react";
 interface AuthShellProps {
   title: string;
   subtitle: string;
+  brandLabel?: string;
   children: ReactNode;
   footer?: ReactNode;
 }
 
-export function AuthShell({ title, subtitle, children, footer }: AuthShellProps) {
+export function AuthShell({
+  title,
+  subtitle,
+  brandLabel = "Web Chấm Bài",
+  children,
+  footer,
+}: AuthShellProps) {
   return (
     <main className="min-h-screen bg-gradient-to-b from-blue-50/70 via-slate-50 to-white px-4 py-10 sm:py-16 flex flex-col items-center justify-center">
       <div className="w-full max-w-md">
@@ -17,7 +24,7 @@ export function AuthShell({ title, subtitle, children, footer }: AuthShellProps)
             <GraduationCap className="h-6 w-6" />
           </div>
           <span className="text-xs font-semibold uppercase tracking-wider text-blue-700">
-            Web Chấm Bài
+            {brandLabel}
           </span>
           <h1 className="mt-1 text-2xl font-bold tracking-tight text-slate-900">
             {title}

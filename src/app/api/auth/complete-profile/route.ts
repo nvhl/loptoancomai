@@ -1,10 +1,14 @@
-import { UserRole } from "@prisma/client";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { db } from "@/lib/db";
-import { getCurrentSession } from "@/modules/auth/cookies";
+import { getCurrentTenantSession } from "@/modules/auth/cookies";
+import { getDefaultHome } from "@/modules/auth/guards";
 import { authErrorResponse, parseJsonBody } from "@/modules/auth/http";
-import { completeGoogleStudentProfile } from "@/modules/auth/service";
+import {
+  TenantDisabledError,
+  completeGoogleStudentProfile,
+} from "@/modules/auth/service";
+import { resolveTenantFromRequest } from "@/modules/tenant/resolve";
 
 const completeProfileSchema = z.object({
   fullName: z.string().trim().min(2, "Họ và tên phải có ít nhất 2 ký tự."),
@@ -14,10 +18,18 @@ const completeProfileSchema = z.object({
 
 export async function POST(request: Request) {
   try {
-    const session = await getCurrentSession();
-    if (!session) {
+    const { tenant } = await resolveTenantFromRequest(request);
+    if (tenant && !tenant.isActive) {
+      throw new TenantDisabledError();
+    }
+
+    const session = await getCurrentTenantSession(tenant);
+    if (!tenant || !session) {
       return NextResponse.json(
-        { error: "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.", code: "UNAUTHORIZED" },
+        {
+          error: "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.",
+          code: "UNAUTHORIZED",
+        },
         { status: 401 }
       );
     }
@@ -32,14 +44,14 @@ export async function POST(request: Request) {
 
     const parsed = completeProfileSchema.parse(rawBody);
     const updatedUser = await completeGoogleStudentProfile(db, {
+      tenantId: tenant.id,
       userId: session.user.id,
       fullName: parsed.fullName,
       phone: parsed.phone,
       schoolGrade: parsed.schoolGrade,
     });
 
-    const redirectTo =
-      updatedUser.role === UserRole.TEACHER ? "/admin" : "/student";
+    const redirectTo = getDefaultHome(updatedUser.role);
 
     return NextResponse.json({ user: updatedUser, redirectTo });
   } catch (error) {
