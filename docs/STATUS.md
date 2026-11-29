@@ -14,7 +14,7 @@
 - [ ] **Phase 6:** Thương hiệu Cô giáo, Đề thi thử, Phiếu điểm Zalo, Excel & Docker VPS
 
 ## Kết quả Kiểm thử hiện tại (Phase 1.5)
-- `npm test`: **14/14 files, 110/110 tests passed** (PGlite socket PostgreSQL)
+- `npm test`: **14/14 files, 112/112 tests passed** (PGlite socket PostgreSQL)
 - `npx tsc --noEmit`: **0 errors**
 - `npm run build`: **`next build --turbopack` exited 0** (`.next/standalone` generated; routes `/`, `/t/[slug]`, `/login`, `/register`, `/change-password`, `/complete-profile`, `/admin`, `/student`, `/super-admin`, `/api/super-admin/tenants`, `/api/super-admin/tenants/[id]`)
 

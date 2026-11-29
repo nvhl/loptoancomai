@@ -4,6 +4,7 @@ import { db } from "@/lib/db";
 import { verifyPassword } from "@/modules/auth/password";
 import { InvalidPhoneError } from "@/modules/auth/phone";
 import { loginWithPhone } from "@/modules/auth/service";
+import { createSession, validateSessionToken } from "@/modules/auth/session";
 import {
   SuperAdminError,
   createTeacherTenant,
@@ -15,12 +16,25 @@ import {
 describe("super-admin tenant management service", () => {
   const createdTenantIds: string[] = [];
   const createdUserIds: string[] = [];
+  const originalBaseDomain = process.env.BASE_DOMAIN;
+  const originalAppUrl = process.env.APP_URL;
 
   function uniqueSlug(prefix: string) {
     return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
   }
 
   afterEach(async () => {
+    if (originalBaseDomain === undefined) {
+      delete process.env.BASE_DOMAIN;
+    } else {
+      process.env.BASE_DOMAIN = originalBaseDomain;
+    }
+    if (originalAppUrl === undefined) {
+      delete process.env.APP_URL;
+    } else {
+      process.env.APP_URL = originalAppUrl;
+    }
+
     if (createdUserIds.length > 0) {
       await db.user.deleteMany({ where: { id: { in: createdUserIds } } });
       createdUserIds.length = 0;
@@ -180,6 +194,75 @@ describe("super-admin tenant management service", () => {
           teacherPassword: "123",
         })
       ).rejects.toBeInstanceOf(SuperAdminError);
+    });
+
+    it("rejects IPv4 literals, BASE_DOMAIN, *.BASE_DOMAIN, and APP_URL host as customDomain", async () => {
+      process.env.BASE_DOMAIN = "  WebChamBai.VN.  ";
+      process.env.APP_URL = "https://Portal.Example.VN:8443/login";
+
+      const rejectedDomains = [
+        "127.0.0.1",
+        "203.0.113.10",
+        "192.168.1.1.",
+        "localhost",
+        "sub.localhost",
+        "webchambai.vn",
+        "www.webchambai.vn",
+        "co-lan.webchambai.vn",
+        "nested.sub.webchambai.vn",
+        "portal.example.vn",
+      ];
+
+      for (const badDomain of rejectedDomains) {
+        await expect(
+          createTeacherTenant(db, {
+            slug: uniqueSlug("bad-dom"),
+            name: "Bad Domain",
+            brandName: "Bad Domain",
+            customDomain: badDomain,
+            teacherFullName: "Cô D",
+            teacherPhone: "0912345678",
+          })
+        ).rejects.toMatchObject({ status: 400, code: "INVALID_CUSTOM_DOMAIN" });
+      }
+
+      // Unrelated domain whose suffix happens to share characters with BASE_DOMAIN is still allowed
+      const valid = await createTeacherTenant(db, {
+        slug: uniqueSlug("ok-dom"),
+        name: "Valid Domain",
+        brandName: "Valid Domain",
+        customDomain: `${uniqueSlug("notwebchambai")}.vn`,
+        teacherFullName: "Cô Hợp Lệ",
+        teacherPhone: "0912345679",
+      });
+      createdTenantIds.push(valid.tenant.id);
+      expect(valid.tenant.customDomain).toContain(".vn");
+
+      // Invalid APP_URL or localhost APP_URL should not block valid custom domains
+      delete process.env.BASE_DOMAIN;
+      process.env.APP_URL = "not-a-valid-url";
+      const validWithBadAppUrl = await createTeacherTenant(db, {
+        slug: uniqueSlug("ok-dom-2"),
+        name: "Valid Domain 2",
+        brandName: "Valid Domain 2",
+        customDomain: `${uniqueSlug("custom")}.example.com`,
+        teacherFullName: "Cô Hợp Lệ 2",
+        teacherPhone: "0912345680",
+      });
+      createdTenantIds.push(validWithBadAppUrl.tenant.id);
+      expect(validWithBadAppUrl.tenant.customDomain).toContain(".example.com");
+
+      process.env.APP_URL = "http://localhost:3000";
+      const validWithLocalhostAppUrl = await createTeacherTenant(db, {
+        slug: uniqueSlug("ok-dom-3"),
+        name: "Valid Domain 3",
+        brandName: "Valid Domain 3",
+        customDomain: `${uniqueSlug("local")}.example.net`,
+        teacherFullName: "Cô Hợp Lệ 3",
+        teacherPhone: "0912345681",
+      });
+      createdTenantIds.push(validWithLocalhostAppUrl.tenant.id);
+      expect(validWithLocalhostAppUrl.tenant.customDomain).toContain(".example.net");
     });
 
     it("maps duplicate slug and duplicate customDomain to 409 SuperAdminError without partial records", async () => {
@@ -350,6 +433,20 @@ describe("super-admin tenant management service", () => {
           customDomain: t1.tenant.customDomain,
         })
       ).rejects.toMatchObject({ status: 409, code: "CUSTOM_DOMAIN_CONFLICT" });
+
+      process.env.BASE_DOMAIN = "webchambai.vn";
+      process.env.APP_URL = "https://admin.webchambai-app.vn";
+
+      for (const badDomain of [
+        "127.0.0.1",
+        "webchambai.vn",
+        "co-lan.webchambai.vn",
+        "admin.webchambai-app.vn",
+      ]) {
+        await expect(
+          updateTenantConfig(db, t2.tenant.id, { customDomain: badDomain })
+        ).rejects.toMatchObject({ status: 400, code: "INVALID_CUSTOM_DOMAIN" });
+      }
     });
   });
 
@@ -432,6 +529,113 @@ describe("super-admin tenant management service", () => {
           teacherUserId: studentA.id,
         })
       ).rejects.toBeInstanceOf(SuperAdminError);
+    });
+
+    it("revokes all active sessions for the reset teacher while keeping other users' sessions intact", async () => {
+      const tA = await createTeacherTenant(db, {
+        slug: uniqueSlug("co-sess-a"),
+        name: "Cô Session A",
+        brandName: "Cô Session A",
+        teacherFullName: "Cô Session A",
+        teacherPhone: "0912345411",
+        teacherPassword: "OldPassword1",
+        mustChangePassword: false,
+      });
+      const tB = await createTeacherTenant(db, {
+        slug: uniqueSlug("co-sess-b"),
+        name: "Cô Session B",
+        brandName: "Cô Session B",
+        teacherFullName: "Cô Session B",
+        teacherPhone: "0912345412",
+        teacherPassword: "TeacherBPassword",
+        mustChangePassword: false,
+      });
+      createdTenantIds.push(tA.tenant.id, tB.tenant.id);
+
+      const studentA = await db.user.create({
+        data: {
+          tenantId: tA.tenant.id,
+          phone: "0988000411",
+          fullName: "HS Session A",
+          role: UserRole.STUDENT,
+        },
+      });
+      createdUserIds.push(studentA.id);
+
+      const teacherASession1 = await createSession(db, {
+        userId: tA.teacher.id,
+        tenantId: tA.tenant.id,
+        role: UserRole.TEACHER,
+      });
+      const teacherASession2 = await createSession(db, {
+        userId: tA.teacher.id,
+        tenantId: tA.tenant.id,
+        role: UserRole.TEACHER,
+      });
+      const teacherBSession = await createSession(db, {
+        userId: tB.teacher.id,
+        tenantId: tB.tenant.id,
+        role: UserRole.TEACHER,
+      });
+      const studentASession = await createSession(db, {
+        userId: studentA.id,
+        tenantId: tA.tenant.id,
+        role: UserRole.STUDENT,
+      });
+
+      expect(
+        await validateSessionToken(db, teacherASession1.rawToken, {
+          expectedTenantId: tA.tenant.id,
+        })
+      ).not.toBeNull();
+      expect(
+        await validateSessionToken(db, teacherASession2.rawToken, {
+          expectedTenantId: tA.tenant.id,
+        })
+      ).not.toBeNull();
+
+      await resetTenantTeacherPassword(db, {
+        tenantId: tA.tenant.id,
+        teacherUserId: tA.teacher.id,
+      });
+
+      expect(
+        await db.session.count({ where: { userId: tA.teacher.id } })
+      ).toBe(0);
+      expect(
+        await validateSessionToken(db, teacherASession1.rawToken, {
+          expectedTenantId: tA.tenant.id,
+        })
+      ).toBeNull();
+      expect(
+        await validateSessionToken(db, teacherASession2.rawToken, {
+          expectedTenantId: tA.tenant.id,
+        })
+      ).toBeNull();
+
+      // Other users' sessions remain valid
+      const validatedB = await validateSessionToken(db, teacherBSession.rawToken, {
+        expectedTenantId: tB.tenant.id,
+      });
+      expect(validatedB?.user.id).toBe(tB.teacher.id);
+
+      const validatedStudent = await validateSessionToken(
+        db,
+        studentASession.rawToken,
+        {
+          expectedTenantId: tA.tenant.id,
+        }
+      );
+      expect(validatedStudent?.user.id).toBe(studentA.id);
+
+      // Teacher A can still sign in with the reset default password
+      const reLogin = await loginWithPhone(db, {
+        tenantId: tA.tenant.id,
+        phone: "0912345411",
+        password: "123456",
+      });
+      expect(reLogin.user.id).toBe(tA.teacher.id);
+      expect(reLogin.user.mustChangePassword).toBe(true);
     });
   });
 });

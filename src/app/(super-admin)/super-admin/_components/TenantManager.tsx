@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import {
   AlertCircle,
@@ -96,6 +96,10 @@ export function TenantManager({
   const [tenants, setTenants] =
     useState<SerializedTenantItem[]>(initialTenants);
 
+  useEffect(() => {
+    setTenants(initialTenants);
+  }, [initialTenants]);
+
   // Create form state
   const [name, setName] = useState("");
   const [brandName, setBrandName] = useState("");
@@ -113,6 +117,9 @@ export function TenantManager({
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [busyTenantId, setBusyTenantId] = useState<string | null>(null);
   const [busyTeacherId, setBusyTeacherId] = useState<string | null>(null);
+  const [confirmResetTeacherId, setConfirmResetTeacherId] = useState<
+    string | null
+  >(null);
 
   // Inline edit state
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -338,13 +345,14 @@ export function TenantManager({
         })
       );
       setSuccessMessage(
-        `Đã đặt lại mật khẩu cho "${teacher.fullName}" (${teacher.phone ?? "SĐT"}) về 123456. Giáo viên sẽ phải đổi mật khẩu khi đăng nhập.`
+        `Đã đặt lại mật khẩu cho "${teacher.fullName}" (${teacher.phone ?? "SĐT"}) về 123456 và đăng xuất mọi phiên đang hoạt động. Giáo viên sẽ phải đổi mật khẩu khi đăng nhập.`
       );
       router.refresh();
     } catch {
       setErrorMessage("Không thể kết nối máy chủ. Vui lòng thử lại.");
     } finally {
       setBusyTeacherId(null);
+      setConfirmResetTeacherId(null);
     }
   }
 
@@ -678,40 +686,56 @@ export function TenantManager({
                     <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-4">
                       <div className="grid gap-3 sm:grid-cols-2">
                         <div>
-                          <label className="mb-1 block text-xs font-semibold text-slate-700">
+                          <label
+                            htmlFor={`edit-name-${tenant.id}`}
+                            className="mb-1 block text-xs font-semibold text-slate-700"
+                          >
                             Tên không gian
                           </label>
                           <input
+                            id={`edit-name-${tenant.id}`}
                             value={editName}
                             onChange={(e) => setEditName(e.target.value)}
                             className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm"
                           />
                         </div>
                         <div>
-                          <label className="mb-1 block text-xs font-semibold text-slate-700">
+                          <label
+                            htmlFor={`edit-brandName-${tenant.id}`}
+                            className="mb-1 block text-xs font-semibold text-slate-700"
+                          >
                             Tên thương hiệu hiển thị
                           </label>
                           <input
+                            id={`edit-brandName-${tenant.id}`}
                             value={editBrandName}
                             onChange={(e) => setEditBrandName(e.target.value)}
                             className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm"
                           />
                         </div>
                         <div>
-                          <label className="mb-1 block text-xs font-semibold text-slate-700">
+                          <label
+                            htmlFor={`edit-slug-${tenant.id}`}
+                            className="mb-1 block text-xs font-semibold text-slate-700"
+                          >
                             Mã đường dẫn (slug)
                           </label>
                           <input
+                            id={`edit-slug-${tenant.id}`}
                             value={editSlug}
                             onChange={(e) => setEditSlug(e.target.value)}
                             className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-mono"
                           />
                         </div>
                         <div>
-                          <label className="mb-1 block text-xs font-semibold text-slate-700">
+                          <label
+                            htmlFor={`edit-customDomain-${tenant.id}`}
+                            className="mb-1 block text-xs font-semibold text-slate-700"
+                          >
                             Tên miền riêng (để trống để gỡ)
                           </label>
                           <input
+                            id={`edit-customDomain-${tenant.id}`}
                             value={editCustomDomain}
                             onChange={(e) => setEditCustomDomain(e.target.value)}
                             placeholder="VD: luyenthicohuong.vn"
@@ -862,6 +886,8 @@ export function TenantManager({
                       ) : (
                         tenant.teachers.map((teacher) => {
                           const resetting = busyTeacherId === teacher.id;
+                          const confirmingReset =
+                            confirmResetTeacherId === teacher.id;
                           return (
                             <div
                               key={teacher.id}
@@ -883,21 +909,50 @@ export function TenantManager({
                                 </p>
                               </div>
 
-                              <button
-                                type="button"
-                                disabled={resetting}
-                                onClick={() =>
-                                  handleResetTeacherPassword(tenant, teacher)
-                                }
-                                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 transition hover:bg-slate-100 disabled:opacity-60"
-                              >
-                                {resetting ? (
-                                  <Loader2 className="h-3 w-3 animate-spin" />
-                                ) : (
-                                  <KeyRound className="h-3 w-3 text-blue-600" />
-                                )}
-                                <span>Reset MK (123456)</span>
-                              </button>
+                              {confirmingReset ? (
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span className="text-[11px] font-medium text-amber-800">
+                                    Đặt lại 123456 &amp; đăng xuất phiên hiện tại?
+                                  </span>
+                                  <button
+                                    type="button"
+                                    disabled={resetting}
+                                    onClick={() =>
+                                      handleResetTeacherPassword(tenant, teacher)
+                                    }
+                                    className="inline-flex items-center gap-1 rounded-lg bg-amber-600 px-2.5 py-1 text-[11px] font-semibold text-white transition hover:bg-amber-700 disabled:opacity-60"
+                                  >
+                                    {resetting ? (
+                                      <Loader2 className="h-3 w-3 animate-spin" />
+                                    ) : null}
+                                    <span>Xác nhận</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={resetting}
+                                    onClick={() => setConfirmResetTeacherId(null)}
+                                    className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-600 transition hover:bg-slate-100 disabled:opacity-60"
+                                  >
+                                    Hủy
+                                  </button>
+                                </div>
+                              ) : (
+                                <button
+                                  type="button"
+                                  disabled={resetting}
+                                  onClick={() =>
+                                    setConfirmResetTeacherId(teacher.id)
+                                  }
+                                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 transition hover:bg-slate-100 disabled:opacity-60"
+                                >
+                                  {resetting ? (
+                                    <Loader2 className="h-3 w-3 animate-spin" />
+                                  ) : (
+                                    <KeyRound className="h-3 w-3 text-blue-600" />
+                                  )}
+                                  <span>Reset MK (123456)</span>
+                                </button>
+                              )}
                             </div>
                           );
                         })

@@ -18,6 +18,7 @@ export class SuperAdminError extends Error {
 const SLUG_REGEX = /^[a-z0-9](?:[a-z0-9-]{0,48}[a-z0-9])?$/;
 const DOMAIN_REGEX =
   /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/;
+const IPV4_REGEX = /^\d{1,3}(?:\.\d{1,3}){3}$/;
 
 const RESERVED_SLUGS = new Set([
   "www",
@@ -131,6 +132,32 @@ function normalizeAndValidateSlug(rawSlug: string): string {
   return normalized;
 }
 
+function normalizeDomainValue(rawDomain: string | undefined): string | null {
+  if (!rawDomain) {
+    return null;
+  }
+  const normalized = rawDomain.trim().toLowerCase().replace(/\.+$/, "");
+  return normalized || null;
+}
+
+function extractNormalizedAppHost(): string | null {
+  const rawAppUrl = process.env.APP_URL?.trim();
+  if (!rawAppUrl) {
+    return null;
+  }
+
+  try {
+    const parsed = new URL(rawAppUrl);
+    const hostname = normalizeDomainValue(parsed.hostname);
+    if (!hostname || hostname === "localhost" || hostname.endsWith(".localhost")) {
+      return null;
+    }
+    return hostname;
+  } catch {
+    return null;
+  }
+}
+
 function normalizeAndValidateCustomDomain(
   rawDomain: string | null | undefined
 ): string | null {
@@ -149,10 +176,32 @@ function normalizeAndValidateCustomDomain(
     /[\/\s:?#@\\]/.test(normalized) ||
     normalized === "localhost" ||
     normalized.endsWith(".localhost") ||
+    IPV4_REGEX.test(normalized) ||
     !DOMAIN_REGEX.test(normalized)
   ) {
     throw new SuperAdminError(
-      "Tên miền riêng không hợp lệ (ví dụ hợp lệ: luyenthicohuong.vn, không kèm http:// hoặc cổng).",
+      "Tên miền riêng không hợp lệ (ví dụ hợp lệ: luyenthicohuong.vn, không dùng địa chỉ IP, localhost, http:// hoặc cổng).",
+      "INVALID_CUSTOM_DOMAIN",
+      400
+    );
+  }
+
+  const baseDomain = normalizeDomainValue(process.env.BASE_DOMAIN);
+  if (
+    baseDomain &&
+    (normalized === baseDomain || normalized.endsWith(`.${baseDomain}`))
+  ) {
+    throw new SuperAdminError(
+      "Không thể dùng tên miền hệ thống hoặc tên miền phụ mặc định làm tên miền riêng.",
+      "INVALID_CUSTOM_DOMAIN",
+      400
+    );
+  }
+
+  const appHost = extractNormalizedAppHost();
+  if (appHost && normalized === appHost) {
+    throw new SuperAdminError(
+      "Không thể dùng tên miền chính của hệ thống làm tên miền riêng.",
       "INVALID_CUSTOM_DOMAIN",
       400
     );
@@ -547,19 +596,27 @@ export async function resetTenantTeacherPassword(
 
   const passwordHash = await hashPassword(rawPassword);
 
-  return database.user.update({
-    where: { id: targetUser.id },
-    data: {
-      passwordHash,
-      mustChangePassword: true,
-    },
-    select: {
-      id: true,
-      fullName: true,
-      phone: true,
-      mustChangePassword: true,
-      isActive: true,
-      createdAt: true,
-    },
+  return database.$transaction(async (tx) => {
+    const updatedTeacher = await tx.user.update({
+      where: { id: targetUser.id },
+      data: {
+        passwordHash,
+        mustChangePassword: true,
+      },
+      select: {
+        id: true,
+        fullName: true,
+        phone: true,
+        mustChangePassword: true,
+        isActive: true,
+        createdAt: true,
+      },
+    });
+
+    await tx.session.deleteMany({
+      where: { userId: targetUser.id },
+    });
+
+    return updatedTeacher;
   });
 }
