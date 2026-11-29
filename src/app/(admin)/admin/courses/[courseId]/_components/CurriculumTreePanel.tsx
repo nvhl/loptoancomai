@@ -196,6 +196,7 @@ export function CurriculumTreePanel({
     chapterId: string
   ) {
     event.preventDefault();
+    if (busyKey !== null) return;
     const ok = await mutateJson(
       `/api/admin/curriculum/chapters/${chapterId}`,
       "PATCH",
@@ -260,6 +261,7 @@ export function CurriculumTreePanel({
     lessonId: string
   ) {
     event.preventDefault();
+    if (busyKey !== null) return;
     const ok = await mutateJson(
       `/api/admin/curriculum/lessons/${lessonId}`,
       "PATCH",
@@ -422,7 +424,7 @@ export function CurriculumTreePanel({
   }
 
   async function handleConfirmDelete() {
-    if (!confirmDelete) return;
+    if (!confirmDelete || busyKey !== null) return;
     const pathMap = {
       term: `/api/admin/curriculum/terms/${confirmDelete.id}`,
       chapter: `/api/admin/curriculum/chapters/${confirmDelete.id}`,
@@ -618,15 +620,17 @@ export function CurriculumTreePanel({
                       </span>
                       <button
                         type="button"
+                        disabled={busyKey !== null}
                         onClick={handleConfirmDelete}
-                        className="min-h-[44px] sm:min-h-[36px] cursor-pointer rounded bg-[#B91C1C] px-2.5 py-1 text-xs font-medium text-white"
+                        className="min-h-[44px] sm:min-h-[36px] cursor-pointer rounded bg-[#B91C1C] px-2.5 py-1 text-xs font-medium text-white disabled:cursor-not-allowed disabled:opacity-60"
                       >
                         Xóa
                       </button>
                       <button
                         type="button"
+                        disabled={busyKey === `delete-term-${term.id}`}
                         onClick={() => setConfirmDelete(null)}
-                        className="min-h-[44px] sm:min-h-[36px] cursor-pointer px-2 py-1 text-xs text-[#52525B]"
+                        className="min-h-[44px] sm:min-h-[36px] cursor-pointer px-2 py-1 text-xs text-[#52525B] disabled:cursor-not-allowed disabled:opacity-60"
                       >
                         Hủy
                       </button>
@@ -847,15 +851,19 @@ export function CurriculumTreePanel({
                             <div className="inline-flex items-center gap-2 rounded-md border border-[#FECACA] bg-[#FEF2F2] px-2 py-1">
                               <button
                                 type="button"
+                                disabled={busyKey !== null}
                                 onClick={handleConfirmDelete}
-                                className="min-h-[44px] sm:min-h-[36px] cursor-pointer rounded bg-[#B91C1C] px-2.5 py-1 text-xs font-medium text-white"
+                                className="min-h-[44px] sm:min-h-[36px] cursor-pointer rounded bg-[#B91C1C] px-2.5 py-1 text-xs font-medium text-white disabled:cursor-not-allowed disabled:opacity-60"
                               >
                                 Xác nhận xóa
                               </button>
                               <button
                                 type="button"
+                                disabled={
+                                  busyKey === `delete-chapter-${chapter.id}`
+                                }
                                 onClick={() => setConfirmDelete(null)}
-                                className="min-h-[44px] sm:min-h-[36px] cursor-pointer px-2 py-1 text-xs text-[#52525B]"
+                                className="min-h-[44px] sm:min-h-[36px] cursor-pointer px-2 py-1 text-xs text-[#52525B] disabled:cursor-not-allowed disabled:opacity-60"
                               >
                                 Hủy
                               </button>
@@ -939,14 +947,18 @@ export function CurriculumTreePanel({
                           <div className="flex gap-2">
                             <button
                               type="submit"
-                              className="min-h-[44px] sm:min-h-[36px] cursor-pointer rounded-lg bg-[#1D4ED8] px-3 py-1 text-xs font-medium text-white"
+                              disabled={busyKey !== null}
+                              className="min-h-[44px] sm:min-h-[36px] cursor-pointer rounded-lg bg-[#1D4ED8] px-3 py-1 text-xs font-medium text-white disabled:cursor-not-allowed disabled:opacity-60"
                             >
                               Lưu
                             </button>
                             <button
                               type="button"
+                              disabled={
+                                busyKey === `save-chapter-${chapter.id}`
+                              }
                               onClick={() => setEditingChapterId(null)}
-                              className="min-h-[44px] sm:min-h-[36px] cursor-pointer rounded-lg border border-[#E4E3DD] bg-white px-3 py-1 text-xs font-medium"
+                              className="min-h-[44px] sm:min-h-[36px] cursor-pointer rounded-lg border border-[#E4E3DD] bg-white px-3 py-1 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-60"
                             >
                               Hủy
                             </button>
@@ -1119,15 +1131,20 @@ export function CurriculumTreePanel({
                                     <div className="inline-flex items-center gap-2 rounded-md border border-[#FECACA] bg-[#FEF2F2] px-2 py-1">
                                       <button
                                         type="button"
+                                        disabled={busyKey !== null}
                                         onClick={handleConfirmDelete}
-                                        className="min-h-[44px] sm:min-h-[36px] cursor-pointer rounded bg-[#B91C1C] px-2.5 py-1 text-xs font-medium text-white"
+                                        className="min-h-[44px] sm:min-h-[36px] cursor-pointer rounded bg-[#B91C1C] px-2.5 py-1 text-xs font-medium text-white disabled:cursor-not-allowed disabled:opacity-60"
                                       >
                                         Xóa
                                       </button>
                                       <button
                                         type="button"
+                                        disabled={
+                                          busyKey ===
+                                          `delete-lesson-${lesson.id}`
+                                        }
                                         onClick={() => setConfirmDelete(null)}
-                                        className="min-h-[44px] sm:min-h-[36px] cursor-pointer px-2 py-1 text-xs text-[#52525B]"
+                                        className="min-h-[44px] sm:min-h-[36px] cursor-pointer px-2 py-1 text-xs text-[#52525B] disabled:cursor-not-allowed disabled:opacity-60"
                                       >
                                         Hủy
                                       </button>
@@ -1221,14 +1238,18 @@ export function CurriculumTreePanel({
                                   <div className="flex gap-2">
                                     <button
                                       type="submit"
-                                      className="min-h-[44px] sm:min-h-[36px] cursor-pointer rounded-lg bg-[#1D4ED8] px-3 py-1 text-xs font-medium text-white"
+                                      disabled={busyKey !== null}
+                                      className="min-h-[44px] sm:min-h-[36px] cursor-pointer rounded-lg bg-[#1D4ED8] px-3 py-1 text-xs font-medium text-white disabled:cursor-not-allowed disabled:opacity-60"
                                     >
                                       Lưu
                                     </button>
                                     <button
                                       type="button"
+                                      disabled={
+                                        busyKey === `save-lesson-${lesson.id}`
+                                      }
                                       onClick={() => setEditingLessonId(null)}
-                                      className="min-h-[44px] sm:min-h-[36px] cursor-pointer rounded-lg border border-[#E4E3DD] bg-white px-3 py-1 text-xs font-medium"
+                                      className="min-h-[44px] sm:min-h-[36px] cursor-pointer rounded-lg border border-[#E4E3DD] bg-white px-3 py-1 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-60"
                                     >
                                       Hủy
                                     </button>
@@ -1440,17 +1461,22 @@ export function CurriculumTreePanel({
                                           <div className="inline-flex items-center gap-2">
                                             <button
                                               type="button"
+                                              disabled={busyKey !== null}
                                               onClick={handleConfirmDelete}
-                                              className="min-h-[44px] sm:min-h-[32px] cursor-pointer rounded bg-[#B91C1C] px-2.5 py-1 font-medium text-white"
+                                              className="min-h-[44px] sm:min-h-[32px] cursor-pointer rounded bg-[#B91C1C] px-2.5 py-1 font-medium text-white disabled:cursor-not-allowed disabled:opacity-60"
                                             >
                                               Xóa
                                             </button>
                                             <button
                                               type="button"
+                                              disabled={
+                                                busyKey ===
+                                                `delete-document-${doc.id}`
+                                              }
                                               onClick={() =>
                                                 setConfirmDelete(null)
                                               }
-                                              className="min-h-[44px] sm:min-h-[32px] cursor-pointer px-2 py-1 text-[#52525B]"
+                                              className="min-h-[44px] sm:min-h-[32px] cursor-pointer px-2 py-1 text-[#52525B] disabled:cursor-not-allowed disabled:opacity-60"
                                             >
                                               Hủy
                                             </button>
@@ -1512,17 +1538,22 @@ export function CurriculumTreePanel({
                                               <div className="inline-flex items-center gap-2">
                                                 <button
                                                   type="button"
+                                                  disabled={busyKey !== null}
                                                   onClick={handleConfirmDelete}
-                                                  className="min-h-[44px] sm:min-h-[32px] cursor-pointer rounded bg-[#B91C1C] px-2.5 py-1 font-medium text-white"
+                                                  className="min-h-[44px] sm:min-h-[32px] cursor-pointer rounded bg-[#B91C1C] px-2.5 py-1 font-medium text-white disabled:cursor-not-allowed disabled:opacity-60"
                                                 >
                                                   Xóa
                                                 </button>
                                                 <button
                                                   type="button"
+                                                  disabled={
+                                                    busyKey ===
+                                                    `delete-video-${video.id}`
+                                                  }
                                                   onClick={() =>
                                                     setConfirmDelete(null)
                                                   }
-                                                  className="min-h-[44px] sm:min-h-[32px] cursor-pointer px-2 py-1 text-[#52525B]"
+                                                  className="min-h-[44px] sm:min-h-[32px] cursor-pointer px-2 py-1 text-[#52525B] disabled:cursor-not-allowed disabled:opacity-60"
                                                 >
                                                   Hủy
                                                 </button>

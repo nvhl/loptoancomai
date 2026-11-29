@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { EnrollmentStatus } from "@prisma/client";
 import {
   Check,
@@ -105,6 +105,9 @@ export function ClassRosterPanel({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [feedbackMessage, setFeedbackMessage] = useState<string | null>(null);
 
+  const rosterRequestSeqRef = useRef(0);
+  const rosterAbortControllerRef = useRef<AbortController | null>(null);
+
   const loadEnrollments = useCallback(
     async (
       groupId: string,
@@ -112,9 +115,18 @@ export function ClassRosterPanel({
       search: string
     ) => {
       if (!groupId) {
+        rosterRequestSeqRef.current += 1;
+        rosterAbortControllerRef.current?.abort();
+        rosterAbortControllerRef.current = null;
         setEnrollments([]);
+        setLoadingRoster(false);
         return;
       }
+
+      const requestSeq = ++rosterRequestSeqRef.current;
+      rosterAbortControllerRef.current?.abort();
+      const controller = new AbortController();
+      rosterAbortControllerRef.current = controller;
 
       setLoadingRoster(true);
       setErrorMessage(null);
@@ -127,7 +139,13 @@ export function ClassRosterPanel({
           query ? `?${query}` : ""
         }`;
 
-        const res = await fetch(url, { cache: "no-store" });
+        const res = await fetch(url, {
+          cache: "no-store",
+          signal: controller.signal,
+        });
+        if (requestSeq !== rosterRequestSeqRef.current) {
+          return;
+        }
         if (!res.ok) {
           setErrorMessage(
             await extractApiError(res, "Không thể tải danh sách học sinh.")
@@ -137,23 +155,49 @@ export function ClassRosterPanel({
         const data = (await res.json()) as {
           enrollments: EnrollmentItemDto[];
         };
+        if (requestSeq !== rosterRequestSeqRef.current) {
+          return;
+        }
         setEnrollments(data.enrollments);
       } catch (err) {
+        if (
+          (err instanceof Error && err.name === "AbortError") ||
+          requestSeq !== rosterRequestSeqRef.current
+        ) {
+          return;
+        }
         setErrorMessage(
           err instanceof Error
             ? err.message
             : "Đã xảy ra lỗi khi tải danh sách học sinh."
         );
       } finally {
-        setLoadingRoster(false);
+        if (rosterAbortControllerRef.current === controller) {
+          rosterAbortControllerRef.current = null;
+        }
+        if (requestSeq === rosterRequestSeqRef.current) {
+          setLoadingRoster(false);
+        }
       }
     },
     []
   );
 
   useEffect(() => {
-    if (!activeGroup?.id) return;
+    if (!activeGroup?.id) {
+      rosterRequestSeqRef.current += 1;
+      rosterAbortControllerRef.current?.abort();
+      rosterAbortControllerRef.current = null;
+      setEnrollments([]);
+      setLoadingRoster(false);
+      return;
+    }
     void loadEnrollments(activeGroup.id, statusFilter, appliedSearch);
+    return () => {
+      rosterRequestSeqRef.current += 1;
+      rosterAbortControllerRef.current?.abort();
+      rosterAbortControllerRef.current = null;
+    };
   }, [activeGroup?.id, statusFilter, appliedSearch, loadEnrollments]);
 
   async function handleCopyCode(joinCode: string) {

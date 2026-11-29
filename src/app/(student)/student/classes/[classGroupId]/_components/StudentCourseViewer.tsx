@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
   ArrowLeft,
@@ -142,6 +142,17 @@ export function StudentCourseViewer({
   const [activeDocument, setActiveDocument] =
     useState<ActiveDocumentView | null>(null);
 
+  const docRequestSeqRef = useRef(0);
+  const docAbortControllerRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    return () => {
+      docRequestSeqRef.current += 1;
+      docAbortControllerRef.current?.abort();
+      docAbortControllerRef.current = null;
+    };
+  }, []);
+
   const selectedEntry = useMemo(
     () =>
       flattenedLessons.find(
@@ -151,6 +162,10 @@ export function StudentCourseViewer({
   );
 
   function handleSelectLesson(lessonId: string) {
+    docRequestSeqRef.current += 1;
+    docAbortControllerRef.current?.abort();
+    docAbortControllerRef.current = null;
+    setLoadingDocId(null);
     setSelectedLessonId(lessonId);
     setActiveDocument(null);
     setDocError(null);
@@ -158,16 +173,29 @@ export function StudentCourseViewer({
   }
 
   async function handleOpenDocument(documentId: string) {
+    const requestSeq = ++docRequestSeqRef.current;
+    docAbortControllerRef.current?.abort();
+    const controller = new AbortController();
+    docAbortControllerRef.current = controller;
+
     setDocError(null);
     setLoadingDocId(documentId);
 
     try {
       const response = await fetch(`/api/student/documents/${documentId}/url`, {
         cache: "no-store",
+        signal: controller.signal,
       });
+      if (requestSeq !== docRequestSeqRef.current) {
+        return;
+      }
+
       const payload = (await response.json().catch(() => null)) as
         | { url?: string; allowDownload?: boolean; title?: string; error?: string }
         | null;
+      if (requestSeq !== docRequestSeqRef.current) {
+        return;
+      }
 
       if (!response.ok || !payload?.url) {
         setDocError(
@@ -184,10 +212,21 @@ export function StudentCourseViewer({
         allowDownload: Boolean(payload.allowDownload),
         title: payload.title ?? "Tài liệu bài học",
       });
-    } catch {
+    } catch (err) {
+      if (
+        (err instanceof Error && err.name === "AbortError") ||
+        requestSeq !== docRequestSeqRef.current
+      ) {
+        return;
+      }
       setDocError("Không thể kết nối máy chủ để tải tài liệu.");
     } finally {
-      setLoadingDocId(null);
+      if (docAbortControllerRef.current === controller) {
+        docAbortControllerRef.current = null;
+      }
+      if (requestSeq === docRequestSeqRef.current) {
+        setLoadingDocId(null);
+      }
     }
   }
 
@@ -195,6 +234,13 @@ export function StudentCourseViewer({
   const activeDocumentIsImage = activeDocument
     ? isImageDocumentUrl(activeDocument.url)
     : false;
+  const iframeDocumentSrc = useMemo(() => {
+    if (!activeDocument) return "";
+    if (activeDocument.allowDownload || activeDocument.url.includes("#")) {
+      return activeDocument.url;
+    }
+    return `${activeDocument.url}#toolbar=0`;
+  }, [activeDocument]);
 
   return (
     <div className="space-y-5">
@@ -537,7 +583,7 @@ export function StudentCourseViewer({
                             />
                           ) : (
                             <iframe
-                              src={activeDocument.url}
+                              src={iframeDocumentSrc}
                               title={activeDocument.title}
                               className="h-[70vh] w-full rounded-lg border border-[#E4E3DD] bg-white"
                             />
