@@ -559,13 +559,13 @@ function normalizeSolutionYoutubeUrl(
 }
 
 /**
- * Validate an R2 object key for exam or solution PDF/image assets, enforcing
- * tenant isolation and path safety.
+ * Validate an R2 object key for exam, solution, or student essay assets,
+ * enforcing tenant isolation and path safety.
  */
 export function validateExamR2Key(
   tenantId: string,
   rawKey: string,
-  folder: "exams" | "solutions"
+  folder: "exams" | "solutions" | "essays"
 ): string {
   const validTenantId = requireTenantId(tenantId);
 
