@@ -296,8 +296,8 @@ export function RegexAnswerPasteModal({
               <input
                 id="regex-p1-score"
                 type="number"
-                step="0.05"
-                min="0.05"
+                step="any"
+                min="0"
                 max="100"
                 value={part1DefaultScore}
                 onChange={(e) => setPart1DefaultScore(e.target.value)}
@@ -315,8 +315,8 @@ export function RegexAnswerPasteModal({
               <input
                 id="regex-p2-score"
                 type="number"
-                step="0.05"
-                min="0.05"
+                step="any"
+                min="0"
                 max="100"
                 value={part2DefaultScore}
                 onChange={(e) => setPart2DefaultScore(e.target.value)}
@@ -334,8 +334,8 @@ export function RegexAnswerPasteModal({
               <input
                 id="regex-p3-score"
                 type="number"
-                step="0.05"
-                min="0.05"
+                step="any"
+                min="0"
                 max="100"
                 value={part3DefaultScore}
                 onChange={(e) => setPart3DefaultScore(e.target.value)}

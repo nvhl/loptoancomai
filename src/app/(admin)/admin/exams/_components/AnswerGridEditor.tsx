@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { TrueFalseScoringMode } from "@prisma/client";
 import { ClipboardPaste, Plus, Sparkles, Trash2 } from "lucide-react";
 import {
@@ -8,6 +8,7 @@ import {
   buildGdpt2018Preset,
 } from "@/app/(admin)/admin/exams/_components/types";
 import {
+  MAX_QUESTION_NUMBER,
   MAX_SHORT_ANSWER_LENGTH,
   computeTotalMaxScore,
   type ExamAnswerKey,
@@ -45,42 +46,56 @@ function ScoreInput({
 }) {
   const [text, setText] = useState(String(value));
   const [focused, setFocused] = useState(false);
+  const lastCommittedRef = useRef(value);
 
   useEffect(() => {
-    if (!focused) {
+    if (!focused && value !== lastCommittedRef.current) {
+      lastCommittedRef.current = value;
       setText(String(value));
     }
   }, [value, focused]);
+
+  const parsedNum = text.trim() === "" ? NaN : Number(text);
+  const isInvalid =
+    !Number.isFinite(parsedNum) || parsedNum <= 0 || parsedNum > 100;
 
   return (
     <input
       id={id}
       aria-label={ariaLabel}
+      aria-invalid={isInvalid}
       type="number"
-      step="0.05"
-      min="0.05"
+      step="any"
+      min="0"
       max="100"
       value={text}
       onFocus={() => setFocused(true)}
       onChange={(e) => {
         const next = e.target.value;
         setText(next);
-        const parsed = Number(next);
-        if (Number.isFinite(parsed) && parsed > 0 && parsed <= 100) {
-          onCommit(parsed);
+        if (next.trim() === "") {
+          lastCommittedRef.current = 0;
+          onCommit(0);
+          return;
         }
+        const parsed = Number(next);
+        const committed = Number.isFinite(parsed) ? parsed : 0;
+        lastCommittedRef.current = committed;
+        onCommit(committed);
       }}
       onBlur={() => {
         setFocused(false);
-        const parsed = Number(text);
-        if (!Number.isFinite(parsed) || parsed <= 0 || parsed > 100) {
-          setText(String(value));
-        } else {
-          setText(String(parsed));
-          onCommit(parsed);
-        }
       }}
-      className="tabular-nums w-20 min-h-[44px] sm:min-h-[36px] rounded-md border border-[#E4E3DD] bg-white px-2 py-1 text-right text-xs font-medium text-[#18181B]"
+      title={
+        isInvalid
+          ? "Điểm câu hỏi phải lớn hơn 0 và không vượt quá 100."
+          : undefined
+      }
+      className={`tabular-nums w-20 min-h-[44px] sm:min-h-[36px] rounded-md border px-2 py-1 text-right text-xs font-medium text-[#18181B] ${
+        isInvalid
+          ? "border-[#B91C1C] bg-[#FEF2F2]/60"
+          : "border-[#E4E3DD] bg-white"
+      }`}
     />
   );
 }
@@ -155,14 +170,16 @@ function Part3AnswerInput({
   );
 }
 
-function nextQuestionNumber(items: ReadonlyArray<{ questionNumber: number }>): number {
-  let maxNum = 0;
-  for (const item of items) {
-    if (item.questionNumber > maxNum) {
-      maxNum = item.questionNumber;
+function nextQuestionNumber(
+  items: ReadonlyArray<{ questionNumber: number }>
+): number | null {
+  const used = new Set(items.map((item) => item.questionNumber));
+  for (let n = 1; n <= MAX_QUESTION_NUMBER; n++) {
+    if (!used.has(n)) {
+      return n;
     }
   }
-  return Math.min(500, maxNum + 1);
+  return null;
 }
 
 export function AnswerGridEditor({
@@ -200,15 +217,33 @@ export function AnswerGridEditor({
     }
   }
 
+  const nextPart1Number = useMemo(
+    () => nextQuestionNumber(questionsSchema.part1),
+    [questionsSchema.part1]
+  );
+  const nextPart2Number = useMemo(
+    () => nextQuestionNumber(questionsSchema.part2),
+    [questionsSchema.part2]
+  );
+  const nextPart3Number = useMemo(
+    () => nextQuestionNumber(questionsSchema.part3),
+    [questionsSchema.part3]
+  );
+  const nextPart4Number = useMemo(
+    () => nextQuestionNumber(questionsSchema.part4),
+    [questionsSchema.part4]
+  );
+
   function addPart1Question() {
-    const qNum = nextQuestionNumber(questionsSchema.part1);
+    if (nextPart1Number === null) return;
+    const qNum = nextPart1Number;
     onChange(
       {
         ...questionsSchema,
         part1: [
           ...questionsSchema.part1,
           { questionNumber: qNum, maxScore: 0.25 },
-        ],
+        ].sort((a, b) => a.questionNumber - b.questionNumber),
       },
       {
         ...answerKey,
@@ -248,14 +283,15 @@ export function AnswerGridEditor({
   }
 
   function addPart2Question() {
-    const qNum = nextQuestionNumber(questionsSchema.part2);
+    if (nextPart2Number === null) return;
+    const qNum = nextPart2Number;
     onChange(
       {
         ...questionsSchema,
         part2: [
           ...questionsSchema.part2,
           { questionNumber: qNum, maxScore: 1.0 },
-        ],
+        ].sort((a, b) => a.questionNumber - b.questionNumber),
       },
       {
         ...answerKey,
@@ -311,14 +347,15 @@ export function AnswerGridEditor({
   }
 
   function addPart3Question() {
-    const qNum = nextQuestionNumber(questionsSchema.part3);
+    if (nextPart3Number === null) return;
+    const qNum = nextPart3Number;
     onChange(
       {
         ...questionsSchema,
         part3: [
           ...questionsSchema.part3,
           { questionNumber: qNum, maxScore: 0.5 },
-        ],
+        ].sort((a, b) => a.questionNumber - b.questionNumber),
       },
       {
         ...answerKey,
@@ -358,14 +395,15 @@ export function AnswerGridEditor({
   }
 
   function addPart4Question() {
-    const qNum = nextQuestionNumber(questionsSchema.part4);
+    if (nextPart4Number === null) return;
+    const qNum = nextPart4Number;
     onChange(
       {
         ...questionsSchema,
         part4: [
           ...questionsSchema.part4,
           { questionNumber: qNum, maxScore: 1.0, title: "" },
-        ],
+        ].sort((a, b) => a.questionNumber - b.questionNumber),
       },
       answerKey
     );
@@ -524,11 +562,16 @@ export function AnswerGridEditor({
             </div>
             <button
               type="button"
+              disabled={nextPart1Number === null}
               onClick={addPart1Question}
-              className="inline-flex min-h-[44px] sm:min-h-[34px] cursor-pointer items-center gap-1 rounded-md border border-[#E4E3DD] bg-white px-2.5 py-1 text-xs font-medium text-[#1D4ED8] hover:bg-[#EFF6FF]"
+              className="inline-flex min-h-[44px] sm:min-h-[34px] cursor-pointer items-center gap-1 rounded-md border border-[#E4E3DD] bg-white px-2.5 py-1 text-xs font-medium text-[#1D4ED8] hover:bg-[#EFF6FF] disabled:cursor-not-allowed disabled:opacity-50"
             >
               <Plus className="h-3.5 w-3.5" />
-              <span>Thêm câu Phần I</span>
+              <span>
+                {nextPart1Number === null
+                  ? "Đã đạt tối đa 500 câu"
+                  : "Thêm câu Phần I"}
+              </span>
             </button>
           </div>
 
@@ -618,11 +661,16 @@ export function AnswerGridEditor({
             </div>
             <button
               type="button"
+              disabled={nextPart2Number === null}
               onClick={addPart2Question}
-              className="inline-flex min-h-[44px] sm:min-h-[34px] cursor-pointer items-center gap-1 rounded-md border border-[#E4E3DD] bg-white px-2.5 py-1 text-xs font-medium text-[#1D4ED8] hover:bg-[#EFF6FF]"
+              className="inline-flex min-h-[44px] sm:min-h-[34px] cursor-pointer items-center gap-1 rounded-md border border-[#E4E3DD] bg-white px-2.5 py-1 text-xs font-medium text-[#1D4ED8] hover:bg-[#EFF6FF] disabled:cursor-not-allowed disabled:opacity-50"
             >
               <Plus className="h-3.5 w-3.5" />
-              <span>Thêm câu Phần II</span>
+              <span>
+                {nextPart2Number === null
+                  ? "Đã đạt tối đa 500 câu"
+                  : "Thêm câu Phần II"}
+              </span>
             </button>
           </div>
 
@@ -742,11 +790,16 @@ export function AnswerGridEditor({
             </div>
             <button
               type="button"
+              disabled={nextPart3Number === null}
               onClick={addPart3Question}
-              className="inline-flex min-h-[44px] sm:min-h-[34px] cursor-pointer items-center gap-1 rounded-md border border-[#E4E3DD] bg-white px-2.5 py-1 text-xs font-medium text-[#1D4ED8] hover:bg-[#EFF6FF]"
+              className="inline-flex min-h-[44px] sm:min-h-[34px] cursor-pointer items-center gap-1 rounded-md border border-[#E4E3DD] bg-white px-2.5 py-1 text-xs font-medium text-[#1D4ED8] hover:bg-[#EFF6FF] disabled:cursor-not-allowed disabled:opacity-50"
             >
               <Plus className="h-3.5 w-3.5" />
-              <span>Thêm câu Phần III</span>
+              <span>
+                {nextPart3Number === null
+                  ? "Đã đạt tối đa 500 câu"
+                  : "Thêm câu Phần III"}
+              </span>
             </button>
           </div>
 
@@ -821,11 +874,16 @@ export function AnswerGridEditor({
             </div>
             <button
               type="button"
+              disabled={nextPart4Number === null}
               onClick={addPart4Question}
-              className="inline-flex min-h-[44px] sm:min-h-[34px] cursor-pointer items-center gap-1 rounded-md border border-[#E4E3DD] bg-white px-2.5 py-1 text-xs font-medium text-[#1D4ED8] hover:bg-[#EFF6FF]"
+              className="inline-flex min-h-[44px] sm:min-h-[34px] cursor-pointer items-center gap-1 rounded-md border border-[#E4E3DD] bg-white px-2.5 py-1 text-xs font-medium text-[#1D4ED8] hover:bg-[#EFF6FF] disabled:cursor-not-allowed disabled:opacity-50"
             >
               <Plus className="h-3.5 w-3.5" />
-              <span>Thêm câu Tự luận</span>
+              <span>
+                {nextPart4Number === null
+                  ? "Đã đạt tối đa 500 câu"
+                  : "Thêm câu Tự luận"}
+              </span>
             </button>
           </div>
 

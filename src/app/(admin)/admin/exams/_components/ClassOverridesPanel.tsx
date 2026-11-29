@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { ExamMode, SolutionRevealRule } from "@prisma/client";
 import {
   AlertTriangle,
@@ -82,9 +82,26 @@ export function ClassOverridesPanel({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [feedbackMessage, setFeedbackMessage] = useState<string | null>(null);
 
+  const syncKey = useMemo(() => {
+    const groupsKey = courseClassGroups.map((g) => g.id).join(",");
+    const overridesKey = initialOverrides
+      .map(
+        (o) =>
+          `${o.classGroupId}|${o.openAt ?? ""}|${o.closeAt ?? ""}|${o.isHidden}`
+      )
+      .sort()
+      .join(";");
+    return `${examId}::${groupsKey}::${overridesKey}`;
+  }, [examId, courseClassGroups, initialOverrides]);
+
+  const lastSyncKeyRef = useRef(syncKey);
+
   useEffect(() => {
-    setRowsByGroupId(buildDraftRows(courseClassGroups, initialOverrides));
-  }, [courseClassGroups, initialOverrides]);
+    if (lastSyncKeyRef.current !== syncKey) {
+      lastSyncKeyRef.current = syncKey;
+      setRowsByGroupId(buildDraftRows(courseClassGroups, initialOverrides));
+    }
+  }, [syncKey, courseClassGroups, initialOverrides]);
 
   const classGroupSnapshots = useMemo(() => {
     return courseClassGroups.map((group) => {
@@ -237,32 +254,39 @@ export function ClassOverridesPanel({
   return (
     <section
       aria-label="Ghi đè lịch thi theo ca học"
-      className="space-y-4 rounded-xl border border-[#E4E3DD] bg-white p-5"
+      className="rounded-xl border border-[#E4E3DD] bg-white p-5"
     >
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h2 className="text-base font-semibold tracking-[-0.01em] text-[#18181B]">
-            Lịch mở/đóng riêng theo từng Ca học
-          </h2>
-          <p className="mt-0.5 text-xs text-[#52525B]">
-            Để trống nếu muốn lớp dùng lịch chung của đề; hoặc đặt giờ riêng/ẩn đề cho từng ca học.
-          </p>
-        </div>
+      <form
+        noValidate
+        onSubmit={(e) => {
+          e.preventDefault();
+          void handleSaveOverrides();
+        }}
+        className="space-y-4"
+      >
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 className="text-base font-semibold tracking-[-0.01em] text-[#18181B]">
+              Lịch mở/đóng riêng theo từng Ca học
+            </h2>
+            <p className="mt-0.5 text-xs text-[#52525B]">
+              Để trống nếu muốn lớp dùng lịch chung của đề; hoặc đặt giờ riêng/ẩn đề cho từng ca học.
+            </p>
+          </div>
 
-        <button
-          type="button"
-          disabled={saving}
-          onClick={handleSaveOverrides}
-          className="inline-flex min-h-[44px] sm:min-h-[36px] cursor-pointer items-center gap-1.5 rounded-lg bg-[#1D4ED8] px-3.5 py-1.5 text-xs font-medium text-white transition-colors duration-150 hover:bg-[#1E40AF] disabled:cursor-not-allowed disabled:opacity-60"
-        >
-          {saving ? (
-            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-          ) : (
-            <Save className="h-3.5 w-3.5" />
-          )}
-          <span>Lưu lịch theo ca</span>
-        </button>
-      </div>
+          <button
+            type="submit"
+            disabled={saving}
+            className="inline-flex min-h-[44px] sm:min-h-[36px] cursor-pointer items-center gap-1.5 rounded-lg bg-[#1D4ED8] px-3.5 py-1.5 text-xs font-medium text-white transition-colors duration-150 hover:bg-[#1E40AF] disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            {saving ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <Save className="h-3.5 w-3.5" />
+            )}
+            <span>Lưu lịch theo ca</span>
+          </button>
+        </div>
 
       {hasUnsavedExamChanges && (
         <div className="flex items-start gap-2 rounded-lg border border-[#FDE68A] bg-[#FFFBEB] px-3.5 py-2.5 text-xs text-[#B45309]">
@@ -467,6 +491,7 @@ export function ClassOverridesPanel({
           })}
         </div>
       )}
+      </form>
     </section>
   );
 }

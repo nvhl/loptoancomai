@@ -389,25 +389,6 @@ export function ExamBuilderWorkspace({
       return;
     }
 
-    const nextBlobUrl = URL.createObjectURL(file);
-    if (isExam) {
-      if (localExamBlobRef.current) {
-        URL.revokeObjectURL(localExamBlobRef.current);
-      }
-      localExamBlobRef.current = nextBlobUrl;
-      setLocalExamPreviewUrl(nextBlobUrl);
-      setLocalExamMime(file.type);
-      setLocalExamName(file.name);
-    } else {
-      if (localSolutionBlobRef.current) {
-        URL.revokeObjectURL(localSolutionBlobRef.current);
-      }
-      localSolutionBlobRef.current = nextBlobUrl;
-      setLocalSolutionPreviewUrl(nextBlobUrl);
-      setLocalSolutionMime(file.type);
-      setLocalSolutionName(file.name);
-    }
-
     setUploading(true);
     try {
       setStep("Đang tạo liên kết tải lên R2...");
@@ -450,10 +431,25 @@ export function ExamBuilderWorkspace({
         return;
       }
 
+      const nextBlobUrl = URL.createObjectURL(file);
       if (isExam) {
+        if (localExamBlobRef.current) {
+          URL.revokeObjectURL(localExamBlobRef.current);
+        }
+        localExamBlobRef.current = nextBlobUrl;
+        setLocalExamPreviewUrl(nextBlobUrl);
+        setLocalExamMime(file.type);
+        setLocalExamName(file.name);
         setExamPdfKey(key);
         setExamUploadStep(`Đã tải lên R2 (${file.name})`);
       } else {
+        if (localSolutionBlobRef.current) {
+          URL.revokeObjectURL(localSolutionBlobRef.current);
+        }
+        localSolutionBlobRef.current = nextBlobUrl;
+        setLocalSolutionPreviewUrl(nextBlobUrl);
+        setLocalSolutionMime(file.type);
+        setLocalSolutionName(file.name);
         setSolutionPdfKey(key);
         setSolutionUploadStep(`Đã tải lên R2 (${file.name})`);
       }
@@ -808,10 +804,7 @@ export function ExamBuilderWorkspace({
         </div>
       )}
 
-      <form
-        onSubmit={handleSubmit}
-        className="grid gap-6 lg:grid-cols-[minmax(320px,5fr)_minmax(420px,7fr)]"
-      >
+      <div className="grid gap-6 lg:grid-cols-[minmax(320px,5fr)_minmax(420px,7fr)]">
         {/* Left Column: Original Exam PDF/Image + Solution PDF + YouTube */}
         <div className="space-y-4 lg:sticky lg:top-20 lg:self-start">
           <section
@@ -1063,6 +1056,7 @@ export function ExamBuilderWorkspace({
               </label>
               <input
                 id="solution-youtube-url"
+                form="exam-builder-form"
                 type="url"
                 value={solutionYoutubeUrl}
                 onChange={(e) => setSolutionYoutubeUrl(e.target.value)}
@@ -1091,6 +1085,12 @@ export function ExamBuilderWorkspace({
 
         {/* Right Column: Config, Rules, Answer Grid & Class Overrides */}
         <div className="space-y-5">
+          <form
+            id="exam-builder-form"
+            noValidate
+            onSubmit={handleSubmit}
+            className="space-y-5"
+          >
           {/* Basic Info & Curriculum Binding */}
           <section
             aria-label="Thông tin chung và gắn khóa học"
@@ -1485,8 +1485,8 @@ export function ExamBuilderWorkspace({
                     <input
                       id="exam-pass-score"
                       type="number"
-                      step="0.1"
-                      min="0.1"
+                      step="any"
+                      min="0"
                       max={totalMaxScore > 0 ? totalMaxScore : undefined}
                       value={passScoreInput}
                       onChange={(e) => setPassScoreInput(e.target.value)}
@@ -1583,6 +1583,7 @@ export function ExamBuilderWorkspace({
               </button>
             </div>
           </div>
+          </form>
 
           {/* Per-Class Schedule Overrides */}
           {mode === "edit" && savedExam && savedExam.courseId ? (
@@ -1624,7 +1625,7 @@ export function ExamBuilderWorkspace({
             </section>
           )}
         </div>
-      </form>
+      </div>
 
       <RegexAnswerPasteModal
         open={regexModalOpen}
