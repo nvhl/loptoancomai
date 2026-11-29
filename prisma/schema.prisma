@@ -8,6 +8,7 @@ datasource db {
 }
 
 enum UserRole {
+  SUPER_ADMIN
   TEACHER
   ASSISTANT
   STUDENT
@@ -64,11 +65,32 @@ enum AttemptStatus {
   GRADED
 }
 
+model Tenant {
+  id           String   @id @default(cuid())
+  slug         String   @unique
+  name         String
+  customDomain String?  @unique
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  users           User[]
+  sessions        Session[]
+  siteSetting     SiteSetting?
+  courses         Course[]
+  classGroups     ClassGroup[]
+  exams           Exam[]
+  bankAccounts    BankAccount[]
+  tuitionInvoices TuitionInvoice[]
+  honorEntries    HonorEntry[]
+}
+
 model User {
   id                 String   @id @default(cuid())
-  phone              String?  @unique
+  tenantId           String?
+  phone              String?
   passwordHash       String?
-  googleId           String?  @unique
+  googleId           String?
   fullName           String
   schoolGrade        String?
   role               UserRole @default(STUDENT)
@@ -77,14 +99,20 @@ model User {
   createdAt          DateTime @default(now())
   updatedAt          DateTime @updatedAt
 
+  tenant          Tenant?          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   sessions        Session[]
   enrollments     Enrollment[]
   examAttempts    ExamAttempt[]
   tuitionInvoices TuitionInvoice[]
+
+  @@unique([tenantId, phone])
+  @@unique([tenantId, googleId])
+  @@index([tenantId, role])
 }
 
 model Session {
   id           String   @id @default(cuid())
+  tenantId     String?
   userId       String
   tokenHash    String   @unique
   userAgent    String?
@@ -94,13 +122,16 @@ model Session {
   expiresAt    DateTime
   createdAt    DateTime @default(now())
 
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tenant Tenant? @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user   User    @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, expiresAt])
+  @@index([tenantId, userId, expiresAt])
 }
 
 model SiteSetting {
-  id               String   @id @default("default")
+  id               String   @id @default(cuid())
+  tenantId         String   @unique
   brandName        String
   logoKey          String?
   teacherName      String
@@ -111,12 +142,15 @@ model SiteSetting {
   primaryColor     String   @default("#1d4ed8")
   enrollmentBanner String?
   updatedAt        DateTime @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 }
 
 model Course {
   id          String   @id @default(cuid())
+  tenantId    String
   title       String
-  slug        String   @unique
+  slug        String
   description String?
   gradeLevel  String?
   isPublished Boolean  @default(false)
@@ -124,16 +158,20 @@ model Course {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
+  tenant      Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   classGroups ClassGroup[]
   terms       Term[]
   exams       Exam[]
+
+  @@unique([tenantId, slug])
 }
 
 model ClassGroup {
   id                 String          @id @default(cuid())
+  tenantId           String
   courseId           String
   name               String
-  joinCode           String          @unique
+  joinCode           String
   autoApproveJoin    Boolean         @default(false)
   billingMode        BillingMode     @default(FREE)
   tuitionAmount      Int             @default(0)
@@ -143,6 +181,7 @@ model ClassGroup {
   createdAt          DateTime        @default(now())
   updatedAt          DateTime        @updatedAt
 
+  tenant           Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   course           Course              @relation(fields: [courseId], references: [id], onDelete: Cascade)
   fixedBankAccount BankAccount?        @relation(fields: [fixedBankAccountId], references: [id], onDelete: SetNull)
   enrollments      Enrollment[]
@@ -150,6 +189,8 @@ model ClassGroup {
   examAttempts     ExamAttempt[]
   billingCycles    BillingCycle[]
   tuitionInvoices  TuitionInvoice[]
+
+  @@unique([tenantId, joinCode])
 }
 
 model Enrollment {
@@ -238,6 +279,7 @@ model LessonVideo {
 
 model Exam {
   id                      String               @id @default(cuid())
+  tenantId                String
   courseId                String?
   lessonId                String?
   title                   String
@@ -264,11 +306,14 @@ model Exam {
   createdAt               DateTime             @default(now())
   updatedAt               DateTime             @updatedAt
 
+  tenant         Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   course         Course?             @relation(fields: [courseId], references: [id], onDelete: SetNull)
   lesson         Lesson?             @relation(fields: [lessonId], references: [id], onDelete: SetNull)
   classOverrides ClassExamOverride[]
   attempts       ExamAttempt[]
   honorEntries   HonorEntry[]
+
+  @@index([tenantId, isPublicTrial, isPublished])
 }
 
 model ClassExamOverride {
@@ -319,6 +364,7 @@ model ExamAttempt {
 
 model BankAccount {
   id               String   @id @default(cuid())
+  tenantId         String
   bankBin          String
   bankShortName    String
   accountNumber    String
@@ -329,8 +375,11 @@ model BankAccount {
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt
 
+  tenant          Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   fixedForClasses ClassGroup[]
   tuitionInvoices TuitionInvoice[]
+
+  @@index([tenantId])
 }
 
 model BillingCycle {
@@ -352,6 +401,7 @@ model BillingCycle {
 
 model TuitionInvoice {
   id                String        @id @default(cuid())
+  tenantId          String
   userId            String
   classGroupId      String
   billingCycleId    String?
@@ -367,17 +417,20 @@ model TuitionInvoice {
   createdAt         DateTime      @default(now())
   updatedAt         DateTime      @updatedAt
 
+  tenant       Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
   classGroup   ClassGroup    @relation(fields: [classGroupId], references: [id], onDelete: Cascade)
   billingCycle BillingCycle? @relation(fields: [billingCycleId], references: [id], onDelete: SetNull)
   bankAccount  BankAccount?  @relation(fields: [bankAccountId], references: [id], onDelete: SetNull)
 
+  @@index([tenantId])
   @@index([bankAccountId, status, approvedAt])
   @@index([userId, classGroupId])
 }
 
 model HonorEntry {
   id          String   @id @default(cuid())
+  tenantId    String
   studentName String
   achievement String
   scoreLabel  String
@@ -387,5 +440,8 @@ model HonorEntry {
   isPublished Boolean  @default(true)
   createdAt   DateTime @default(now())
 
-  exam Exam? @relation(fields: [examId], references: [id], onDelete: SetNull)
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  exam   Exam?  @relation(fields: [examId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId])
 }
