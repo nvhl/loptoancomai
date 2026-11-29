@@ -33,6 +33,7 @@ export type SolutionRevealReason =
   | "UNPUBLISHED"
   | "MANUAL_LOCKED"
   | "IMMEDIATELY"
+  | "SUBMIT_REQUIRED"
   | "BEFORE_CLOSE_WINDOW"
   | "MISSING_CLOSE_TIME"
   | "ALL_GROUPS_CLOSED"

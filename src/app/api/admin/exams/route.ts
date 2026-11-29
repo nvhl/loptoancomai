@@ -67,8 +67,8 @@ export async function POST(request: Request) {
   try {
     const body = await parseRequiredJson(request, createExamBodySchema);
     const exam = await createExam(db, {
-      tenantId: auth.tenant.id,
       ...body,
+      tenantId: auth.tenant.id,
     });
     return NextResponse.json({ exam }, { status: 201 });
   } catch (error) {

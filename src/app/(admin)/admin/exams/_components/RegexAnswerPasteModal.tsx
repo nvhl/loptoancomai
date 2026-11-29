@@ -48,6 +48,10 @@ export function RegexAnswerPasteModal({
   const [submitError, setSubmitError] = useState<string | null>(null);
 
   useEffect(() => {
+    setSubmitError(null);
+  }, [open]);
+
+  useEffect(() => {
     if (!open) return;
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
@@ -300,7 +304,10 @@ export function RegexAnswerPasteModal({
                 min="0"
                 max="100"
                 value={part1DefaultScore}
-                onChange={(e) => setPart1DefaultScore(e.target.value)}
+                onChange={(e) => {
+                  setSubmitError(null);
+                  setPart1DefaultScore(e.target.value);
+                }}
                 className="tabular-nums mt-1 w-full min-h-[44px] rounded-lg border border-[#E4E3DD] bg-white px-3 py-1.5 text-sm text-[#18181B]"
               />
             </div>
@@ -319,7 +326,10 @@ export function RegexAnswerPasteModal({
                 min="0"
                 max="100"
                 value={part2DefaultScore}
-                onChange={(e) => setPart2DefaultScore(e.target.value)}
+                onChange={(e) => {
+                  setSubmitError(null);
+                  setPart2DefaultScore(e.target.value);
+                }}
                 className="tabular-nums mt-1 w-full min-h-[44px] rounded-lg border border-[#E4E3DD] bg-white px-3 py-1.5 text-sm text-[#18181B]"
               />
             </div>
@@ -338,7 +348,10 @@ export function RegexAnswerPasteModal({
                 min="0"
                 max="100"
                 value={part3DefaultScore}
-                onChange={(e) => setPart3DefaultScore(e.target.value)}
+                onChange={(e) => {
+                  setSubmitError(null);
+                  setPart3DefaultScore(e.target.value);
+                }}
                 className="tabular-nums mt-1 w-full min-h-[44px] rounded-lg border border-[#E4E3DD] bg-white px-3 py-1.5 text-sm text-[#18181B]"
               />
             </div>
@@ -426,7 +439,10 @@ export function RegexAnswerPasteModal({
               id="regex-replace-parts"
               type="checkbox"
               checked={replaceExistingParts}
-              onChange={(e) => setReplaceExistingParts(e.target.checked)}
+              onChange={(e) => {
+                setSubmitError(null);
+                setReplaceExistingParts(e.target.checked);
+              }}
               className="h-4 w-4 rounded border-[#E4E3DD] accent-[#1D4ED8]"
             />
             <span>

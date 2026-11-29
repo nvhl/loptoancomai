@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  AttemptStatus,
   ExamMode,
   Prisma,
   SolutionRevealRule,
@@ -432,6 +433,60 @@ describe("phase 3 exam HTTP API routes & error mapping", () => {
       ).status
     ).toBe(404);
 
+    // Cross-tenant HTTP-level 404 guards on PATCH, DELETE, PUT overrides, and GET assets
+    expect(
+      (
+        await examPatch(
+          makeTenantRequest(tenantB.slug, `/api/admin/exams/${examId}`, {
+            method: "PATCH",
+            cookieHeader: teacherB.cookieHeader,
+            jsonBody: { title: "Sửa chéo tenant" },
+          }),
+          makeContext({ examId })
+        )
+      ).status
+    ).toBe(404);
+
+    expect(
+      (
+        await examDelete(
+          makeTenantRequest(tenantB.slug, `/api/admin/exams/${examId}`, {
+            method: "DELETE",
+            cookieHeader: teacherB.cookieHeader,
+          }),
+          makeContext({ examId })
+        )
+      ).status
+    ).toBe(404);
+
+    expect(
+      (
+        await examOverridesPut(
+          makeTenantRequest(
+            tenantB.slug,
+            `/api/admin/exams/${examId}/overrides`,
+            {
+              method: "PUT",
+              cookieHeader: teacherB.cookieHeader,
+              jsonBody: { overrides: [] },
+            }
+          ),
+          makeContext({ examId })
+        )
+      ).status
+    ).toBe(404);
+
+    expect(
+      (
+        await examAssetsGet(
+          makeTenantRequest(tenantB.slug, `/api/admin/exams/${examId}/assets`, {
+            cookieHeader: teacherB.cookieHeader,
+          }),
+          makeContext({ examId })
+        )
+      ).status
+    ).toBe(404);
+
     // PUT /api/admin/exams/[examId]/overrides
     const badOvrRes = await examOverridesPut(
       makeTenantRequest(tenantA.slug, `/api/admin/exams/${examId}/overrides`, {
@@ -534,7 +589,7 @@ describe("phase 3 exam HTTP API routes & error mapping", () => {
     );
     expect(wrongGroupRes.status).toBe(403);
 
-    // PATCH /api/admin/exams/[examId] -> switch to IMMEDIATELY and verify student receives solutions
+    // PATCH /api/admin/exams/[examId] -> switch to IMMEDIATELY: still locked until student submits
     const patchRes = await examPatch(
       makeTenantRequest(tenantA.slug, `/api/admin/exams/${examId}`, {
         method: "PATCH",
@@ -547,6 +602,37 @@ describe("phase 3 exam HTTP API routes & error mapping", () => {
       makeContext({ examId })
     );
     expect(patchRes.status).toBe(200);
+
+    const beforeSubmitRes = await studentExamAccessGet(
+      makeTenantRequest(tenantA.slug, `/api/student/exams/${examId}/access`, {
+        cookieHeader: studentA.cookieHeader,
+      }),
+      makeContext({ examId })
+    );
+    expect(beforeSubmitRes.status).toBe(200);
+    const beforeSubmitBody = (await beforeSubmitRes.json()) as {
+      answerKey: unknown;
+      solutionPdfUrl: string | null;
+      solutionYoutubeEmbedUrl: string | null;
+      reveal: { canReveal: boolean; reason: string };
+    };
+    expect(beforeSubmitBody.reveal.canReveal).toBe(false);
+    expect(beforeSubmitBody.reveal.reason).toBe("SUBMIT_REQUIRED");
+    expect(beforeSubmitBody.answerKey).toBeNull();
+    expect(beforeSubmitBody.solutionPdfUrl).toBeNull();
+    expect(beforeSubmitBody.solutionYoutubeEmbedUrl).toBeNull();
+
+    await db.examAttempt.create({
+      data: {
+        examId,
+        userId: studentA.user.id,
+        classGroupId: group1.id,
+        status: AttemptStatus.SUBMITTED,
+        autoScore: 4,
+        totalScore: 4,
+        submittedAt: new Date(),
+      },
+    });
 
     const studentRevealedRes = await studentExamAccessGet(
       makeTenantRequest(tenantA.slug, `/api/student/exams/${examId}/access`, {
@@ -562,6 +648,7 @@ describe("phase 3 exam HTTP API routes & error mapping", () => {
       reveal: { canReveal: boolean; reason: string };
     };
     expect(revealedBody.reveal.canReveal).toBe(true);
+    expect(revealedBody.reveal.reason).toBe("IMMEDIATELY");
     expect(revealedBody.answerKey).toEqual(sampleAnswerKey);
     expect(revealedBody.solutionPdfUrl).toContain("r2.cloudflarestorage.com");
     expect(revealedBody.solutionYoutubeEmbedUrl).toBe(

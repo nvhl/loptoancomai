@@ -450,7 +450,9 @@ export function ExamsListDashboard({
                   {isConfirming ? (
                     <div className="inline-flex items-center gap-2 rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-2.5 py-1">
                       <span className="text-xs font-medium text-[#B91C1C]">
-                        Xóa đề này?
+                        {exam.attemptCount > 0
+                          ? `Xóa đề & ${exam.attemptCount} bài làm?`
+                          : "Xóa đề này?"}
                       </span>
                       <button
                         type="button"
@@ -465,9 +467,9 @@ export function ExamsListDashboard({
                       </button>
                       <button
                         type="button"
-                        disabled={isDeleting}
+                        disabled={deletingId !== null}
                         onClick={() => setConfirmDeleteId(null)}
-                        className="min-h-[44px] sm:min-h-[32px] cursor-pointer px-2 py-1 text-xs font-medium text-[#52525B] disabled:opacity-60"
+                        className="min-h-[44px] sm:min-h-[32px] cursor-pointer px-2 py-1 text-xs font-medium text-[#52525B] disabled:cursor-not-allowed disabled:opacity-60"
                       >
                         Hủy
                       </button>
@@ -475,12 +477,13 @@ export function ExamsListDashboard({
                   ) : (
                     <button
                       type="button"
+                      disabled={deletingId !== null}
                       onClick={() => {
                         setErrorMessage(null);
                         setConfirmDeleteId(exam.id);
                       }}
                       aria-label={`Xóa đề ${exam.title}`}
-                      className="inline-flex min-h-[44px] sm:min-h-[36px] cursor-pointer items-center gap-1 rounded-lg border border-[#E4E3DD] bg-white px-2.5 py-1.5 text-xs font-medium text-[#B91C1C] transition-colors duration-150 hover:bg-[#FEF2F2]"
+                      className="inline-flex min-h-[44px] sm:min-h-[36px] cursor-pointer items-center gap-1 rounded-lg border border-[#E4E3DD] bg-white px-2.5 py-1.5 text-xs font-medium text-[#B91C1C] transition-colors duration-150 hover:bg-[#FEF2F2] disabled:cursor-not-allowed disabled:opacity-50"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                       <span>Xóa</span>

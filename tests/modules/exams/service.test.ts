@@ -554,6 +554,86 @@ describe("exams service, cross-tenant isolation & safe student access", () => {
         400
       );
     });
+
+    it("rejects updateExam shifting openAt/closeAt into an inverted ClassExamOverride window and preserves DB state", async () => {
+      const tenant = await createTenant("upd-ovr");
+      const tree = await seedCourseTree(tenant.id, { title: "Khóa Lịch Ca" });
+      const group2 = await createClassGroup(db, {
+        tenantId: tenant.id,
+        courseId: tree.course.id,
+        name: "Ca 2 (Chiều)",
+      });
+
+      const initialOpen = new Date("2026-12-01T08:00:00Z");
+      const initialClose = new Date("2026-12-01T15:00:00Z");
+      const exam = await createExam(db, {
+        tenantId: tenant.id,
+        courseId: tree.course.id,
+        title: "Đề kiểm tra theo ca",
+        openAt: initialOpen,
+        closeAt: initialClose,
+        examPdfKey: `tenants/${tenant.id}/exams/2026/11/ovr-check.pdf`,
+        questionsSchema: sampleObjectiveOnlyQuestions,
+        answerKey: sampleAnswerKey,
+      });
+
+      // Ca 1 (Sáng) inherits openAt (08:00) with custom closeAt 10:00
+      // Ca 2 (Chiều) has custom openAt 13:00 and inherits closeAt (15:00)
+      await upsertClassExamOverrides(db, {
+        tenantId: tenant.id,
+        examId: exam.id,
+        overrides: [
+          {
+            classGroupId: tree.defaultClassGroup.id,
+            openAt: null,
+            closeAt: new Date("2026-12-01T10:00:00Z"),
+          },
+          {
+            classGroupId: group2.id,
+            openAt: new Date("2026-12-01T13:00:00Z"),
+            closeAt: null,
+          },
+        ],
+      });
+
+      // Shifting base openAt to 11:00 inverts Ca 1 (Sáng): 11:00 >= 10:00
+      const openErr = await expectError(
+        updateExam(db, {
+          tenantId: tenant.id,
+          examId: exam.id,
+          title: "Đổi tên không được lưu",
+          openAt: new Date("2026-12-01T11:00:00Z"),
+        }),
+        ExamValidationError,
+        400,
+        "INVALID_TIME_WINDOW"
+      );
+      expect(openErr.message).toContain(tree.defaultClassGroup.name);
+
+      // Shifting base closeAt to 12:00 inverts Ca 2 (Chiều): 13:00 >= 12:00
+      const closeErr = await expectError(
+        updateExam(db, {
+          tenantId: tenant.id,
+          examId: exam.id,
+          title: "Đổi tên không được lưu 2",
+          closeAt: new Date("2026-12-01T12:00:00Z"),
+        }),
+        ExamValidationError,
+        400,
+        "INVALID_TIME_WINDOW"
+      );
+      expect(closeErr.message).toContain(group2.name);
+
+      // Verify transaction rolled back and preserved DB state
+      const preserved = await getTeacherExamDetail(db, {
+        tenantId: tenant.id,
+        examId: exam.id,
+      });
+      expect(preserved.title).toBe("Đề kiểm tra theo ca");
+      expect(preserved.openAt).toEqual(initialOpen);
+      expect(preserved.closeAt).toEqual(initialClose);
+      expect(preserved.classOverrides).toHaveLength(2);
+    });
   });
 
   describe("Review Focus #4: Cross-tenant IDOR & R2 prefix guards", () => {
@@ -1306,6 +1386,90 @@ describe("exams service, cross-tenant isolation & safe student access", () => {
       expect(access.answerKey).toBeNull();
       expect(access.solutionPdfUrl).toBeNull();
       expect(access.solutionYoutubeEmbedUrl).toBeNull();
+    });
+
+    it("gates IMMEDIATELY reveal rule behind at least 1 finished submission (SUBMIT_REQUIRED before submit, IMMEDIATELY after submit)", async () => {
+      const tenant = await createTenant("imm-gate");
+      const student = await createUser({ tenantId: tenant.id });
+
+      const immediateExam = await createExam(db, {
+        tenantId: tenant.id,
+        title: "Đề mở đáp án ngay sau nộp",
+        isPublicTrial: true,
+        mode: ExamMode.PRACTICE,
+        examPdfKey: `tenants/${tenant.id}/exams/2026/11/imm.pdf`,
+        solutionPdfKey: `tenants/${tenant.id}/solutions/2026/11/imm-sol.pdf`,
+        solutionYoutubeUrl: "https://youtu.be/dQw4w9WgXcQ",
+        solutionRevealRule: SolutionRevealRule.IMMEDIATELY,
+        openAt: new Date("2026-12-01T08:00:00Z"),
+        closeAt: new Date("2026-12-01T10:00:00Z"),
+        questionsSchema: sampleObjectiveOnlyQuestions,
+        answerKey: sampleAnswerKey,
+        isPublished: true,
+      });
+
+      // An IN_PROGRESS attempt must still be locked with SUBMIT_REQUIRED
+      await db.examAttempt.create({
+        data: {
+          examId: immediateExam.id,
+          userId: student.id,
+          status: AttemptStatus.IN_PROGRESS,
+        },
+      });
+
+      const beforeSubmit = await getStudentExamSafeAccess(db, {
+        tenantId: tenant.id,
+        userId: student.id,
+        examId: immediateExam.id,
+        now: new Date("2026-12-01T09:00:00Z"),
+      });
+      expect(beforeSubmit.availability).toBe("OPEN");
+      expect(beforeSubmit.examPdfUrl).toContain("r2.cloudflarestorage.com");
+      expect(beforeSubmit.attemptProgress).toEqual({
+        attemptsUsed: 0,
+        latestOrBestScore: null,
+      });
+      expect(beforeSubmit.reveal).toEqual({
+        canReveal: false,
+        revealAt: null,
+        reason: "SUBMIT_REQUIRED",
+      });
+      expect(beforeSubmit.answerKey).toBeNull();
+      expect(beforeSubmit.solutionPdfUrl).toBeNull();
+      expect(beforeSubmit.solutionYoutubeEmbedUrl).toBeNull();
+
+      // After submitting a finished attempt, solutions unlock under IMMEDIATELY
+      await db.examAttempt.create({
+        data: {
+          examId: immediateExam.id,
+          userId: student.id,
+          status: AttemptStatus.SUBMITTED,
+          autoScore: 7.5,
+          totalScore: 7.5,
+          submittedAt: new Date("2026-12-01T09:15:00Z"),
+        },
+      });
+
+      const afterSubmit = await getStudentExamSafeAccess(db, {
+        tenantId: tenant.id,
+        userId: student.id,
+        examId: immediateExam.id,
+        now: new Date("2026-12-01T09:16:00Z"),
+      });
+      expect(afterSubmit.attemptProgress).toEqual({
+        attemptsUsed: 1,
+        latestOrBestScore: 7.5,
+      });
+      expect(afterSubmit.reveal).toEqual({
+        canReveal: true,
+        revealAt: null,
+        reason: "IMMEDIATELY",
+      });
+      expect(afterSubmit.answerKey).toEqual(sampleAnswerKey);
+      expect(afterSubmit.solutionPdfUrl).toContain("r2.cloudflarestorage.com");
+      expect(afterSubmit.solutionYoutubeEmbedUrl).toBe(
+        "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?rel=0"
+      );
     });
   });
 });

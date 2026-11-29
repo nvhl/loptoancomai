@@ -40,9 +40,9 @@ export async function PATCH(
     const { examId } = await context.params;
     const body = await parseRequiredJson(request, updateExamBodySchema);
     const exam = await updateExam(db, {
+      ...body,
       tenantId: auth.tenant.id,
       examId,
-      ...body,
     });
     return NextResponse.json({ exam });
   } catch (error) {

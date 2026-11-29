@@ -1308,6 +1308,31 @@ export async function updateExam(
         await tx.classExamOverride.deleteMany({
           where: { examId: existing.id },
         });
+      } else if (
+        bound.courseId !== null &&
+        (input.openAt !== undefined || input.closeAt !== undefined)
+      ) {
+        const existingOverrides = await tx.classExamOverride.findMany({
+          where: { examId: existing.id },
+          select: {
+            openAt: true,
+            closeAt: true,
+            classGroup: { select: { name: true } },
+          },
+        });
+        for (const ovr of existingOverrides) {
+          try {
+            validateTimeWindow(ovr.openAt ?? openAt, ovr.closeAt ?? closeAt);
+          } catch (error) {
+            if (error instanceof ExamValidationError) {
+              throw new ExamValidationError(
+                `Lịch của lớp "${ovr.classGroup.name}" bị xung đột (thời gian mở đề phải sớm hơn thời gian đóng đề).`,
+                "INVALID_TIME_WINDOW"
+              );
+            }
+            throw error;
+          }
+        }
       }
 
       return tx.exam.update({
@@ -1918,8 +1943,9 @@ export async function getStudentExamSafeAccess(
     now,
   });
 
-  // Never leak answers or solutions before the exam window opens even under IMMEDIATELY.
-  const reveal: SolutionRevealAccessResult =
+  // Never leak answers or solutions before the exam window opens even under IMMEDIATELY,
+  // and under IMMEDIATELY require at least 1 finished attempt before revealing solutions.
+  let reveal: SolutionRevealAccessResult =
     window.availability === "BEFORE_OPEN" && rawReveal.canReveal
       ? {
           canReveal: false,
@@ -1927,6 +1953,18 @@ export async function getStudentExamSafeAccess(
           reason: "BEFORE_CLOSE_WINDOW",
         }
       : rawReveal;
+
+  if (
+    window.availability !== "BEFORE_OPEN" &&
+    exam.solutionRevealRule === SolutionRevealRule.IMMEDIATELY &&
+    attemptProgress.attemptsUsed === 0
+  ) {
+    reveal = {
+      canReveal: false,
+      revealAt: null,
+      reason: "SUBMIT_REQUIRED",
+    };
+  }
 
   const examPdfUrl =
     window.availability === "BEFORE_OPEN"

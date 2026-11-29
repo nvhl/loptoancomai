@@ -1,7 +1,7 @@
 # Project Status
 
 - **Current Phase:** Phase 3: Tạo đề PDF, Regex đáp án và Bộ chấm điểm GDPT 2018 (`Completed`) → Sẵn sàng lập kế hoạch **Phase 4**
-- **Status:** Phase 3 đã hoàn tất (`24/24` test files, `195/195` tests pass, `tsc` 0 errors, `next build --turbopack` exit 0); đã sẵn sàng lập Plan Phase 4
+- **Status:** Phase 3 đã hoàn tất (`24/24` test files, `197/197` tests pass, `tsc` 0 errors, `next build --turbopack` exit 0); đã sẵn sàng lập Plan Phase 4
 - **Last Updated:** 2026-11-29
 
 ## Lộ trình Tổng quan
@@ -15,7 +15,7 @@
 - [ ] **Phase 6:** Thương hiệu Cô giáo (KPI, Lịch học, Bảng vàng che tên, Bảng tin, QR Zalo/Map), Đề thi thử Freemium, Tiến bộ HS, Phiếu điểm Zalo, Excel & Docker VPS
 
 ## Kết quả Kiểm thử hiện tại (Phase 3)
-- `npm test`: **24/24 files, 195/195 tests passed** (PGlite socket PostgreSQL)
+- `npm test`: **24/24 files, 197/197 tests passed** (PGlite socket PostgreSQL)
 - `npx tsc --noEmit`: **0 errors**
 - `npm run build`: **`next build --turbopack` exited 0** (`.next/standalone` generated; routes mới: `/admin/exams`, `/admin/exams/new`, `/admin/exams/[examId]`, `/api/admin/exams`, `/api/admin/exams/[examId]`, `/api/admin/exams/[examId]/overrides`, `/api/admin/exams/[examId]/assets`, `/api/student/exams/[examId]/access`)
 

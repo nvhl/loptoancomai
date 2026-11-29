@@ -334,22 +334,26 @@ export function ExamBuilderWorkspace({
 
   const hasUnsavedScheduleChanges = useMemo(() => {
     if (!savedExam) return false;
-    const currentOpenIso = datetimeLocalToIso(openAtLocal);
-    const currentCloseIso = datetimeLocalToIso(closeAtLocal);
-    const parsedGrace = Number(essayUploadGraceMinutes);
-    const parsedMaxAttempts = Number(maxAttempts);
-    const parsedPassScore =
-      passScoreInput.trim() === "" ? null : Number(passScoreInput);
+    const parsedGrace =
+      essayUploadGraceMinutes.trim() === ""
+        ? null
+        : Number(essayUploadGraceMinutes);
+    const parsedMaxAttempts =
+      maxAttempts.trim() === "" ? null : Number(maxAttempts);
+    const passScoreChanged =
+      solutionRevealRule === "ON_PASS_OR_MAX_ATTEMPTS" &&
+      savedExam.passScore !==
+        (passScoreInput.trim() === "" ? null : Number(passScoreInput));
     return (
       savedExam.courseId !== (courseId || null) ||
       savedExam.isPublished !== isPublished ||
       savedExam.mode !== examMode ||
-      savedExam.openAt !== currentOpenIso ||
-      savedExam.closeAt !== currentCloseIso ||
+      isoToDatetimeLocal(savedExam.openAt) !== openAtLocal ||
+      isoToDatetimeLocal(savedExam.closeAt) !== closeAtLocal ||
       savedExam.essayUploadGraceMinutes !== parsedGrace ||
       savedExam.hasPart4 !== hasPart4 ||
       savedExam.solutionRevealRule !== solutionRevealRule ||
-      savedExam.passScore !== parsedPassScore ||
+      passScoreChanged ||
       savedExam.maxAttempts !== parsedMaxAttempts
     );
   }, [
@@ -560,9 +564,15 @@ export function ExamBuilderWorkspace({
     if (!Number.isInteger(attemptsNum) || attemptsNum < 1 || attemptsNum > 100) {
       return "Số lượt làm tối đa phải là số nguyên từ 1 đến 100.";
     }
+    if (essayUploadGraceMinutes.trim() === "") {
+      return "Vui lòng nhập thời gian bù nộp tự luận (số nguyên từ 0 đến 60 phút).";
+    }
     const graceNum = Number(essayUploadGraceMinutes);
     if (!Number.isInteger(graceNum) || graceNum < 0 || graceNum > 60) {
       return "Thời gian bù nộp tự luận phải là số nguyên từ 0 đến 60 phút.";
+    }
+    if (maxTabSwitches.trim() === "") {
+      return "Vui lòng nhập số lần chuyển tab tối đa (số nguyên từ 0 đến 100).";
     }
     const tabNum = Number(maxTabSwitches);
     if (!Number.isInteger(tabNum) || tabNum < 0 || tabNum > 100) {
@@ -589,23 +599,15 @@ export function ExamBuilderWorkspace({
       return "Đường dẫn YouTube video chữa đề không hợp lệ. Vui lòng nhập URL youtube.com hoặc youtu.be.";
     }
 
-    const rawPass = passScoreInput.trim();
-    const passScoreNum = rawPass === "" ? null : Number(rawPass);
-    if (
-      passScoreNum !== null &&
-      (!Number.isFinite(passScoreNum) ||
-        passScoreNum <= 0 ||
-        passScoreNum > totalMaxScore)
-    ) {
-      return `Điểm đạt phải lớn hơn 0 và không vượt quá tổng điểm đề (${totalMaxScore}).`;
-    }
-
     if (solutionRevealRule === "ON_PASS_OR_MAX_ATTEMPTS") {
       if (examMode !== "PRACTICE") {
         return "Quy tắc mở lời giải theo điểm đạt chỉ áp dụng cho đề ở chế độ Luyện tập.";
       }
+      const rawPass = passScoreInput.trim();
+      const passScoreNum = rawPass === "" ? null : Number(rawPass);
       if (
         passScoreNum === null ||
+        !Number.isFinite(passScoreNum) ||
         passScoreNum <= 0 ||
         passScoreNum > totalMaxScore
       ) {
@@ -632,7 +634,10 @@ export function ExamBuilderWorkspace({
     const openIso = datetimeLocalToIso(openAtLocal);
     const closeIso = datetimeLocalToIso(closeAtLocal);
     const passScoreNum =
-      passScoreInput.trim() === "" ? null : Number(passScoreInput.trim());
+      solutionRevealRule === "ON_PASS_OR_MAX_ATTEMPTS" &&
+      passScoreInput.trim() !== ""
+        ? Number(passScoreInput.trim())
+        : null;
 
     const payload = {
       title: title.trim(),
@@ -717,6 +722,12 @@ export function ExamBuilderWorkspace({
       if (detailRes.ok) {
         const detailJson = (await detailRes.json()) as { exam: ExamDetailDto };
         setSavedExam(detailJson.exam);
+        setPassScoreInput(
+          detailJson.exam.passScore !== null &&
+            detailJson.exam.passScore !== undefined
+            ? String(detailJson.exam.passScore)
+            : ""
+        );
       }
       if (assetsRes.ok) {
         const assetsJson = (await assetsRes.json()) as ExamAssetUrlsDto;
@@ -884,7 +895,7 @@ export function ExamBuilderWorkspace({
                     href={examPreviewSrc}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex shrink-0 items-center gap-1 font-medium text-[#1D4ED8] hover:text-[#1E40AF]"
+                    className="inline-flex min-h-[44px] sm:min-h-[32px] shrink-0 items-center gap-1 font-medium text-[#1D4ED8] hover:text-[#1E40AF]"
                   >
                     <span>Mở tab mới</span>
                     <ExternalLink className="h-3 w-3" />
@@ -1016,7 +1027,7 @@ export function ExamBuilderWorkspace({
                         href={solutionPreviewSrc}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 font-medium text-[#1D4ED8] hover:text-[#1E40AF]"
+                        className="inline-flex min-h-[44px] sm:min-h-[32px] items-center gap-1 font-medium text-[#1D4ED8] hover:text-[#1E40AF]"
                       >
                         <span>Tab mới</span>
                         <ExternalLink className="h-3 w-3" />
@@ -1598,9 +1609,10 @@ export function ExamBuilderWorkspace({
                 hasPart4,
                 solutionRevealRule,
                 passScore:
-                  passScoreInput.trim() === ""
-                    ? null
-                    : Number(passScoreInput.trim()),
+                  solutionRevealRule === "ON_PASS_OR_MAX_ATTEMPTS" &&
+                  passScoreInput.trim() !== ""
+                    ? Number(passScoreInput.trim())
+                    : null,
                 maxAttempts: Number(maxAttempts) || 1,
               }}
               courseClassGroups={savedExam.courseClassGroups}
