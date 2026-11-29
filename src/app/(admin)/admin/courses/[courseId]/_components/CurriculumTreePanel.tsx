@@ -1,9 +1,11 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import {
   BookOpen,
   ExternalLink,
+  FileCheck2,
   FileText,
   Film,
   Loader2,
@@ -1105,6 +1107,14 @@ export function CurriculumTreePanel({
                                     <span>Thêm video YouTube</span>
                                   </button>
 
+                                  <Link
+                                    href={`/admin/exams/new?courseId=${courseId}&lessonId=${lesson.id}`}
+                                    className="inline-flex min-h-[44px] sm:min-h-[34px] items-center gap-1 rounded-md border border-[#BFDBFE] bg-[#EFF6FF] px-2.5 py-1 text-xs font-medium text-[#1D4ED8] transition-colors duration-150 hover:bg-[#DBEAFE]"
+                                  >
+                                    <FileCheck2 className="h-3.5 w-3.5" />
+                                    <span>+ Tạo đề cho bài này</span>
+                                  </Link>
+
                                   <button
                                     type="button"
                                     onClick={() => {
@@ -1422,7 +1432,8 @@ export function CurriculumTreePanel({
                               )}
 
                               {(lesson.documents.length > 0 ||
-                                lesson.videos.length > 0) && (
+                                lesson.videos.length > 0 ||
+                                lesson.exams.length > 0) && (
                                 <div className="divide-y divide-[#E4E3DD] border-t border-[#E4E3DD]/70 bg-[#F8F7F4]/50">
                                   {lesson.documents.map((doc) => (
                                     <div
@@ -1576,22 +1587,80 @@ export function CurriculumTreePanel({
                                           </div>
                                         </div>
 
-                                        {isPreviewing && (
-                                          <div className="aspect-video w-full max-w-xl overflow-hidden rounded-lg border border-[#E4E3DD] bg-black">
-                                            <iframe
-                                              src={video.youtubeUrl}
-                                              title={video.title}
-                                              className="h-full w-full"
-                                              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                                              allowFullScreen
-                                            />
-                                          </div>
-                                        )}
+                                          {isPreviewing && (
+                                            <div className="aspect-video w-full max-w-xl overflow-hidden rounded-lg border border-[#E4E3DD] bg-black">
+                                              <iframe
+                                                src={video.youtubeUrl}
+                                                title={video.title}
+                                                className="h-full w-full"
+                                                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                                                allowFullScreen
+                                              />
+                                            </div>
+                                          )}
+                                        </div>
+                                      );
+                                    })}
+
+                                    {lesson.exams.map((exam) => (
+                                      <div
+                                        key={exam.id}
+                                        className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs"
+                                      >
+                                        <div className="flex min-w-0 flex-wrap items-center gap-2">
+                                          <FileCheck2 className="h-4 w-4 shrink-0 text-[#1D4ED8]" />
+                                          <Link
+                                            href={`/admin/exams/${exam.id}`}
+                                            className="truncate font-medium text-[#18181B] hover:text-[#1D4ED8]"
+                                          >
+                                            {exam.title}
+                                          </Link>
+                                          <span
+                                            className={`rounded border px-1.5 py-0.5 font-medium ${
+                                              exam.isPublished
+                                                ? BADGE_CLASSES.active
+                                                : BADGE_CLASSES.draft
+                                            }`}
+                                          >
+                                            {exam.isPublished
+                                              ? "Đã phát hành"
+                                              : "Bản nháp"}
+                                          </span>
+                                          <span
+                                            className={`rounded border px-1.5 py-0.5 font-medium ${
+                                              exam.mode === "TIMED_EXAM"
+                                                ? BADGE_CLASSES.pending
+                                                : BADGE_CLASSES.accent
+                                            }`}
+                                          >
+                                            {exam.mode === "TIMED_EXAM"
+                                              ? "Kiểm tra"
+                                              : "Luyện tập"}
+                                          </span>
+                                          {exam.isPublicTrial && (
+                                            <span
+                                              className={`rounded border px-1.5 py-0.5 font-medium ${BADGE_CLASSES.accent}`}
+                                            >
+                                              Thi thử
+                                            </span>
+                                          )}
+                                          <span className="tabular-nums text-[#52525B]">
+                                            {exam.durationMinutes} phút ·{" "}
+                                            {exam.totalMaxScore} điểm
+                                          </span>
+                                        </div>
+
+                                        <Link
+                                          href={`/admin/exams/${exam.id}`}
+                                          className="inline-flex min-h-[44px] sm:min-h-[32px] shrink-0 items-center gap-1 rounded border border-[#E4E3DD] bg-white px-2 py-1 font-medium text-[#1D4ED8] hover:bg-[#EFF6FF]"
+                                        >
+                                          <span>Cấu hình đề</span>
+                                          <ExternalLink className="h-3 w-3" />
+                                        </Link>
                                       </div>
-                                    );
-                                  })}
-                                </div>
-                              )}
+                                    ))}
+                                  </div>
+                                )}
                             </div>
                           ))}
                         </div>
