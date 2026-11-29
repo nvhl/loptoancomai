@@ -1,4 +1,5 @@
 import {
+  AttemptStatus,
   ExamMode,
   Prisma,
   type PrismaClient,
@@ -27,6 +28,7 @@ import {
   validateExamQuestionsAndKey,
 } from "@/modules/exams/schema";
 import {
+  type EssayPhotoUrlDto,
   FINISHED_ATTEMPT_STATUSES,
   normalizeAnswerKeyFromDb,
   normalizeOptionalId,
@@ -249,6 +251,7 @@ export interface TeacherExamSummary {
   lesson: TeacherExamLessonSummary | null;
   overrideCount: number;
   attemptCount: number;
+  waitingEssayCount: number;
 }
 
 export interface TeacherExamDetail extends TeacherExamRecord {
@@ -263,6 +266,7 @@ export interface TeacherExamDetail extends TeacherExamRecord {
     isActive: boolean;
     createdAt: Date;
   }>;
+  waitingEssayCount: number;
 }
 
 export interface TeacherExamAssetUrls {
@@ -611,6 +615,36 @@ export function validateExamR2Key(
   }
 
   return rawKey;
+}
+
+/**
+ * Validate and sign tenant-scoped `essays/` R2 keys for private download.
+ * Short-circuits before reading R2 env vars when `photoKeys` is empty.
+ */
+export async function signEssayPhotoUrlsForTenant(
+  tenantId: string,
+  photoKeys: readonly string[],
+  expiresInSeconds?: number
+): Promise<EssayPhotoUrlDto[]> {
+  const validTenantId = requireTenantId(tenantId);
+  if (photoKeys.length === 0) {
+    return [];
+  }
+
+  const validatedKeys = photoKeys.map((rawKey) =>
+    validateExamR2Key(validTenantId, rawKey, "essays")
+  );
+
+  return Promise.all(
+    validatedKeys.map(async (key) => ({
+      key,
+      url: await createPresignedDownloadUrlForTenant(
+        validTenantId,
+        key,
+        expiresInSeconds
+      ),
+    }))
+  );
 }
 
 function normalizeSolutionPdfKey(
@@ -1007,6 +1041,23 @@ export async function listTeacherExams(
     },
   });
 
+  const examIds = rows.map((row) => row.id);
+  const waitingEssayByExamId = new Map<string, number>();
+  if (examIds.length > 0) {
+    const groupedWaiting = await database.examAttempt.groupBy({
+      by: ["examId"],
+      where: {
+        examId: { in: examIds },
+        status: AttemptStatus.WAITING_ESSAY,
+        exam: { tenantId },
+      },
+      _count: { _all: true },
+    });
+    for (const entry of groupedWaiting) {
+      waitingEssayByExamId.set(entry.examId, entry._count._all);
+    }
+  }
+
   return rows.map((row) => {
     const schema = normalizeQuestionsSchemaFromDb(row.questionsSchemaJson);
     const questionCounts = {
@@ -1046,6 +1097,7 @@ export async function listTeacherExams(
       lesson: row.lesson,
       overrideCount: row._count.classOverrides,
       attemptCount: row._count.attempts,
+      waitingEssayCount: waitingEssayByExamId.get(row.id) ?? 0,
     };
   });
 }
@@ -1083,20 +1135,29 @@ export async function getTeacherExamDetail(
     );
   }
 
-  const courseClassGroups = row.courseId
-    ? await database.classGroup.findMany({
-        where: { courseId: row.courseId, tenantId },
-        orderBy: [{ createdAt: "asc" }],
-        select: {
-          id: true,
-          courseId: true,
-          name: true,
-          joinCode: true,
-          isActive: true,
-          createdAt: true,
-        },
-      })
-    : [];
+  const [courseClassGroups, waitingEssayCount] = await Promise.all([
+    row.courseId
+      ? database.classGroup.findMany({
+          where: { courseId: row.courseId, tenantId },
+          orderBy: [{ createdAt: "asc" }],
+          select: {
+            id: true,
+            courseId: true,
+            name: true,
+            joinCode: true,
+            isActive: true,
+            createdAt: true,
+          },
+        })
+      : Promise.resolve([]),
+    database.examAttempt.count({
+      where: {
+        examId: row.id,
+        status: AttemptStatus.WAITING_ESSAY,
+        exam: { tenantId },
+      },
+    }),
+  ]);
 
   return {
     ...mapTeacherExamRecord(row),
@@ -1104,6 +1165,7 @@ export async function getTeacherExamDetail(
     lesson: row.lesson,
     classOverrides: row.classOverrides,
     courseClassGroups,
+    waitingEssayCount,
   };
 }
 

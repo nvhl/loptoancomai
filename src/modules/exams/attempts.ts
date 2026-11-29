@@ -27,13 +27,19 @@ import {
   roundScore,
   studentAnswersPayloadSchema,
 } from "@/modules/exams/schema";
-import { validateExamR2Key } from "@/modules/exams/service";
 import {
+  signEssayPhotoUrlsForTenant,
+  validateExamR2Key,
+} from "@/modules/exams/service";
+import {
+  type EssayPhotoUrlDto,
   type ExamDbClient,
   FINISHED_ATTEMPT_STATUSES,
   OPEN_ATTEMPT_STATUSES,
   type ResolvedStudentExamContext,
   normalizeAnswerKeyFromDb,
+  normalizeEssayPhotoKeysFromDb,
+  normalizeEssayScoresFromDb,
   normalizeQuestionsSchemaFromDb,
   requireEntityId,
   requireTenantId,
@@ -74,6 +80,7 @@ const ATTEMPT_SESSION_SELECT = {
   submittedAt: true,
   updatedAt: true,
   answersJson: true,
+  essayPhotoKeysJson: true,
   autoScore: true,
   essayScore: true,
   totalScore: true,
@@ -82,6 +89,7 @@ const ATTEMPT_SESSION_SELECT = {
 
 const ATTEMPT_DETAIL_SELECT = {
   ...ATTEMPT_SESSION_SELECT,
+  essayScoresJson: true,
   teacherComment: true,
 } as const;
 
@@ -135,6 +143,9 @@ export interface SubmittedAttemptResultDto {
     mcqLockedAt: Date | null;
     submittedAt: Date | null;
     answers: StudentAnswersPayload;
+    essayPhotoKeys: string[];
+    essayPhotoUrls: EssayPhotoUrlDto[];
+    essayScores: Record<string, number> | null;
     autoScore: number | null;
     essayScore: number | null;
     totalScore: number | null;
@@ -224,6 +235,8 @@ export interface ExamAttemptSessionDto {
   submittedAt: Date | null;
   updatedAt: Date;
   answers: StudentAnswersPayload;
+  essayPhotoKeys: string[];
+  essayPhotoUrls: EssayPhotoUrlDto[];
   autoScore: number | null;
   essayScore: number | null;
   totalScore: number | null;
@@ -326,6 +339,8 @@ function mapAttemptSessionDto(
     isResumed: boolean;
     attemptsUsed: number;
     hasPart4: boolean;
+    essayPhotoKeys: string[];
+    essayPhotoUrls: EssayPhotoUrlDto[];
   }
 ): ExamAttemptSessionDto {
   return {
@@ -341,6 +356,8 @@ function mapAttemptSessionDto(
     submittedAt: row.submittedAt,
     updatedAt: row.updatedAt,
     answers: normalizeStudentAnswersFromDb(row.answersJson),
+    essayPhotoKeys: options.essayPhotoKeys,
+    essayPhotoUrls: options.essayPhotoUrls,
     autoScore: row.autoScore,
     essayScore: row.essayScore,
     totalScore: row.totalScore,
@@ -355,6 +372,36 @@ function mapAttemptSessionDto(
     maxAttempts: exam.maxAttempts,
     attemptsUsed: options.attemptsUsed,
   };
+}
+
+async function buildAttemptSessionDto(
+  tenantId: string,
+  row: SelectedAttemptSessionRow,
+  exam: {
+    mode: ExamMode;
+    durationMinutes: number;
+    essayUploadGraceMinutes: number;
+    maxTabSwitches: number;
+    autoSubmitOnMaxTab: boolean;
+    solutionRevealRule: SolutionRevealRule;
+    maxAttempts: number;
+  },
+  options: {
+    isResumed: boolean;
+    attemptsUsed: number;
+    hasPart4: boolean;
+  }
+): Promise<ExamAttemptSessionDto> {
+  const essayPhotoKeys = normalizeEssayPhotoKeysFromDb(row.essayPhotoKeysJson);
+  const essayPhotoUrls = await signEssayPhotoUrlsForTenant(
+    tenantId,
+    essayPhotoKeys
+  );
+  return mapAttemptSessionDto(row, exam, {
+    ...options,
+    essayPhotoKeys,
+    essayPhotoUrls,
+  });
 }
 
 /**
@@ -518,7 +565,7 @@ export async function startOrResumeExamAttempt(
 
   const lockKey = `exam_attempt:${tenantId}:${exam.id}:${studentId}`;
 
-  return database.$transaction(async (tx) => {
+  const txResult = await database.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey})::bigint)`;
 
     await finalizeExpiredOrphanAttempts(tx, {
@@ -593,11 +640,11 @@ export async function startOrResumeExamAttempt(
         currentAttempt = locked;
       }
 
-      return mapAttemptSessionDto(currentAttempt, exam, {
+      return {
+        row: currentAttempt,
         isResumed: true,
         attemptsUsed,
-        hasPart4,
-      });
+      };
     }
 
     if (window.availability === "BEFORE_OPEN") {
@@ -638,11 +685,18 @@ export async function startOrResumeExamAttempt(
       select: ATTEMPT_SESSION_SELECT,
     });
 
-    return mapAttemptSessionDto(created, exam, {
+    return {
+      row: created,
       isResumed: false,
       attemptsUsed,
-      hasPart4,
-    });
+    };
+  });
+
+  // Sign essay photo URLs outside the advisory-locked transaction.
+  return buildAttemptSessionDto(tenantId, txResult.row, exam, {
+    isResumed: txResult.isResumed,
+    attemptsUsed: txResult.attemptsUsed,
+    hasPart4,
   });
 }
 
@@ -931,6 +985,10 @@ async function buildSubmittedAttemptResult(
   committed: SelectedAttemptDetailRow
 ): Promise<SubmittedAttemptResultDto> {
   const answers = normalizeStudentAnswersFromDb(committed.answersJson);
+  const essayPhotoKeys = normalizeEssayPhotoKeysFromDb(
+    committed.essayPhotoKeysJson
+  );
+  const essayScores = normalizeEssayScoresFromDb(committed.essayScoresJson);
   const grading = gradeExamObjectiveAnswers({
     questionsSchema: context.questionsSchema,
     answerKey: context.answerKey,
@@ -945,8 +1003,13 @@ async function buildSubmittedAttemptResult(
     maxAttempts: context.exam.maxAttempts,
   });
 
-  const { reveal, answerKey, solutionPdfUrl, solutionYoutubeEmbedUrl } =
-    await evaluateRevealAndSignAssets(context, attemptProgress);
+  const [
+    essayPhotoUrls,
+    { reveal, answerKey, solutionPdfUrl, solutionYoutubeEmbedUrl },
+  ] = await Promise.all([
+    signEssayPhotoUrlsForTenant(context.tenantId, essayPhotoKeys),
+    evaluateRevealAndSignAssets(context, attemptProgress),
+  ]);
 
   return {
     attempt: {
@@ -960,6 +1023,9 @@ async function buildSubmittedAttemptResult(
       mcqLockedAt: committed.mcqLockedAt,
       submittedAt: committed.submittedAt,
       answers,
+      essayPhotoKeys,
+      essayPhotoUrls,
+      essayScores,
       autoScore: committed.autoScore,
       essayScore: committed.essayScore,
       totalScore: committed.totalScore,
@@ -1117,6 +1183,8 @@ async function buildFinalizedLockSessionResponse(
       isResumed: true,
       attemptsUsed: submittedResult.attemptProgress.attemptsUsed,
       hasPart4: context.hasPart4,
+      essayPhotoKeys: submittedResult.attempt.essayPhotoKeys,
+      essayPhotoUrls: submittedResult.attempt.essayPhotoUrls,
     }),
     submittedResult,
   };
@@ -1172,7 +1240,7 @@ export async function lockExamAttemptMcq(
       studentId: header.studentId,
       maxAttempts: context.exam.maxAttempts,
     });
-    return mapAttemptSessionDto(attempt, context.exam, {
+    return buildAttemptSessionDto(header.tenantId, attempt, context.exam, {
       isResumed: true,
       attemptsUsed: progress.attemptsUsed,
       hasPart4: context.hasPart4,
@@ -1263,7 +1331,7 @@ export async function lockExamAttemptMcq(
     maxAttempts: context.exam.maxAttempts,
   });
 
-  return mapAttemptSessionDto(committed, context.exam, {
+  return buildAttemptSessionDto(header.tenantId, committed, context.exam, {
     isResumed: true,
     attemptsUsed: progress.attemptsUsed,
     hasPart4: context.hasPart4,
@@ -1667,6 +1735,7 @@ export async function listStudentExamAttempts(
       ...ATTEMPT_SUMMARY_SELECT,
       updatedAt: true,
       answersJson: true,
+      essayPhotoKeysJson: true,
     },
   });
 
@@ -1700,7 +1769,7 @@ export async function listStudentExamAttempts(
   }
 
   const activeAttempt = activeRow
-    ? mapAttemptSessionDto(activeRow, exam, {
+    ? await buildAttemptSessionDto(tenantId, activeRow, exam, {
         isResumed: true,
         attemptsUsed,
         hasPart4,
@@ -1786,10 +1855,15 @@ export async function getStudentExamAttemptDetail(
 
   return {
     kind: "ACTIVE",
-    session: mapAttemptSessionDto(attempt, context.exam, {
-      isResumed: true,
-      attemptsUsed: progress.attemptsUsed,
-      hasPart4: context.hasPart4,
-    }),
+    session: await buildAttemptSessionDto(
+      header.tenantId,
+      attempt,
+      context.exam,
+      {
+        isResumed: true,
+        attemptsUsed: progress.attemptsUsed,
+        hasPart4: context.hasPart4,
+      }
+    ),
   };
 }

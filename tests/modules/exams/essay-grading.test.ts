@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   AttemptStatus,
+  EnrollmentStatus,
   ExamMode,
   SolutionRevealRule,
   UserRole,
@@ -8,7 +9,11 @@ import {
 import { db } from "@/lib/db";
 import { getTenantSessionCookieName } from "@/modules/auth/cookies";
 import { createSession } from "@/modules/auth/session";
+import { joinClassByCode } from "@/modules/courses/roster";
+import { createClassGroup, createCourse } from "@/modules/courses/service";
 import {
+  getStudentExamAttemptDetail,
+  listStudentExamAttempts,
   lockExamAttemptMcq,
   startOrResumeExamAttempt,
   submitExamAttempt,
@@ -16,12 +21,17 @@ import {
 } from "@/modules/exams/attempts";
 import {
   ExamAccessError,
+  ExamConflictError,
   ExamNotFoundError,
   ExamValidationError,
 } from "@/modules/exams/errors";
 import {
   MAX_ESSAY_PHOTOS,
+  MAX_TEACHER_COMMENT_LENGTH,
   getStudentAttemptEssayPhotoUrls,
+  getTeacherSubmissionDetail,
+  gradeTeacherEssaySubmission,
+  listTeacherExamSubmissions,
   normalizeEssayPhotoKeysFromDb,
   normalizeEssayScoresFromDb,
   signEssayPhotoUrlsForTenant,
@@ -31,7 +41,13 @@ import type {
   ExamAnswerKey,
   ExamQuestionsSchema,
 } from "@/modules/exams/schema";
-import { createExam, validateExamR2Key } from "@/modules/exams/service";
+import {
+  createExam,
+  getTeacherExamDetail,
+  listTeacherExams,
+  upsertClassExamOverrides,
+  validateExamR2Key,
+} from "@/modules/exams/service";
 import { PUT as studentAttemptEssaysPut } from "@/app/api/student/attempts/[attemptId]/essays/route";
 
 async function expectError<T extends Error>(
@@ -101,6 +117,7 @@ describe("Part IV essay photo R2 management & student API (Task 1)", () => {
     tenantId: string;
     role?: UserRole;
     fullName?: string;
+    schoolGrade?: string;
     isActive?: boolean;
   }) {
     const rand = String(Math.floor(10000000 + Math.random() * 89999999));
@@ -110,6 +127,7 @@ describe("Part IV essay photo R2 management & student API (Task 1)", () => {
         role: input.role ?? UserRole.STUDENT,
         phone: `09${rand}`,
         fullName: input.fullName ?? "Học sinh Tự luận",
+        schoolGrade: input.schoolGrade ?? null,
         isActive: input.isActive ?? true,
       },
     });
@@ -929,6 +947,729 @@ describe("Part IV essay photo R2 management & student API (Task 1)", () => {
         { params: Promise.resolve({ attemptId: attempt.id }) }
       );
       expect(crossTenantRes.status).toBe(404);
+    });
+  });
+
+  describe("Teacher Part IV essay grading & student graded visibility (Task 2)", () => {
+    it("listTeacherExamSubmissions auto-finalizes expired orphans, computes class-scoped counts, sorts WAITING_ESSAY oldest-first then GRADED newest-first, and filters by classGroupId & statusFilter", async () => {
+      const tenant = await createTenant("t2-list");
+      const otherTenant = await createTenant("t2-list-other");
+
+      const { course, defaultClassGroup: groupA } = await createCourse(db, {
+        tenantId: tenant.id,
+        title: "Toán 12 Nâng cao",
+        defaultClassName: "12A1",
+        autoApproveJoin: true,
+        isPublished: true,
+      });
+      const groupB = await createClassGroup(db, {
+        tenantId: tenant.id,
+        courseId: course.id,
+        name: "12A2",
+        autoApproveJoin: true,
+      });
+
+      const s1 = await createUser({
+        tenantId: tenant.id,
+        fullName: "Nguyễn An",
+        schoolGrade: "12A1",
+      });
+      const s2 = await createUser({
+        tenantId: tenant.id,
+        fullName: "Trần Bình",
+        schoolGrade: "12A1",
+      });
+      const s3 = await createUser({
+        tenantId: tenant.id,
+        fullName: "Lê Châu",
+        schoolGrade: "12A2",
+      });
+      const s4 = await createUser({
+        tenantId: tenant.id,
+        fullName: "Phạm Dũng",
+        schoolGrade: "12A2",
+      });
+      const s5Active = await createUser({
+        tenantId: tenant.id,
+        fullName: "Hoàng Em",
+        schoolGrade: "12A1",
+      });
+
+      await joinClassByCode(db, {
+        tenantId: tenant.id,
+        userId: s1.id,
+        joinCode: groupA.joinCode,
+      });
+      await joinClassByCode(db, {
+        tenantId: tenant.id,
+        userId: s2.id,
+        joinCode: groupA.joinCode,
+      });
+      await joinClassByCode(db, {
+        tenantId: tenant.id,
+        userId: s3.id,
+        joinCode: groupB.joinCode,
+      });
+      await joinClassByCode(db, {
+        tenantId: tenant.id,
+        userId: s4.id,
+        joinCode: groupB.joinCode,
+      });
+      await joinClassByCode(db, {
+        tenantId: tenant.id,
+        userId: s5Active.id,
+        joinCode: groupA.joinCode,
+      });
+
+      const exam = await createExam(db, {
+        tenantId: tenant.id,
+        courseId: course.id,
+        title: "Kiểm tra Giải tích Chương 1",
+        mode: ExamMode.TIMED_EXAM,
+        examPdfKey: `tenants/${tenant.id}/exams/2026/12/gt1.pdf`,
+        openAt: new Date("2026-12-01T07:00:00Z"),
+        closeAt: new Date("2026-12-01T20:00:00Z"),
+        durationMinutes: 30,
+        essayUploadGraceMinutes: 5,
+        maxAttempts: 2,
+        questionsSchema: questionsWithPart4,
+        answerKey: sampleAnswerKey,
+        isPublished: true,
+      });
+
+      // s1 (12A1): submitted earliest -> WAITING_ESSAY
+      const att1 = await startOrResumeExamAttempt(db, {
+        tenantId: tenant.id,
+        userId: s1.id,
+        examId: exam.id,
+        classGroupId: groupA.id,
+        now: new Date("2026-12-01T08:00:00Z"),
+      });
+      await updateStudentAttemptEssayPhotos(db, {
+        tenantId: tenant.id,
+        userId: s1.id,
+        attemptId: att1.id,
+        photoKeys: [`tenants/${tenant.id}/essays/2026/12/s1-1.jpg`],
+        now: new Date("2026-12-01T08:10:00Z"),
+      });
+      await submitExamAttempt(db, {
+        tenantId: tenant.id,
+        userId: s1.id,
+        attemptId: att1.id,
+        answers: { part1: { "1": "A" } },
+        now: new Date("2026-12-01T08:15:00Z"),
+      });
+
+      // s2 (12A1): already GRADED older (08:20)
+      const att2 = await startOrResumeExamAttempt(db, {
+        tenantId: tenant.id,
+        userId: s2.id,
+        examId: exam.id,
+        classGroupId: groupA.id,
+        now: new Date("2026-12-01T08:05:00Z"),
+      });
+      await submitExamAttempt(db, {
+        tenantId: tenant.id,
+        userId: s2.id,
+        attemptId: att2.id,
+        answers: { part1: { "1": "A", "2": "B" } },
+        now: new Date("2026-12-01T08:20:00Z"),
+      });
+      await gradeTeacherEssaySubmission(db, {
+        tenantId: tenant.id,
+        examId: exam.id,
+        attemptId: att2.id,
+        essayScores: { "1": 2.5, "2": 1.5 },
+        teacherComment: "Trình bày sạch đẹp",
+        now: new Date("2026-12-01T08:25:00Z"),
+      });
+
+      // s3 (12A2): already GRADED newer (09:00)
+      const att3 = await startOrResumeExamAttempt(db, {
+        tenantId: tenant.id,
+        userId: s3.id,
+        examId: exam.id,
+        classGroupId: groupB.id,
+        now: new Date("2026-12-01T08:40:00Z"),
+      });
+      await submitExamAttempt(db, {
+        tenantId: tenant.id,
+        userId: s3.id,
+        attemptId: att3.id,
+        answers: { part1: { "1": "A" } },
+        now: new Date("2026-12-01T09:00:00Z"),
+      });
+      await gradeTeacherEssaySubmission(db, {
+        tenantId: tenant.id,
+        examId: exam.id,
+        attemptId: att3.id,
+        essayScores: { "1": 3, "2": 2 },
+        now: new Date("2026-12-01T09:05:00Z"),
+      });
+
+      // s4 (12A2): orphan started at 08:30 (mcqDeadline 09:00, essayDeadline 09:05), expired > 60s at 09:30 -> auto-finalized as WAITING_ESSAY (newest waiting)
+      const att4Orphan = await startOrResumeExamAttempt(db, {
+        tenantId: tenant.id,
+        userId: s4.id,
+        examId: exam.id,
+        classGroupId: groupB.id,
+        now: new Date("2026-12-01T08:30:00Z"),
+      });
+      await syncExamAttemptDraft(db, {
+        tenantId: tenant.id,
+        userId: s4.id,
+        attemptId: att4Orphan.id,
+        answers: { part1: { "1": "A" } },
+        now: new Date("2026-12-01T08:45:00Z"),
+      });
+
+      // s5Active (12A1): started at 09:15 (mcqDeadline 09:45, essayDeadline 09:50) -> still IN_PROGRESS at 09:30
+      const att5Active = await startOrResumeExamAttempt(db, {
+        tenantId: tenant.id,
+        userId: s5Active.id,
+        examId: exam.id,
+        classGroupId: groupA.id,
+        now: new Date("2026-12-01T09:15:00Z"),
+      });
+
+      const listAll = await listTeacherExamSubmissions(db, {
+        tenantId: tenant.id,
+        examId: exam.id,
+        now: new Date("2026-12-01T09:30:00Z"),
+      });
+
+      // s4Orphan was auto-finalized at 09:30 (WAITING_ESSAY); att5Active stayed IN_PROGRESS and is excluded
+      expect(listAll.exam).toEqual({
+        id: exam.id,
+        title: "Kiểm tra Giải tích Chương 1",
+        mode: ExamMode.TIMED_EXAM,
+        totalMaxScore: 10,
+        maxAutoScore: 5,
+        maxEssayScore: 5,
+        hasPart4: true,
+        part4Questions: questionsWithPart4.part4,
+      });
+      expect(listAll.classGroups.map((g) => g.id)).toEqual([
+        groupA.id,
+        groupB.id,
+      ]);
+      expect(listAll.counts).toEqual({
+        waitingEssay: 2,
+        graded: 2,
+        total: 4,
+      });
+
+      // Sort order: WAITING_ESSAY oldest-first (att1 @ 08:15, att4Orphan @ 09:30), then GRADED newest-first (att3 @ 09:00, att2 @ 08:20)
+      expect(listAll.submissions.map((s) => s.attemptId)).toEqual([
+        att1.id,
+        att4Orphan.id,
+        att3.id,
+        att2.id,
+      ]);
+      expect(listAll.submissions[0]).toMatchObject({
+        attemptId: att1.id,
+        status: AttemptStatus.WAITING_ESSAY,
+        essayPhotoCount: 1,
+        hasTeacherComment: false,
+        student: { id: s1.id, fullName: "Nguyễn An", schoolGrade: "12A1" },
+        classGroup: { id: groupA.id, name: "12A1" },
+      });
+      expect(listAll.submissions[3]).toMatchObject({
+        attemptId: att2.id,
+        status: AttemptStatus.GRADED,
+        hasTeacherComment: true,
+      });
+
+      const stillActive = await db.examAttempt.findUniqueOrThrow({
+        where: { id: att5Active.id },
+      });
+      expect(stillActive.status).toBe(AttemptStatus.IN_PROGRESS);
+
+      // Filter by statusFilter = WAITING_ESSAY keeps full counts
+      const waitingOnly = await listTeacherExamSubmissions(db, {
+        tenantId: tenant.id,
+        examId: exam.id,
+        statusFilter: "WAITING_ESSAY",
+        now: new Date("2026-12-01T09:30:00Z"),
+      });
+      expect(waitingOnly.counts).toEqual({ waitingEssay: 2, graded: 2, total: 4 });
+      expect(waitingOnly.submissions.map((s) => s.attemptId)).toEqual([
+        att1.id,
+        att4Orphan.id,
+      ]);
+
+      // Filter by classGroupId scopes both counts and submissions to groupA
+      const groupAOnly = await listTeacherExamSubmissions(db, {
+        tenantId: tenant.id,
+        examId: exam.id,
+        classGroupId: groupA.id,
+        statusFilter: "GRADED",
+        now: new Date("2026-12-01T09:30:00Z"),
+      });
+      expect(groupAOnly.counts).toEqual({ waitingEssay: 1, graded: 1, total: 2 });
+      expect(groupAOnly.submissions.map((s) => s.attemptId)).toEqual([att2.id]);
+
+      // Invalid statusFilter -> 400
+      await expectError(
+        listTeacherExamSubmissions(db, {
+          tenantId: tenant.id,
+          examId: exam.id,
+          statusFilter: "IN_PROGRESS" as "ALL",
+        }),
+        ExamValidationError,
+        400
+      );
+
+      // Cross-tenant examId -> 404
+      await expectError(
+        listTeacherExamSubmissions(db, {
+          tenantId: otherTenant.id,
+          examId: exam.id,
+        }),
+        ExamNotFoundError,
+        404
+      );
+    });
+
+    it("gradeTeacherEssaySubmission validates Part IV parity/bounds/comments, grades & re-grades cleanly, rejects open attempts (409), and updates waitingEssayCount (Review Focus #3)", async () => {
+      const tenant = await createTenant("t2-grade");
+      const otherTenant = await createTenant("t2-grade-other");
+      const student = await createUser({ tenantId: tenant.id });
+
+      const examPart4 = await createExam(db, {
+        tenantId: tenant.id,
+        title: "Đề chấm tự luận chi tiết",
+        mode: ExamMode.TIMED_EXAM,
+        isPublicTrial: true,
+        examPdfKey: `tenants/${tenant.id}/exams/2026/12/grade.pdf`,
+        durationMinutes: 45,
+        essayUploadGraceMinutes: 5,
+        questionsSchema: questionsWithPart4,
+        answerKey: sampleAnswerKey,
+        isPublished: true,
+      });
+
+      const examNoPart4 = await createExam(db, {
+        tenantId: tenant.id,
+        title: "Đề không có tự luận",
+        mode: ExamMode.PRACTICE,
+        isPublicTrial: true,
+        examPdfKey: `tenants/${tenant.id}/exams/2026/12/no-p4.pdf`,
+        questionsSchema: questionsObjectiveOnly,
+        answerKey: objectiveOnlyAnswerKey,
+        isPublished: true,
+      });
+
+      // Open attempt (IN_PROGRESS) -> 409 ATTEMPT_NOT_SUBMITTED
+      const openAttempt = await startOrResumeExamAttempt(db, {
+        tenantId: tenant.id,
+        userId: student.id,
+        examId: examPart4.id,
+        now: new Date("2026-12-01T10:00:00Z"),
+      });
+      await updateStudentAttemptEssayPhotos(db, {
+        tenantId: tenant.id,
+        userId: student.id,
+        attemptId: openAttempt.id,
+        photoKeys: [
+          `tenants/${tenant.id}/essays/2026/12/page1.jpg`,
+          `tenants/${tenant.id}/essays/2026/12/page2.jpg`,
+        ],
+        now: new Date("2026-12-01T10:10:00Z"),
+      });
+
+      await expectError(
+        gradeTeacherEssaySubmission(db, {
+          tenantId: tenant.id,
+          examId: examPart4.id,
+          attemptId: openAttempt.id,
+          essayScores: { "1": 2, "2": 1 },
+          now: new Date("2026-12-01T10:20:00Z"),
+        }),
+        ExamConflictError,
+        409,
+        "ATTEMPT_NOT_SUBMITTED"
+      );
+
+      // Lock MCQ -> preserves essayPhotoKeys & essayPhotoUrls, still open (MCQ_LOCKED_UPLOADING_ESSAY) -> 409 ATTEMPT_NOT_SUBMITTED
+      const lockedMcq = await lockExamAttemptMcq(db, {
+        tenantId: tenant.id,
+        userId: student.id,
+        attemptId: openAttempt.id,
+        answers: {
+          part1: { "1": "A", "2": "B" },
+          part2: { "1": [true, false, true, false] },
+          part3: { "1": "999" }, // wrong, so autoScore = 1 + 1 + 2 = 4
+        },
+        now: new Date("2026-12-01T10:45:00Z"),
+      });
+      expect(lockedMcq.essayPhotoKeys).toHaveLength(2);
+      expect(lockedMcq.essayPhotoUrls).toHaveLength(2);
+
+      await expectError(
+        gradeTeacherEssaySubmission(db, {
+          tenantId: tenant.id,
+          examId: examPart4.id,
+          attemptId: openAttempt.id,
+          essayScores: { "1": 2, "2": 1 },
+          now: new Date("2026-12-01T10:47:00Z"),
+        }),
+        ExamConflictError,
+        409,
+        "ATTEMPT_NOT_SUBMITTED"
+      );
+
+      // Submit attempt -> WAITING_ESSAY; verify waitingEssayCount = 1 in listTeacherExams & getTeacherExamDetail
+      const submitted = await submitExamAttempt(db, {
+        tenantId: tenant.id,
+        userId: student.id,
+        attemptId: openAttempt.id,
+        now: new Date("2026-12-01T10:48:00Z"),
+      });
+      expect(submitted.attempt.status).toBe(AttemptStatus.WAITING_ESSAY);
+      expect(submitted.attempt.autoScore).toBe(4);
+
+      const summaryBefore = await listTeacherExams(db, tenant.id);
+      const examSummaryBefore = summaryBefore.find((e) => e.id === examPart4.id);
+      expect(examSummaryBefore?.waitingEssayCount).toBe(1);
+      const detailBefore = await getTeacherExamDetail(db, {
+        tenantId: tenant.id,
+        examId: examPart4.id,
+      });
+      expect(detailBefore.waitingEssayCount).toBe(1);
+
+      // Validation errors (400)
+      await expectError(
+        gradeTeacherEssaySubmission(db, {
+          tenantId: tenant.id,
+          examId: examPart4.id,
+          attemptId: openAttempt.id,
+          essayScores: [1, 2] as unknown as Record<string, number>,
+        }),
+        ExamValidationError,
+        400
+      );
+      await expectError(
+        gradeTeacherEssaySubmission(db, {
+          tenantId: tenant.id,
+          examId: examPart4.id,
+          attemptId: openAttempt.id,
+          essayScores: JSON.parse('{"__proto__": 1, "1": 2, "2": 1}') as Record<string, number>,
+        }),
+        ExamValidationError,
+        400
+      );
+      await expectError(
+        gradeTeacherEssaySubmission(db, {
+          tenantId: tenant.id,
+          examId: examPart4.id,
+          attemptId: openAttempt.id,
+          essayScores: { "1": 2 }, // missing "2"
+        }),
+        ExamValidationError,
+        400
+      );
+      await expectError(
+        gradeTeacherEssaySubmission(db, {
+          tenantId: tenant.id,
+          examId: examPart4.id,
+          attemptId: openAttempt.id,
+          essayScores: { "1": 2, "2": 1, "3": 1 }, // extra key
+        }),
+        ExamValidationError,
+        400
+      );
+      await expectError(
+        gradeTeacherEssaySubmission(db, {
+          tenantId: tenant.id,
+          examId: examPart4.id,
+          attemptId: openAttempt.id,
+          essayScores: { "1": -0.5, "2": 1 }, // < 0
+        }),
+        ExamValidationError,
+        400
+      );
+      await expectError(
+        gradeTeacherEssaySubmission(db, {
+          tenantId: tenant.id,
+          examId: examPart4.id,
+          attemptId: openAttempt.id,
+          essayScores: { "1": 3.25, "2": 1 }, // > maxScore (3.0)
+        }),
+        ExamValidationError,
+        400
+      );
+      await expectError(
+        gradeTeacherEssaySubmission(db, {
+          tenantId: tenant.id,
+          examId: examPart4.id,
+          attemptId: openAttempt.id,
+          essayScores: { "1": Number.NaN, "2": 1 },
+        }),
+        ExamValidationError,
+        400
+      );
+      await expectError(
+        gradeTeacherEssaySubmission(db, {
+          tenantId: tenant.id,
+          examId: examPart4.id,
+          attemptId: openAttempt.id,
+          essayScores: { "1": 2, "2": 1 },
+          teacherComment: "x".repeat(MAX_TEACHER_COMMENT_LENGTH + 1),
+        }),
+        ExamValidationError,
+        400
+      );
+      await expectError(
+        gradeTeacherEssaySubmission(db, {
+          tenantId: tenant.id,
+          examId: examNoPart4.id,
+          attemptId: openAttempt.id,
+          essayScores: { "1": 1 },
+        }),
+        ExamValidationError,
+        400,
+        "EXAM_HAS_NO_PART4"
+      );
+
+      // Cross-tenant -> 404
+      await expectError(
+        gradeTeacherEssaySubmission(db, {
+          tenantId: otherTenant.id,
+          examId: examPart4.id,
+          attemptId: openAttempt.id,
+          essayScores: { "1": 2, "2": 1 },
+        }),
+        ExamNotFoundError,
+        404
+      );
+      await expectError(
+        getTeacherSubmissionDetail(db, {
+          tenantId: otherTenant.id,
+          examId: examPart4.id,
+          attemptId: openAttempt.id,
+        }),
+        ExamNotFoundError,
+        404
+      );
+
+      // Valid grading with fractional scores (2.75 + 1.5 = 4.25 -> total 4 + 4.25 = 8.25)
+      const graded = await gradeTeacherEssaySubmission(db, {
+        tenantId: tenant.id,
+        examId: examPart4.id,
+        attemptId: openAttempt.id,
+        essayScores: { "1": 2.75, "2": 1.5 },
+        teacherComment: "  Ý 2 làm tốt, cần ghi rõ điều kiện ở ý 1.  ",
+      });
+
+      expect(graded.status).toBe(AttemptStatus.GRADED);
+      expect(graded.autoScore).toBe(4);
+      expect(graded.essayScore).toBe(4.25);
+      expect(graded.totalScore).toBe(8.25);
+      expect(graded.essayScores).toEqual({ "1": 2.75, "2": 1.5 });
+      expect(graded.teacherComment).toBe(
+        "Ý 2 làm tốt, cần ghi rõ điều kiện ở ý 1."
+      );
+      expect(graded.essayPhotoKeys).toHaveLength(2);
+      expect(graded.essayPhotoUrls).toHaveLength(2);
+      expect(graded.essayPhotoUrls[0]?.url).toContain("X-Amz-Signature");
+
+      // waitingEssayCount drops to 0
+      const summaryAfter = await listTeacherExams(db, tenant.id);
+      expect(
+        summaryAfter.find((e) => e.id === examPart4.id)?.waitingEssayCount
+      ).toBe(0);
+      const detailAfter = await getTeacherExamDetail(db, {
+        tenantId: tenant.id,
+        examId: examPart4.id,
+      });
+      expect(detailAfter.waitingEssayCount).toBe(0);
+
+      // Re-grading an already GRADED attempt with blank comment clears teacherComment to null
+      const regraded = await gradeTeacherEssaySubmission(db, {
+        tenantId: tenant.id,
+        examId: examPart4.id,
+        attemptId: openAttempt.id,
+        essayScores: { "1": 3, "2": 1.75 },
+        teacherComment: "   ",
+      });
+      expect(regraded.status).toBe(AttemptStatus.GRADED);
+      expect(regraded.essayScore).toBe(4.75);
+      expect(regraded.totalScore).toBe(8.75);
+      expect(regraded.teacherComment).toBeNull();
+
+      // getTeacherSubmissionDetail & gradeTeacherEssaySubmission auto-finalize expired orphan attempt
+      const sOrphan = await createUser({ tenantId: tenant.id });
+      const orphanAtt = await startOrResumeExamAttempt(db, {
+        tenantId: tenant.id,
+        userId: sOrphan.id,
+        examId: examPart4.id,
+        now: new Date("2026-12-01T12:00:00Z"),
+      });
+      // mcqDeadline = 12:45, essayDeadline = 12:50; expired past 60s grace at 12:55
+      const detailAfterOrphan = await getTeacherSubmissionDetail(db, {
+        tenantId: tenant.id,
+        examId: examPart4.id,
+        attemptId: orphanAtt.id,
+        now: new Date("2026-12-01T12:55:00Z"),
+      });
+      expect(detailAfterOrphan.status).toBe(AttemptStatus.WAITING_ESSAY);
+      expect(detailAfterOrphan.part4Questions).toEqual(questionsWithPart4.part4);
+
+      const sOrphan2 = await createUser({ tenantId: tenant.id });
+      const orphanAtt2 = await startOrResumeExamAttempt(db, {
+        tenantId: tenant.id,
+        userId: sOrphan2.id,
+        examId: examPart4.id,
+        now: new Date("2026-12-01T13:00:00Z"),
+      });
+      const gradedOrphan = await gradeTeacherEssaySubmission(db, {
+        tenantId: tenant.id,
+        examId: examPart4.id,
+        attemptId: orphanAtt2.id,
+        essayScores: { "1": 1.5, "2": 1 },
+        now: new Date("2026-12-01T13:55:00Z"),
+      });
+      expect(gradedOrphan.status).toBe(AttemptStatus.GRADED);
+      expect(gradedOrphan.essayScore).toBe(2.5);
+      expect(gradedOrphan.totalScore).toBe(2.5);
+    });
+
+    it("exposes essayScore, essayScores, totalScore, teacherComment, and signed essayPhotoUrls to student after GRADED while respecting reveal=false gating", async () => {
+      const tenant = await createTenant("t2-student-view");
+      const { course, defaultClassGroup: group } = await createCourse(db, {
+        tenantId: tenant.id,
+        title: "Lý 12",
+        defaultClassName: "12L1",
+        autoApproveJoin: true,
+        isPublished: true,
+      });
+      const student = await createUser({ tenantId: tenant.id });
+      await joinClassByCode(db, {
+        tenantId: tenant.id,
+        userId: student.id,
+        joinCode: group.joinCode,
+      });
+
+      const exam = await createExam(db, {
+        tenantId: tenant.id,
+        courseId: course.id,
+        title: "Đề mở đáp án sau khi đóng",
+        mode: ExamMode.TIMED_EXAM,
+        examPdfKey: `tenants/${tenant.id}/exams/2026/12/reveal.pdf`,
+        solutionPdfKey: `tenants/${tenant.id}/solutions/2026/12/sol.pdf`,
+        solutionYoutubeUrl: "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+        solutionRevealRule: SolutionRevealRule.AFTER_ALL_GROUPS_CLOSE,
+        openAt: new Date("2026-12-01T08:00:00Z"),
+        closeAt: new Date("2026-12-01T22:00:00Z"),
+        durationMinutes: 60,
+        essayUploadGraceMinutes: 10,
+        questionsSchema: questionsWithPart4,
+        answerKey: sampleAnswerKey,
+        isPublished: true,
+      });
+
+      await upsertClassExamOverrides(db, {
+        tenantId: tenant.id,
+        examId: exam.id,
+        overrides: [
+          {
+            classGroupId: group.id,
+            openAt: new Date("2026-12-01T08:00:00Z"),
+            closeAt: new Date("2026-12-01T22:00:00Z"),
+          },
+        ],
+      });
+
+      const session = await startOrResumeExamAttempt(db, {
+        tenantId: tenant.id,
+        userId: student.id,
+        examId: exam.id,
+        classGroupId: group.id,
+        now: new Date("2026-12-01T09:00:00Z"),
+      });
+
+      const photoKey = `tenants/${tenant.id}/essays/2026/12/student-work.jpg`;
+      await updateStudentAttemptEssayPhotos(db, {
+        tenantId: tenant.id,
+        userId: student.id,
+        attemptId: session.id,
+        photoKeys: [photoKey],
+        now: new Date("2026-12-01T09:10:00Z"),
+      });
+
+      // Resuming & listing attempts exposes essayPhotoKeys and signed essayPhotoUrls
+      const resumed = await startOrResumeExamAttempt(db, {
+        tenantId: tenant.id,
+        userId: student.id,
+        examId: exam.id,
+        classGroupId: group.id,
+        now: new Date("2026-12-01T09:12:00Z"),
+      });
+      expect(resumed.essayPhotoKeys).toEqual([photoKey]);
+      expect(resumed.essayPhotoUrls).toHaveLength(1);
+      expect(resumed.essayPhotoUrls[0]?.url).toContain("X-Amz-Signature");
+
+      const listBeforeSubmit = await listStudentExamAttempts(db, {
+        tenantId: tenant.id,
+        userId: student.id,
+        examId: exam.id,
+        classGroupId: group.id,
+        now: new Date("2026-12-01T09:15:00Z"),
+      });
+      expect(listBeforeSubmit.activeAttempt?.essayPhotoKeys).toEqual([photoKey]);
+      expect(listBeforeSubmit.activeAttempt?.essayPhotoUrls).toHaveLength(1);
+
+      await submitExamAttempt(db, {
+        tenantId: tenant.id,
+        userId: student.id,
+        attemptId: session.id,
+        answers: {
+          part1: { "1": "A", "2": "B" },
+          part2: { "1": [true, false, true, false] },
+          part3: { "1": "42" },
+        },
+        now: new Date("2026-12-01T09:30:00Z"),
+      });
+
+      await gradeTeacherEssaySubmission(db, {
+        tenantId: tenant.id,
+        examId: exam.id,
+        attemptId: session.id,
+        essayScores: { "1": 2.5, "2": 1.5 },
+        teacherComment: "Bài làm cẩn thận, đạt điểm cao.",
+      });
+
+      // Still before closeAt (22:00) -> reveal.canReveal === false
+      const detail = await getStudentExamAttemptDetail(db, {
+        tenantId: tenant.id,
+        userId: student.id,
+        attemptId: session.id,
+        now: new Date("2026-12-01T12:00:00Z"),
+      });
+      expect(detail.kind).toBe("SUBMITTED");
+      if (detail.kind !== "SUBMITTED") {
+        throw new Error("Expected SUBMITTED detail");
+      }
+
+      expect(detail.result.reveal.canReveal).toBe(false);
+      expect(detail.result.answerKey).toBeNull();
+      expect(detail.result.solutionPdfUrl).toBeNull();
+      expect(detail.result.solutionYoutubeEmbedUrl).toBeNull();
+
+      expect(detail.result.attempt.status).toBe(AttemptStatus.GRADED);
+      expect(detail.result.attempt.autoScore).toBe(5);
+      expect(detail.result.attempt.essayScore).toBe(4);
+      expect(detail.result.attempt.totalScore).toBe(9);
+      expect(detail.result.attempt.essayScores).toEqual({ "1": 2.5, "2": 1.5 });
+      expect(detail.result.attempt.teacherComment).toBe(
+        "Bài làm cẩn thận, đạt điểm cao."
+      );
+      expect(detail.result.attempt.essayPhotoKeys).toEqual([photoKey]);
+      expect(detail.result.attempt.essayPhotoUrls).toHaveLength(1);
+      expect(detail.result.attempt.essayPhotoUrls[0]?.url).toContain(
+        "X-Amz-Signature"
+      );
     });
   });
 });

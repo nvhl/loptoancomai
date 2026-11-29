@@ -23,6 +23,11 @@ export interface SolutionRevealAccessClientDto {
   reason: SolutionRevealReason;
 }
 
+export interface EssayPhotoUrlClientDto {
+  key: string;
+  url: string;
+}
+
 export interface StudentExamSafeAccessClientDto {
   id: string;
   title: string;
@@ -66,6 +71,8 @@ export interface ExamAttemptSessionClientDto {
   submittedAt: string | null;
   updatedAt: string;
   answers: StudentAnswersPayload;
+  essayPhotoKeys: string[];
+  essayPhotoUrls: EssayPhotoUrlClientDto[];
   autoScore: number | null;
   essayScore: number | null;
   totalScore: number | null;
@@ -93,6 +100,9 @@ export interface SubmittedAttemptResultClientDto {
     mcqLockedAt: string | null;
     submittedAt: string | null;
     answers: StudentAnswersPayload;
+    essayPhotoKeys: string[];
+    essayPhotoUrls: EssayPhotoUrlClientDto[];
+    essayScores: Record<string, number> | null;
     autoScore: number | null;
     essayScore: number | null;
     totalScore: number | null;
