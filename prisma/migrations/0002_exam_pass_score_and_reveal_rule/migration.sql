@@ -1,0 +1,3 @@
+-- Add ON_PASS_OR_MAX_ATTEMPTS to SolutionRevealRule and passScore column to Exam
+ALTER TYPE "SolutionRevealRule" ADD VALUE IF NOT EXISTS 'ON_PASS_OR_MAX_ATTEMPTS';
+ALTER TABLE "Exam" ADD COLUMN IF NOT EXISTS "passScore" DOUBLE PRECISION;

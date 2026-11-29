@@ -1,7 +1,56 @@
-import { mkdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import { PGLiteSocketServer } from "@electric-sql/pglite-socket";
+
+async function applyPendingMigrations(pg: PGlite) {
+  await pg.exec(`
+    CREATE TABLE IF NOT EXISTS "_local_pglite_migrations" (
+      "name" TEXT PRIMARY KEY,
+      "appliedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+  `);
+
+  const userTableCheck = await pg.query<{ tbl: string | null }>(
+    'SELECT to_regclass(\'public."User"\') AS tbl'
+  );
+  if (userTableCheck.rows[0]?.tbl) {
+    await pg.query(
+      `INSERT INTO "_local_pglite_migrations" ("name") VALUES ($1) ON CONFLICT ("name") DO NOTHING`,
+      ["0001_init_core_schema"]
+    );
+  }
+
+  const appliedRes = await pg.query<{ name: string }>(
+    'SELECT "name" FROM "_local_pglite_migrations"'
+  );
+  const applied = new Set(appliedRes.rows.map((row) => row.name));
+
+  const migrationsDir = resolve(process.cwd(), "prisma/migrations");
+  const migrationDirs = readdirSync(migrationsDir, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => entry.name)
+    .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+
+  for (const dirName of migrationDirs) {
+    if (applied.has(dirName)) {
+      continue;
+    }
+
+    const migrationPath = resolve(migrationsDir, dirName, "migration.sql");
+    if (!existsSync(migrationPath)) {
+      continue;
+    }
+
+    const sql = readFileSync(migrationPath, "utf8");
+    await pg.exec(sql);
+    await pg.query(
+      `INSERT INTO "_local_pglite_migrations" ("name") VALUES ($1) ON CONFLICT ("name") DO NOTHING`,
+      [dirName]
+    );
+    console.log(`Applied local PGlite migration: ${dirName}`);
+  }
+}
 
 async function main() {
   const dataDir = resolve(process.cwd(), ".pglite-data");
@@ -11,19 +60,7 @@ async function main() {
   const host = "127.0.0.1";
 
   const pg = await PGlite.create(dataDir);
-
-  const check = await pg.query<{ tbl: string | null }>(
-    'SELECT to_regclass(\'public."User"\') AS tbl'
-  );
-  if (!check.rows[0]?.tbl) {
-    const migrationPath = resolve(
-      process.cwd(),
-      "prisma/migrations/0001_init_core_schema/migration.sql"
-    );
-    const sql = readFileSync(migrationPath, "utf8");
-    await pg.exec(sql);
-    console.log("Initialized local PGlite schema from 0001_init_core_schema.");
-  }
+  await applyPendingMigrations(pg);
 
   const server = new PGLiteSocketServer({
     db: pg,

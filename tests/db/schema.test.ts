@@ -76,6 +76,7 @@ describe("Prisma schema & PostgreSQL multi-tenant database", () => {
       "AFTER_OWN_GROUP_CLOSE",
       "AFTER_ALL_GROUPS_CLOSE",
       "MANUAL",
+      "ON_PASS_OR_MAX_ATTEMPTS",
     ]);
     expect(Object.values(TrueFalseScoringMode)).toEqual([
       "PROGRESSIVE_2018",
@@ -497,6 +498,24 @@ describe("Prisma schema & PostgreSQL multi-tenant database", () => {
         answerKeyJson: { part1: {} },
       },
     });
+
+    const gatedExam = await db.exam.create({
+      data: {
+        tenantId: tenant.id,
+        courseId: course.id,
+        lessonId,
+        title: "De Dat Chuan Moi Xem Dap An",
+        examPdfKey: `tenants/${tenant.id}/exams/2026/11/gated.pdf`,
+        solutionRevealRule: SolutionRevealRule.ON_PASS_OR_MAX_ATTEMPTS,
+        passScore: 8.0,
+        questionsSchemaJson: { part1: [{ questionNumber: 1, maxScore: 10 }] },
+        answerKeyJson: { part1: { "1": "A" } },
+      },
+    });
+    expect(gatedExam.passScore).toBe(8.0);
+    expect(gatedExam.solutionRevealRule).toBe(
+      SolutionRevealRule.ON_PASS_OR_MAX_ATTEMPTS
+    );
 
     const honor = await db.honorEntry.create({
       data: {

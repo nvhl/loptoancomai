@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { resolve } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
@@ -26,12 +26,20 @@ async function getFreePort(): Promise<number> {
 
 export default async function setup() {
   const pg = await PGlite.create();
-  const migrationPath = resolve(
-    process.cwd(),
-    "prisma/migrations/0001_init_core_schema/migration.sql"
-  );
-  const migrationSql = readFileSync(migrationPath, "utf8");
-  await pg.exec(migrationSql);
+  const migrationsDir = resolve(process.cwd(), "prisma/migrations");
+  const migrationDirs = readdirSync(migrationsDir, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => entry.name)
+    .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+
+  for (const dirName of migrationDirs) {
+    const migrationPath = resolve(migrationsDir, dirName, "migration.sql");
+    if (!existsSync(migrationPath)) {
+      continue;
+    }
+    const migrationSql = readFileSync(migrationPath, "utf8");
+    await pg.exec(migrationSql);
+  }
 
   const port = await getFreePort();
   const server = new PGLiteSocketServer({
