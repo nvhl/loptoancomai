@@ -5,6 +5,7 @@ import { CourseError } from "@/modules/courses/errors";
 import { StorageValidationError } from "@/modules/storage/r2";
 import {
   ExamAccessError,
+  ExamConflictError,
   ExamError,
   ExamNotFoundError,
   ExamValidationError,
@@ -12,6 +13,7 @@ import {
 
 export {
   ExamAccessError,
+  ExamConflictError,
   ExamError,
   ExamNotFoundError,
   ExamValidationError,

@@ -40,3 +40,13 @@ export class ExamValidationError extends ExamError {
     Object.setPrototypeOf(this, new.target.prototype);
   }
 }
+
+export class ExamConflictError extends ExamError {
+  constructor(
+    message = "Xung đột trạng thái phiên làm bài.",
+    code = "ATTEMPT_CONFLICT"
+  ) {
+    super(message, code, 409);
+    Object.setPrototypeOf(this, new.target.prototype);
+  }
+}
