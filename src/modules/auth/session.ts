@@ -3,6 +3,7 @@ import { PrismaClient, UserRole } from "@prisma/client";
 
 export interface AuthenticatedUser {
   id: string;
+  tenantId: string | null;
   role: UserRole;
   fullName: string;
   phone: string | null;
@@ -28,6 +29,7 @@ export async function createSession(
   db: PrismaClient,
   params: {
     userId: string;
+    tenantId: string | null;
     role: UserRole;
     userAgent?: string;
     deviceLabel?: string;
@@ -69,6 +71,7 @@ export async function createSession(
     await tx.session.create({
       data: {
         userId: params.userId,
+        tenantId: params.tenantId,
         tokenHash,
         userAgent: params.userAgent,
         deviceLabel: params.deviceLabel,
@@ -86,23 +89,39 @@ export async function createSession(
 export async function validateSessionToken(
   db: PrismaClient,
   rawToken: string,
-  now?: Date
+  options: {
+    expectedTenantId: string | null;
+    now?: Date;
+  }
 ): Promise<AuthenticatedSession | null> {
   if (!rawToken) {
     return null;
   }
 
-  const checkNow = now ?? new Date();
+  const { expectedTenantId } = options;
+  if (expectedTenantId === "") {
+    return null;
+  }
+
+  const checkNow = options.now ?? new Date();
   const tokenHash = hashSessionToken(rawToken);
 
   const session = await db.session.findUnique({
     where: { tokenHash },
     select: {
       id: true,
+      tenantId: true,
       expiresAt: true,
+      tenant: {
+        select: {
+          id: true,
+          isActive: true,
+        },
+      },
       user: {
         select: {
           id: true,
+          tenantId: true,
           role: true,
           fullName: true,
           phone: true,
@@ -117,6 +136,25 @@ export async function validateSessionToken(
     return null;
   }
 
+  if (expectedTenantId === null) {
+    if (
+      session.user.role !== UserRole.SUPER_ADMIN ||
+      session.user.tenantId !== null ||
+      session.tenantId !== null
+    ) {
+      return null;
+    }
+  } else {
+    if (
+      session.user.role === UserRole.SUPER_ADMIN ||
+      session.tenantId !== expectedTenantId ||
+      session.user.tenantId !== expectedTenantId ||
+      session.tenant?.isActive !== true
+    ) {
+      return null;
+    }
+  }
+
   await db.session.update({
     where: { id: session.id },
     data: { lastActiveAt: checkNow },
@@ -127,6 +165,7 @@ export async function validateSessionToken(
     expiresAt: session.expiresAt,
     user: {
       id: session.user.id,
+      tenantId: session.user.tenantId,
       role: session.user.role,
       fullName: session.user.fullName,
       phone: session.user.phone,

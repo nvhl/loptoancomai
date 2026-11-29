@@ -7,15 +7,14 @@ const PROTECTED_ONBOARDING_PATHS = new Set([
   "/complete-profile",
 ]);
 
-function isProtectedPath(pathname: string): boolean {
-  return (
-    pathname.startsWith("/admin") ||
-    pathname.startsWith("/student") ||
-    PROTECTED_ONBOARDING_PATHS.has(pathname)
-  );
+function matchesPrefix(pathname: string, prefix: string): boolean {
+  return pathname === prefix || pathname.startsWith(`${prefix}/`);
 }
 
-function getDefaultHome(role: UserRole): string {
+export function getDefaultHome(role: UserRole): string {
+  if (role === UserRole.SUPER_ADMIN) {
+    return "/super-admin";
+  }
   return role === UserRole.TEACHER ? "/admin" : "/student";
 }
 
@@ -26,22 +25,53 @@ export function resolveAccessRedirect(params: {
   const { user, pathname } = params;
 
   if (!user) {
-    return isProtectedPath(pathname) ? "/login" : null;
+    if (matchesPrefix(pathname, "/super-admin")) {
+      return "/login?mode=super-admin";
+    }
+    if (
+      matchesPrefix(pathname, "/admin") ||
+      matchesPrefix(pathname, "/student") ||
+      PROTECTED_ONBOARDING_PATHS.has(pathname)
+    ) {
+      return "/login";
+    }
+    return null;
   }
 
   if (user.mustChangePassword === true) {
-    return pathname === "/change-password" ? null : "/change-password";
+    if (pathname === "/change-password") {
+      return null;
+    }
+    return user.role === UserRole.SUPER_ADMIN
+      ? "/change-password?mode=super-admin"
+      : "/change-password";
   }
 
   if (user.phone === null) {
     return pathname === "/complete-profile" ? null : "/complete-profile";
   }
 
-  if (PUBLIC_AUTH_PATHS.has(pathname) || pathname === "/complete-profile") {
+  if (user.role === UserRole.SUPER_ADMIN) {
+    if (
+      PUBLIC_AUTH_PATHS.has(pathname) ||
+      pathname === "/complete-profile" ||
+      matchesPrefix(pathname, "/admin") ||
+      matchesPrefix(pathname, "/student")
+    ) {
+      return "/super-admin";
+    }
+    return null;
+  }
+
+  if (
+    matchesPrefix(pathname, "/super-admin") ||
+    PUBLIC_AUTH_PATHS.has(pathname) ||
+    pathname === "/complete-profile"
+  ) {
     return getDefaultHome(user.role);
   }
 
-  if (pathname.startsWith("/admin") && user.role !== UserRole.TEACHER) {
+  if (matchesPrefix(pathname, "/admin") && user.role !== UserRole.TEACHER) {
     return "/student";
   }
 

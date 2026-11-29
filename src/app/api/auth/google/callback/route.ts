@@ -1,66 +1,108 @@
-import { UserRole } from "@prisma/client";
-import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
-import { getEnv } from "@/lib/env";
 import {
   OAUTH_STATE_COOKIE_NAME,
-  setSessionCookie,
+  buildSessionCookieOptions,
+  getTenantSessionCookieName,
 } from "@/modules/auth/cookies";
-import { resolveAccessRedirect } from "@/modules/auth/guards";
-import { extractRequestMeta } from "@/modules/auth/http";
+import { getDefaultHome, resolveAccessRedirect } from "@/modules/auth/guards";
+import {
+  extractRequestMeta,
+  getOAuthRuntimeConfig,
+  isSecureOrigin,
+  readCookieFromHeader,
+} from "@/modules/auth/http";
+import {
+  constantTimeStringEqual,
+  isAllowedReturnOrigin,
+  signOAuthHandoff,
+  verifyOAuthState,
+} from "@/modules/auth/oauth-state";
 import {
   AccountDisabledError,
+  TenantDisabledError,
   authenticateGoogleProfile,
 } from "@/modules/auth/service";
 
-function getBaseUrl(request: Request): string {
-  const configured = process.env.APP_URL?.trim();
-  if (configured) {
-    return configured.replace(/\/+$/, "");
+function buildErrorRedirect(
+  targetOrigin: string,
+  code: string,
+  clearStateCookie: boolean
+): NextResponse {
+  const response = NextResponse.redirect(
+    new URL(`/login?error=${encodeURIComponent(code)}`, targetOrigin)
+  );
+  if (clearStateCookie) {
+    response.cookies.set(OAUTH_STATE_COOKIE_NAME, "", {
+      httpOnly: true,
+      sameSite: "lax",
+      path: "/",
+      secure: isSecureOrigin(targetOrigin),
+      maxAge: 0,
+    });
   }
-  return new URL(request.url).origin;
+  return response;
 }
 
 export async function GET(request: Request) {
   const reqUrl = new URL(request.url);
-  const baseUrl = getBaseUrl(request);
+  const { appUrl, baseDomain, clientId, clientSecret, sessionSecret } =
+    getOAuthRuntimeConfig(request);
 
-  let clientId: string | undefined;
-  let clientSecret: string | undefined;
-  let appUrl = baseUrl;
-
-  try {
-    const env = getEnv();
-    clientId = env.GOOGLE_CLIENT_ID;
-    clientSecret = env.GOOGLE_CLIENT_SECRET;
-    appUrl = env.APP_URL.replace(/\/+$/, "");
-  } catch {
-    clientId = process.env.GOOGLE_CLIENT_ID?.trim() || undefined;
-    clientSecret = process.env.GOOGLE_CLIENT_SECRET?.trim() || undefined;
+  if (!clientId || !clientSecret || !sessionSecret) {
+    return buildErrorRedirect(appUrl, "google_not_configured", true);
   }
 
-  const cookieStore = await cookies();
-  const savedState = cookieStore.get(OAUTH_STATE_COOKIE_NAME)?.value;
-  cookieStore.delete(OAUTH_STATE_COOKIE_NAME);
+  const rawState = reqUrl.searchParams.get("state");
+  const statePayload = rawState ? verifyOAuthState(rawState, sessionSecret) : null;
+  if (!statePayload) {
+    return buildErrorRedirect(appUrl, "google_invalid_state", true);
+  }
 
-  const loginErrorRedirect = (code: string) =>
-    NextResponse.redirect(new URL(`/login?error=${encodeURIComponent(code)}`, appUrl));
+  const tenant = await db.tenant.findUnique({
+    where: { id: statePayload.tenantId },
+    select: {
+      id: true,
+      slug: true,
+      name: true,
+      customDomain: true,
+      isActive: true,
+    },
+  });
 
-  if (!clientId || !clientSecret) {
-    return loginErrorRedirect("google_not_configured");
+  if (
+    !tenant ||
+    !isAllowedReturnOrigin(statePayload.returnOrigin, tenant, appUrl, baseDomain)
+  ) {
+    return buildErrorRedirect(appUrl, "tenant_unavailable", true);
+  }
+
+  const returnOrigin = statePayload.returnOrigin;
+  const isSameOrigin =
+    new URL(returnOrigin).origin === new URL(appUrl).origin;
+
+  if (!tenant.isActive) {
+    return buildErrorRedirect(returnOrigin, "tenant_unavailable", isSameOrigin);
   }
 
   const oauthError = reqUrl.searchParams.get("error");
   if (oauthError) {
-    return loginErrorRedirect("google_denied");
+    return buildErrorRedirect(returnOrigin, "google_denied", isSameOrigin);
   }
 
   const code = reqUrl.searchParams.get("code");
-  const state = reqUrl.searchParams.get("state");
+  if (!code) {
+    return buildErrorRedirect(returnOrigin, "google_invalid_state", isSameOrigin);
+  }
 
-  if (!code || !state || !savedState || state !== savedState) {
-    return loginErrorRedirect("google_invalid_state");
+  if (isSameOrigin) {
+    const savedNonce = readCookieFromHeader(
+      request.headers.get("cookie"),
+      OAUTH_STATE_COOKIE_NAME
+    );
+    if (!savedNonce || !constantTimeStringEqual(savedNonce, statePayload.nonce)) {
+      return buildErrorRedirect(returnOrigin, "google_invalid_state", true);
+    }
   }
 
   try {
@@ -77,12 +119,12 @@ export async function GET(request: Request) {
     });
 
     if (!tokenRes.ok) {
-      return loginErrorRedirect("google_token_failed");
+      return buildErrorRedirect(returnOrigin, "google_token_failed", isSameOrigin);
     }
 
     const tokenJson = (await tokenRes.json()) as { access_token?: string };
     if (!tokenJson.access_token) {
-      return loginErrorRedirect("google_token_failed");
+      return buildErrorRedirect(returnOrigin, "google_token_failed", isSameOrigin);
     }
 
     const userInfoRes = await fetch(
@@ -95,7 +137,11 @@ export async function GET(request: Request) {
     );
 
     if (!userInfoRes.ok) {
-      return loginErrorRedirect("google_userinfo_failed");
+      return buildErrorRedirect(
+        returnOrigin,
+        "google_userinfo_failed",
+        isSameOrigin
+      );
     }
 
     const userInfo = (await userInfoRes.json()) as {
@@ -104,31 +150,64 @@ export async function GET(request: Request) {
     };
 
     if (!userInfo.sub) {
-      return loginErrorRedirect("google_userinfo_failed");
+      return buildErrorRedirect(
+        returnOrigin,
+        "google_userinfo_failed",
+        isSameOrigin
+      );
+    }
+
+    if (!isSameOrigin) {
+      const handoffToken = signOAuthHandoff(
+        {
+          nonce: statePayload.nonce,
+          tenantId: tenant.id,
+          googleId: userInfo.sub,
+          name: userInfo.name ?? "",
+        },
+        sessionSecret
+      );
+      const handoffUrl = new URL("/api/auth/google/handoff", returnOrigin);
+      handoffUrl.searchParams.set("token", handoffToken);
+      return NextResponse.redirect(handoffUrl);
     }
 
     const meta = extractRequestMeta(request);
     const result = await authenticateGoogleProfile(db, {
+      tenantId: tenant.id,
       googleId: userInfo.sub,
       name: userInfo.name ?? "",
       userAgent: meta.userAgent,
       ipAddress: meta.ipAddress,
     });
 
-    await setSessionCookie(result.rawToken, result.expiresAt);
-
-    const defaultTarget =
-      result.user.role === UserRole.TEACHER ? "/admin" : "/student";
     const redirectTo =
       resolveAccessRedirect({ user: result.user, pathname: "/login" }) ??
-      defaultTarget;
+      getDefaultHome(result.user.role);
 
-    return NextResponse.redirect(new URL(redirectTo, appUrl));
+    const response = NextResponse.redirect(new URL(redirectTo, returnOrigin));
+    response.cookies.set(OAUTH_STATE_COOKIE_NAME, "", {
+      httpOnly: true,
+      sameSite: "lax",
+      path: "/",
+      secure: isSecureOrigin(returnOrigin),
+      maxAge: 0,
+    });
+    response.cookies.set(
+      getTenantSessionCookieName(tenant.slug),
+      result.rawToken,
+      buildSessionCookieOptions(result.expiresAt, isSecureOrigin(returnOrigin))
+    );
+
+    return response;
   } catch (error) {
+    if (error instanceof TenantDisabledError) {
+      return buildErrorRedirect(returnOrigin, "tenant_unavailable", isSameOrigin);
+    }
     if (error instanceof AccountDisabledError) {
-      return loginErrorRedirect("account_disabled");
+      return buildErrorRedirect(returnOrigin, "account_disabled", isSameOrigin);
     }
     console.error("Google OAuth callback error:", error);
-    return loginErrorRedirect("google_auth_failed");
+    return buildErrorRedirect(returnOrigin, "google_auth_failed", isSameOrigin);
   }
 }

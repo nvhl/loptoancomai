@@ -6,10 +6,12 @@ import { AlertCircle, Info, KeyRound, Loader2, Lock } from "lucide-react";
 
 interface ChangePasswordFormProps {
   mustChangePassword: boolean;
+  scope?: "tenant" | "super_admin";
 }
 
 export function ChangePasswordForm({
   mustChangePassword,
+  scope,
 }: ChangePasswordFormProps) {
   const router = useRouter();
   const [currentPassword, setCurrentPassword] = useState("");
@@ -37,7 +39,11 @@ export function ChangePasswordForm({
       const response = await fetch("/api/auth/change-password", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ currentPassword, newPassword }),
+        body: JSON.stringify({
+          currentPassword,
+          newPassword,
+          ...(scope ? { scope } : {}),
+        }),
       });
       const data = (await response.json()) as {
         error?: string;
@@ -49,7 +55,9 @@ export function ChangePasswordForm({
         return;
       }
 
-      router.push(data.redirectTo ?? "/student");
+      router.push(
+        data.redirectTo ?? (scope === "super_admin" ? "/super-admin" : "/student")
+      );
       router.refresh();
     } catch {
       setError("Không thể kết nối máy chủ. Vui lòng thử lại.");
@@ -64,9 +72,9 @@ export function ChangePasswordForm({
         <div className="flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-3 text-sm text-amber-800">
           <Info className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
           <span>
-            Nếu đây là tài khoản do giáo viên tạo hoặc cấp lại mật khẩu, mật
-            khẩu mặc định hiện tại thường là <strong>123456</strong>. Vui lòng
-            đổi sang mật khẩu mới để tiếp tục.
+            Nếu đây là tài khoản vừa được tạo hoặc cấp lại mật khẩu, mật khẩu
+            mặc định hiện tại thường là <strong>123456</strong>. Vui lòng đổi
+            sang mật khẩu mới để tiếp tục.
           </span>
         </div>
       ) : null}

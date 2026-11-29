@@ -2,7 +2,7 @@
 CREATE SCHEMA IF NOT EXISTS "public";
 
 -- CreateEnum
-CREATE TYPE "UserRole" AS ENUM ('TEACHER', 'ASSISTANT', 'STUDENT');
+CREATE TYPE "UserRole" AS ENUM ('SUPER_ADMIN', 'TEACHER', 'ASSISTANT', 'STUDENT');
 
 -- CreateEnum
 CREATE TYPE "EnrollmentStatus" AS ENUM ('PENDING', 'ACTIVE', 'SUSPENDED');
@@ -29,8 +29,22 @@ CREATE TYPE "TrueFalseScoringMode" AS ENUM ('PROGRESSIVE_2018', 'EQUAL_SPLIT');
 CREATE TYPE "AttemptStatus" AS ENUM ('IN_PROGRESS', 'MCQ_LOCKED_UPLOADING_ESSAY', 'SUBMITTED', 'WAITING_ESSAY', 'GRADED');
 
 -- CreateTable
+CREATE TABLE "Tenant" (
+    "id" TEXT NOT NULL,
+    "slug" TEXT NOT NULL,
+    "name" TEXT NOT NULL,
+    "customDomain" TEXT,
+    "isActive" BOOLEAN NOT NULL DEFAULT true,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL,
+
+    CONSTRAINT "Tenant_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
 CREATE TABLE "User" (
     "id" TEXT NOT NULL,
+    "tenantId" TEXT,
     "phone" TEXT,
     "passwordHash" TEXT,
     "googleId" TEXT,
@@ -48,6 +62,7 @@ CREATE TABLE "User" (
 -- CreateTable
 CREATE TABLE "Session" (
     "id" TEXT NOT NULL,
+    "tenantId" TEXT,
     "userId" TEXT NOT NULL,
     "tokenHash" TEXT NOT NULL,
     "userAgent" TEXT,
@@ -62,7 +77,8 @@ CREATE TABLE "Session" (
 
 -- CreateTable
 CREATE TABLE "SiteSetting" (
-    "id" TEXT NOT NULL DEFAULT 'default',
+    "id" TEXT NOT NULL,
+    "tenantId" TEXT NOT NULL,
     "brandName" TEXT NOT NULL,
     "logoKey" TEXT,
     "teacherName" TEXT NOT NULL,
@@ -80,6 +96,7 @@ CREATE TABLE "SiteSetting" (
 -- CreateTable
 CREATE TABLE "Course" (
     "id" TEXT NOT NULL,
+    "tenantId" TEXT NOT NULL,
     "title" TEXT NOT NULL,
     "slug" TEXT NOT NULL,
     "description" TEXT,
@@ -95,6 +112,7 @@ CREATE TABLE "Course" (
 -- CreateTable
 CREATE TABLE "ClassGroup" (
     "id" TEXT NOT NULL,
+    "tenantId" TEXT NOT NULL,
     "courseId" TEXT NOT NULL,
     "name" TEXT NOT NULL,
     "joinCode" TEXT NOT NULL,
@@ -194,6 +212,7 @@ CREATE TABLE "LessonVideo" (
 -- CreateTable
 CREATE TABLE "Exam" (
     "id" TEXT NOT NULL,
+    "tenantId" TEXT NOT NULL,
     "courseId" TEXT,
     "lessonId" TEXT,
     "title" TEXT NOT NULL,
@@ -267,6 +286,7 @@ CREATE TABLE "ExamAttempt" (
 -- CreateTable
 CREATE TABLE "BankAccount" (
     "id" TEXT NOT NULL,
+    "tenantId" TEXT NOT NULL,
     "bankBin" TEXT NOT NULL,
     "bankShortName" TEXT NOT NULL,
     "accountNumber" TEXT NOT NULL,
@@ -298,6 +318,7 @@ CREATE TABLE "BillingCycle" (
 -- CreateTable
 CREATE TABLE "TuitionInvoice" (
     "id" TEXT NOT NULL,
+    "tenantId" TEXT NOT NULL,
     "userId" TEXT NOT NULL,
     "classGroupId" TEXT NOT NULL,
     "billingCycleId" TEXT,
@@ -319,6 +340,7 @@ CREATE TABLE "TuitionInvoice" (
 -- CreateTable
 CREATE TABLE "HonorEntry" (
     "id" TEXT NOT NULL,
+    "tenantId" TEXT NOT NULL,
     "studentName" TEXT NOT NULL,
     "achievement" TEXT NOT NULL,
     "scoreLabel" TEXT NOT NULL,
@@ -332,10 +354,19 @@ CREATE TABLE "HonorEntry" (
 );
 
 -- CreateIndex
-CREATE UNIQUE INDEX "User_phone_key" ON "User"("phone");
+CREATE UNIQUE INDEX "Tenant_slug_key" ON "Tenant"("slug");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "User_googleId_key" ON "User"("googleId");
+CREATE UNIQUE INDEX "Tenant_customDomain_key" ON "Tenant"("customDomain");
+
+-- CreateIndex
+CREATE INDEX "User_tenantId_role_idx" ON "User"("tenantId", "role");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "User_tenantId_phone_key" ON "User"("tenantId", "phone");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "User_tenantId_googleId_key" ON "User"("tenantId", "googleId");
 
 -- CreateIndex
 CREATE UNIQUE INDEX "Session_tokenHash_key" ON "Session"("tokenHash");
@@ -344,10 +375,16 @@ CREATE UNIQUE INDEX "Session_tokenHash_key" ON "Session"("tokenHash");
 CREATE INDEX "Session_userId_expiresAt_idx" ON "Session"("userId", "expiresAt");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "Course_slug_key" ON "Course"("slug");
+CREATE INDEX "Session_tenantId_userId_expiresAt_idx" ON "Session"("tenantId", "userId", "expiresAt");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "ClassGroup_joinCode_key" ON "ClassGroup"("joinCode");
+CREATE UNIQUE INDEX "SiteSetting_tenantId_key" ON "SiteSetting"("tenantId");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "Course_tenantId_slug_key" ON "Course"("tenantId", "slug");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "ClassGroup_tenantId_joinCode_key" ON "ClassGroup"("tenantId", "joinCode");
 
 -- CreateIndex
 CREATE INDEX "Enrollment_classGroupId_status_idx" ON "Enrollment"("classGroupId", "status");
@@ -356,10 +393,16 @@ CREATE INDEX "Enrollment_classGroupId_status_idx" ON "Enrollment"("classGroupId"
 CREATE UNIQUE INDEX "Enrollment_userId_classGroupId_key" ON "Enrollment"("userId", "classGroupId");
 
 -- CreateIndex
+CREATE INDEX "Exam_tenantId_isPublicTrial_isPublished_idx" ON "Exam"("tenantId", "isPublicTrial", "isPublished");
+
+-- CreateIndex
 CREATE UNIQUE INDEX "ClassExamOverride_examId_classGroupId_key" ON "ClassExamOverride"("examId", "classGroupId");
 
 -- CreateIndex
 CREATE INDEX "ExamAttempt_examId_userId_idx" ON "ExamAttempt"("examId", "userId");
+
+-- CreateIndex
+CREATE INDEX "BankAccount_tenantId_idx" ON "BankAccount"("tenantId");
 
 -- CreateIndex
 CREATE INDEX "BillingCycle_classGroupId_periodMonth_idx" ON "BillingCycle"("classGroupId", "periodMonth");
@@ -368,13 +411,34 @@ CREATE INDEX "BillingCycle_classGroupId_periodMonth_idx" ON "BillingCycle"("clas
 CREATE UNIQUE INDEX "TuitionInvoice_transferCode_key" ON "TuitionInvoice"("transferCode");
 
 -- CreateIndex
+CREATE INDEX "TuitionInvoice_tenantId_idx" ON "TuitionInvoice"("tenantId");
+
+-- CreateIndex
 CREATE INDEX "TuitionInvoice_bankAccountId_status_approvedAt_idx" ON "TuitionInvoice"("bankAccountId", "status", "approvedAt");
 
 -- CreateIndex
 CREATE INDEX "TuitionInvoice_userId_classGroupId_idx" ON "TuitionInvoice"("userId", "classGroupId");
 
+-- CreateIndex
+CREATE INDEX "HonorEntry_tenantId_idx" ON "HonorEntry"("tenantId");
+
+-- AddForeignKey
+ALTER TABLE "User" ADD CONSTRAINT "User_tenantId_fkey" FOREIGN KEY ("tenantId") REFERENCES "Tenant"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "Session" ADD CONSTRAINT "Session_tenantId_fkey" FOREIGN KEY ("tenantId") REFERENCES "Tenant"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
 -- AddForeignKey
 ALTER TABLE "Session" ADD CONSTRAINT "Session_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "SiteSetting" ADD CONSTRAINT "SiteSetting_tenantId_fkey" FOREIGN KEY ("tenantId") REFERENCES "Tenant"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "Course" ADD CONSTRAINT "Course_tenantId_fkey" FOREIGN KEY ("tenantId") REFERENCES "Tenant"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "ClassGroup" ADD CONSTRAINT "ClassGroup_tenantId_fkey" FOREIGN KEY ("tenantId") REFERENCES "Tenant"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "ClassGroup" ADD CONSTRAINT "ClassGroup_courseId_fkey" FOREIGN KEY ("courseId") REFERENCES "Course"("id") ON DELETE CASCADE ON UPDATE CASCADE;
@@ -404,6 +468,9 @@ ALTER TABLE "LessonDocument" ADD CONSTRAINT "LessonDocument_lessonId_fkey" FOREI
 ALTER TABLE "LessonVideo" ADD CONSTRAINT "LessonVideo_lessonId_fkey" FOREIGN KEY ("lessonId") REFERENCES "Lesson"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
+ALTER TABLE "Exam" ADD CONSTRAINT "Exam_tenantId_fkey" FOREIGN KEY ("tenantId") REFERENCES "Tenant"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
 ALTER TABLE "Exam" ADD CONSTRAINT "Exam_courseId_fkey" FOREIGN KEY ("courseId") REFERENCES "Course"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 
 -- AddForeignKey
@@ -425,7 +492,13 @@ ALTER TABLE "ExamAttempt" ADD CONSTRAINT "ExamAttempt_userId_fkey" FOREIGN KEY (
 ALTER TABLE "ExamAttempt" ADD CONSTRAINT "ExamAttempt_classGroupId_fkey" FOREIGN KEY ("classGroupId") REFERENCES "ClassGroup"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 
 -- AddForeignKey
+ALTER TABLE "BankAccount" ADD CONSTRAINT "BankAccount_tenantId_fkey" FOREIGN KEY ("tenantId") REFERENCES "Tenant"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
 ALTER TABLE "BillingCycle" ADD CONSTRAINT "BillingCycle_classGroupId_fkey" FOREIGN KEY ("classGroupId") REFERENCES "ClassGroup"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "TuitionInvoice" ADD CONSTRAINT "TuitionInvoice_tenantId_fkey" FOREIGN KEY ("tenantId") REFERENCES "Tenant"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "TuitionInvoice" ADD CONSTRAINT "TuitionInvoice_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE;
@@ -440,5 +513,14 @@ ALTER TABLE "TuitionInvoice" ADD CONSTRAINT "TuitionInvoice_billingCycleId_fkey"
 ALTER TABLE "TuitionInvoice" ADD CONSTRAINT "TuitionInvoice_bankAccountId_fkey" FOREIGN KEY ("bankAccountId") REFERENCES "BankAccount"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 
 -- AddForeignKey
+ALTER TABLE "HonorEntry" ADD CONSTRAINT "HonorEntry_tenantId_fkey" FOREIGN KEY ("tenantId") REFERENCES "Tenant"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
 ALTER TABLE "HonorEntry" ADD CONSTRAINT "HonorEntry_examId_fkey" FOREIGN KEY ("examId") REFERENCES "Exam"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 
+-- Multi-Tenant Integrity Constraints & Partial Unique Indexes
+ALTER TABLE "User" ADD CONSTRAINT "user_role_tenant_check" CHECK (("role" = 'SUPER_ADMIN' AND "tenantId" IS NULL) OR ("role" <> 'SUPER_ADMIN' AND "tenantId" IS NOT NULL));
+
+CREATE UNIQUE INDEX "User_super_admin_phone_key" ON "User"("phone") WHERE "tenantId" IS NULL AND "phone" IS NOT NULL;
+
+CREATE UNIQUE INDEX "User_super_admin_googleId_key" ON "User"("googleId") WHERE "tenantId" IS NULL AND "googleId" IS NOT NULL;

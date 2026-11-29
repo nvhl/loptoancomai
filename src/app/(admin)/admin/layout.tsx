@@ -1,6 +1,5 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
-import { redirect } from "next/navigation";
 import {
   BarChart3,
   BookOpen,
@@ -10,8 +9,7 @@ import {
   Wallet,
 } from "lucide-react";
 import { LogoutButton } from "@/app/(auth)/_components/LogoutButton";
-import { getCurrentSession } from "@/modules/auth/cookies";
-import { resolveAccessRedirect } from "@/modules/auth/guards";
+import { requireActiveTenantShell } from "@/modules/tenant/context";
 
 export const dynamic = "force-dynamic";
 
@@ -28,30 +26,23 @@ export default async function AdminLayout({
 }: {
   children: ReactNode;
 }) {
-  const session = await getCurrentSession();
-  const redirectPath = resolveAccessRedirect({
-    user: session?.user ?? null,
-    pathname: "/admin",
-  });
-  if (redirectPath || !session) {
-    redirect(redirectPath ?? "/login");
-  }
+  const { session, brandName } = await requireActiveTenantShell("/admin");
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900">
       <header className="sticky top-0 z-20 border-b border-slate-200 bg-white/95 backdrop-blur">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3 sm:px-6">
-          <div className="flex items-center gap-2.5">
+          <Link href="/admin" className="flex items-center gap-2.5">
             <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-600 text-white shadow-sm">
               <GraduationCap className="h-5 w-5" />
             </div>
             <div>
               <p className="text-sm font-bold leading-tight text-slate-900">
-                Web Chấm Bài
+                {brandName}
               </p>
               <p className="text-xs text-slate-500">Khu vực Giáo viên</p>
             </div>
-          </div>
+          </Link>
 
           <div className="flex items-center gap-3">
             <div className="hidden text-right sm:block">
@@ -60,7 +51,7 @@ export default async function AdminLayout({
               </p>
               <p className="text-xs text-blue-700">Giáo viên quản trị</p>
             </div>
-            <LogoutButton />
+            <LogoutButton scope="tenant" />
           </div>
         </div>
       </header>

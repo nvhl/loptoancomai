@@ -41,6 +41,15 @@ export class AccountDisabledError extends AuthError {
   }
 }
 
+export class TenantDisabledError extends AuthError {
+  constructor(
+    message = "Không gian lớp học này hiện đang tạm ngưng hoạt động. Vui lòng liên hệ giáo viên hoặc quản trị viên."
+  ) {
+    super(message, "TENANT_DISABLED", 403);
+    Object.setPrototypeOf(this, new.target.prototype);
+  }
+}
+
 export class WeakPasswordError extends AuthError {
   constructor(message = "Mật khẩu phải có ít nhất 6 ký tự.") {
     super(message, "WEAK_PASSWORD", 400);
@@ -57,8 +66,18 @@ export interface AuthSessionResult {
 const MIN_PASSWORD_LENGTH = 6;
 const MIN_FULL_NAME_LENGTH = 2;
 
+const AUTH_USER_SELECT = {
+  id: true,
+  tenantId: true,
+  role: true,
+  fullName: true,
+  phone: true,
+  mustChangePassword: true,
+} as const;
+
 function toAuthenticatedUser(user: {
   id: string;
+  tenantId: string | null;
   role: UserRole;
   fullName: string;
   phone: string | null;
@@ -66,6 +85,7 @@ function toAuthenticatedUser(user: {
 }): AuthenticatedUser {
   return {
     id: user.id,
+    tenantId: user.tenantId,
     role: user.role,
     fullName: user.fullName,
     phone: user.phone,
@@ -92,9 +112,39 @@ function isUniqueConstraintError(error: unknown): boolean {
   );
 }
 
+async function requireActiveTenant(db: PrismaClient, tenantId: string) {
+  if (!tenantId) {
+    throw new AuthError(
+      "Không tìm thấy không gian lớp học.",
+      "TENANT_NOT_FOUND",
+      404
+    );
+  }
+
+  const tenant = await db.tenant.findUnique({
+    where: { id: tenantId },
+    select: { id: true, isActive: true },
+  });
+
+  if (!tenant) {
+    throw new AuthError(
+      "Không tìm thấy không gian lớp học.",
+      "TENANT_NOT_FOUND",
+      404
+    );
+  }
+
+  if (!tenant.isActive) {
+    throw new TenantDisabledError();
+  }
+
+  return tenant;
+}
+
 export async function registerStudentWithPhone(
   db: PrismaClient,
   input: {
+    tenantId: string;
     fullName: string;
     phone: string;
     password: string;
@@ -110,8 +160,15 @@ export async function registerStudentWithPhone(
     throw new WeakPasswordError();
   }
 
+  await requireActiveTenant(db, input.tenantId);
+
   const existing = await db.user.findUnique({
-    where: { phone },
+    where: {
+      tenantId_phone: {
+        tenantId: input.tenantId,
+        phone,
+      },
+    },
     select: { id: true },
   });
   if (existing) {
@@ -125,6 +182,7 @@ export async function registerStudentWithPhone(
   try {
     created = await db.user.create({
       data: {
+        tenantId: input.tenantId,
         fullName,
         phone,
         passwordHash,
@@ -132,13 +190,7 @@ export async function registerStudentWithPhone(
         role: UserRole.STUDENT,
         mustChangePassword: false,
       },
-      select: {
-        id: true,
-        role: true,
-        fullName: true,
-        phone: true,
-        mustChangePassword: true,
-      },
+      select: AUTH_USER_SELECT,
     });
   } catch (error) {
     if (isUniqueConstraintError(error)) {
@@ -149,6 +201,7 @@ export async function registerStudentWithPhone(
 
   const session = await createSession(db, {
     userId: created.id,
+    tenantId: input.tenantId,
     role: created.role,
     userAgent: input.userAgent,
     ipAddress: input.ipAddress,
@@ -164,6 +217,7 @@ export async function registerStudentWithPhone(
 export async function loginWithPhone(
   db: PrismaClient,
   input: {
+    tenantId: string;
     phone: string;
     password: string;
     userAgent?: string;
@@ -172,15 +226,70 @@ export async function loginWithPhone(
 ): Promise<AuthSessionResult> {
   const phone = normalizeVnPhone(input.phone);
 
+  await requireActiveTenant(db, input.tenantId);
+
   const user = await db.user.findUnique({
-    where: { phone },
+    where: {
+      tenantId_phone: {
+        tenantId: input.tenantId,
+        phone,
+      },
+    },
     select: {
-      id: true,
-      role: true,
-      fullName: true,
-      phone: true,
+      ...AUTH_USER_SELECT,
       passwordHash: true,
-      mustChangePassword: true,
+      isActive: true,
+    },
+  });
+
+  if (!user || !user.passwordHash || user.role === UserRole.SUPER_ADMIN) {
+    throw new InvalidCredentialsError();
+  }
+
+  const valid = await verifyPassword(input.password, user.passwordHash);
+  if (!valid) {
+    throw new InvalidCredentialsError();
+  }
+
+  if (!user.isActive) {
+    throw new AccountDisabledError();
+  }
+
+  const session = await createSession(db, {
+    userId: user.id,
+    tenantId: input.tenantId,
+    role: user.role,
+    userAgent: input.userAgent,
+    ipAddress: input.ipAddress,
+  });
+
+  return {
+    user: toAuthenticatedUser(user),
+    rawToken: session.rawToken,
+    expiresAt: session.expiresAt,
+  };
+}
+
+export async function loginSuperAdminWithPhone(
+  db: PrismaClient,
+  input: {
+    phone: string;
+    password: string;
+    userAgent?: string;
+    ipAddress?: string;
+  }
+): Promise<AuthSessionResult> {
+  const phone = normalizeVnPhone(input.phone);
+
+  const user = await db.user.findFirst({
+    where: {
+      role: UserRole.SUPER_ADMIN,
+      tenantId: null,
+      phone,
+    },
+    select: {
+      ...AUTH_USER_SELECT,
+      passwordHash: true,
       isActive: true,
     },
   });
@@ -200,6 +309,7 @@ export async function loginWithPhone(
 
   const session = await createSession(db, {
     userId: user.id,
+    tenantId: null,
     role: user.role,
     userAgent: input.userAgent,
     ipAddress: input.ipAddress,
@@ -228,13 +338,23 @@ export async function changeUserPassword(
     where: { id: input.userId },
     select: {
       id: true,
+      tenantId: true,
       passwordHash: true,
       isActive: true,
+      tenant: {
+        select: {
+          isActive: true,
+        },
+      },
     },
   });
 
   if (!user) {
     throw new InvalidCredentialsError("Không tìm thấy tài khoản.");
+  }
+
+  if (user.tenantId !== null && user.tenant?.isActive === false) {
+    throw new TenantDisabledError();
   }
 
   if (!user.isActive) {
@@ -255,13 +375,7 @@ export async function changeUserPassword(
       passwordHash: newHash,
       mustChangePassword: false,
     },
-    select: {
-      id: true,
-      role: true,
-      fullName: true,
-      phone: true,
-      mustChangePassword: true,
-    },
+    select: AUTH_USER_SELECT,
   });
 
   return toAuthenticatedUser(updated);
@@ -270,42 +384,66 @@ export async function changeUserPassword(
 export async function authenticateGoogleProfile(
   db: PrismaClient,
   input: {
+    tenantId: string;
     googleId: string;
     name: string;
     userAgent?: string;
     ipAddress?: string;
   }
 ): Promise<AuthSessionResult> {
+  await requireActiveTenant(db, input.tenantId);
+
+  const selectWithActive = {
+    ...AUTH_USER_SELECT,
+    isActive: true,
+  } as const;
+
   let user = await db.user.findUnique({
-    where: { googleId: input.googleId },
-    select: {
-      id: true,
-      role: true,
-      fullName: true,
-      phone: true,
-      mustChangePassword: true,
-      isActive: true,
+    where: {
+      tenantId_googleId: {
+        tenantId: input.tenantId,
+        googleId: input.googleId,
+      },
     },
+    select: selectWithActive,
   });
 
   if (!user) {
-    user = await db.user.create({
-      data: {
-        googleId: input.googleId,
-        fullName: input.name.trim() || "Học sinh",
-        phone: null,
-        role: UserRole.STUDENT,
-        mustChangePassword: false,
-      },
-      select: {
-        id: true,
-        role: true,
-        fullName: true,
-        phone: true,
-        mustChangePassword: true,
-        isActive: true,
-      },
-    });
+    try {
+      user = await db.user.create({
+        data: {
+          tenantId: input.tenantId,
+          googleId: input.googleId,
+          fullName: input.name.trim() || "Học sinh",
+          phone: null,
+          role: UserRole.STUDENT,
+          mustChangePassword: false,
+        },
+        select: selectWithActive,
+      });
+    } catch (error) {
+      if (isUniqueConstraintError(error)) {
+        user = await db.user.findUnique({
+          where: {
+            tenantId_googleId: {
+              tenantId: input.tenantId,
+              googleId: input.googleId,
+            },
+          },
+          select: selectWithActive,
+        });
+      } else {
+        throw error;
+      }
+    }
+  }
+
+  if (!user) {
+    throw new AuthError(
+      "Không thể tạo hoặc truy xuất tài khoản Google.",
+      "GOOGLE_AUTH_FAILED",
+      500
+    );
   }
 
   if (!user.isActive) {
@@ -314,6 +452,7 @@ export async function authenticateGoogleProfile(
 
   const session = await createSession(db, {
     userId: user.id,
+    tenantId: input.tenantId,
     role: user.role,
     userAgent: input.userAgent,
     ipAddress: input.ipAddress,
@@ -329,6 +468,7 @@ export async function authenticateGoogleProfile(
 export async function completeGoogleStudentProfile(
   db: PrismaClient,
   input: {
+    tenantId: string;
     userId: string;
     fullName: string;
     phone: string;
@@ -338,8 +478,32 @@ export async function completeGoogleStudentProfile(
   const fullName = validateFullName(input.fullName);
   const phone = normalizeVnPhone(input.phone);
 
+  await requireActiveTenant(db, input.tenantId);
+
+  const existingUser = await db.user.findUnique({
+    where: { id: input.userId },
+    select: {
+      id: true,
+      tenantId: true,
+      isActive: true,
+    },
+  });
+
+  if (!existingUser || existingUser.tenantId !== input.tenantId) {
+    throw new AuthError(
+      "Không tìm thấy tài khoản trong không gian lớp học này.",
+      "ACCOUNT_NOT_FOUND",
+      404
+    );
+  }
+
+  if (!existingUser.isActive) {
+    throw new AccountDisabledError();
+  }
+
   const conflict = await db.user.findFirst({
     where: {
+      tenantId: input.tenantId,
       phone,
       id: { not: input.userId },
     },
@@ -362,13 +526,7 @@ export async function completeGoogleStudentProfile(
         phone,
         schoolGrade,
       },
-      select: {
-        id: true,
-        role: true,
-        fullName: true,
-        phone: true,
-        mustChangePassword: true,
-      },
+      select: AUTH_USER_SELECT,
     });
 
     return toAuthenticatedUser(updated);

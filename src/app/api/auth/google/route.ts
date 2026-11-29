@@ -1,60 +1,76 @@
 import { randomBytes } from "node:crypto";
-import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
-import { getEnv } from "@/lib/env";
 import { OAUTH_STATE_COOKIE_NAME } from "@/modules/auth/cookies";
-
-function getBaseUrl(request: Request): string {
-  const configured = process.env.APP_URL?.trim();
-  if (configured) {
-    return configured.replace(/\/+$/, "");
-  }
-  return new URL(request.url).origin;
-}
+import {
+  getOAuthRuntimeConfig,
+  isSecureOrigin,
+  resolveRequestOrigin,
+} from "@/modules/auth/http";
+import {
+  OAUTH_STATE_TTL_SECONDS,
+  isAllowedReturnOrigin,
+  resolveSafeErrorOrigin,
+  signOAuthState,
+} from "@/modules/auth/oauth-state";
+import { resolveTenantFromRequest } from "@/modules/tenant/resolve";
 
 export async function GET(request: Request) {
-  const baseUrl = getBaseUrl(request);
+  const returnOrigin = resolveRequestOrigin(request);
+  const { appUrl, baseDomain, clientId, clientSecret, sessionSecret } =
+    getOAuthRuntimeConfig(request);
 
-  let clientId: string | undefined;
-  let clientSecret: string | undefined;
-  let appUrl = baseUrl;
+  const { tenant } = await resolveTenantFromRequest(request);
+  const safeErrorOrigin = resolveSafeErrorOrigin(
+    returnOrigin,
+    tenant,
+    appUrl,
+    baseDomain
+  );
 
-  try {
-    const env = getEnv();
-    clientId = env.GOOGLE_CLIENT_ID;
-    clientSecret = env.GOOGLE_CLIENT_SECRET;
-    appUrl = env.APP_URL.replace(/\/+$/, "");
-  } catch {
-    clientId = process.env.GOOGLE_CLIENT_ID?.trim() || undefined;
-    clientSecret = process.env.GOOGLE_CLIENT_SECRET?.trim() || undefined;
-  }
-
-  if (!clientId || !clientSecret) {
+  if (!tenant || !tenant.isActive) {
     return NextResponse.redirect(
-      new URL("/login?error=google_not_configured", appUrl)
+      new URL("/login?error=tenant_unavailable", safeErrorOrigin)
     );
   }
 
-  const state = randomBytes(24).toString("hex");
-  const cookieStore = await cookies();
-  const isHttpsProd =
-    process.env.NODE_ENV === "production" && appUrl.startsWith("https://");
+  if (!clientId || !clientSecret || !sessionSecret) {
+    return NextResponse.redirect(
+      new URL("/login?error=google_not_configured", safeErrorOrigin)
+    );
+  }
 
-  cookieStore.set(OAUTH_STATE_COOKIE_NAME, state, {
-    httpOnly: true,
-    sameSite: "lax",
-    path: "/",
-    secure: isHttpsProd,
-    maxAge: 600,
-  });
+  if (!isAllowedReturnOrigin(returnOrigin, tenant, appUrl, baseDomain)) {
+    return NextResponse.redirect(
+      new URL("/login?error=tenant_unavailable", safeErrorOrigin)
+    );
+  }
+
+  const nonce = randomBytes(24).toString("hex");
+  const signedState = signOAuthState(
+    {
+      nonce,
+      tenantId: tenant.id,
+      returnOrigin,
+    },
+    sessionSecret
+  );
 
   const authUrl = new URL("https://accounts.google.com/o/oauth2/v2/auth");
   authUrl.searchParams.set("client_id", clientId);
   authUrl.searchParams.set("redirect_uri", `${appUrl}/api/auth/google/callback`);
   authUrl.searchParams.set("response_type", "code");
   authUrl.searchParams.set("scope", "openid profile");
-  authUrl.searchParams.set("state", state);
+  authUrl.searchParams.set("state", signedState);
   authUrl.searchParams.set("prompt", "select_account");
 
-  return NextResponse.redirect(authUrl);
+  const response = NextResponse.redirect(authUrl);
+  response.cookies.set(OAUTH_STATE_COOKIE_NAME, nonce, {
+    httpOnly: true,
+    sameSite: "lax",
+    path: "/",
+    secure: isSecureOrigin(returnOrigin),
+    maxAge: OAUTH_STATE_TTL_SECONDS,
+  });
+
+  return response;
 }

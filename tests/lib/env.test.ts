@@ -33,6 +33,7 @@ describe("env validation", () => {
     expect(parsed.INITIAL_TEACHER_PHONE).toBeUndefined();
     expect(parsed.INITIAL_TEACHER_PASSWORD).toBeUndefined();
     expect(parsed.INITIAL_TEACHER_NAME).toBeUndefined();
+    expect(parsed.BASE_DOMAIN).toBeUndefined();
   });
 
   it("rejects SESSION_SECRET shorter than 32 characters", () => {
@@ -105,5 +106,28 @@ describe("env validation", () => {
 
     process.env.R2_BUCKET_NAME = "updated-bucket";
     expect(getEnv().R2_BUCKET_NAME).toBe("updated-bucket");
+  });
+
+  it("handles optional BASE_DOMAIN presence, normalization, and omission", () => {
+    const omitted = parseEnv({ ...validEnvInput });
+    expect(omitted.BASE_DOMAIN).toBeUndefined();
+
+    const empty = parseEnv({
+      ...validEnvInput,
+      BASE_DOMAIN: "   ",
+    });
+    expect(empty.BASE_DOMAIN).toBeUndefined();
+
+    const trailingDotOnly = parseEnv({
+      ...validEnvInput,
+      BASE_DOMAIN: ".",
+    });
+    expect(trailingDotOnly.BASE_DOMAIN).toBeUndefined();
+
+    const normalized = parseEnv({
+      ...validEnvInput,
+      BASE_DOMAIN: "  WebChamBai.VN. ",
+    });
+    expect(normalized.BASE_DOMAIN).toBe("webchambai.vn");
   });
 });

@@ -99,8 +99,17 @@ const PURPOSE_POLICIES: Record<UploadPurpose, PurposePolicy> = {
   },
 };
 
+const TENANT_ID_PATTERN = /^[A-Za-z0-9_-]+$/;
+
 function normalizeContentType(raw: string): string {
   return raw.split(";")[0]?.trim().toLowerCase() ?? "";
+}
+
+function validateTenantId(tenantId: string): string {
+  if (typeof tenantId !== "string" || !TENANT_ID_PATTERN.test(tenantId)) {
+    throw new StorageValidationError("Không gian giáo viên không hợp lệ.", 400);
+  }
+  return tenantId;
 }
 
 function validateSafeObjectKey(key: string): void {
@@ -122,11 +131,21 @@ function validateSafeObjectKey(key: string): void {
 
 export function validateAndBuildUploadSpec(params: {
   user: AuthenticatedUser;
+  tenantId: string;
   purpose: UploadPurpose;
   contentType: string;
   contentLength: number;
   now?: Date;
 }): UploadSpec {
+  const tenantId = validateTenantId(params.tenantId);
+
+  if (params.user.tenantId === null || params.user.tenantId !== tenantId) {
+    throw new StorageValidationError(
+      "Bạn không có quyền tải tệp vào không gian khác.",
+      403
+    );
+  }
+
   const policy = PURPOSE_POLICIES[params.purpose];
   if (!policy) {
     throw new StorageValidationError("Mục đích tải tệp không hợp lệ.", 400);
@@ -164,7 +183,7 @@ export function validateAndBuildUploadSpec(params: {
   const now = params.now ?? new Date();
   const year = String(now.getUTCFullYear());
   const month = String(now.getUTCMonth() + 1).padStart(2, "0");
-  const key = `${policy.prefix}/${year}/${month}/${randomUUID()}.${ext}`;
+  const key = `tenants/${tenantId}/${policy.prefix}/${year}/${month}/${randomUUID()}.${ext}`;
 
   return {
     key,
@@ -187,6 +206,7 @@ export function createR2Client(): S3Client {
 
 export async function createPresignedUpload(params: {
   user: AuthenticatedUser;
+  tenantId: string;
   purpose: UploadPurpose;
   contentType: string;
   contentLength: number;
@@ -213,7 +233,7 @@ export async function createPresignedUpload(params: {
   };
 }
 
-export async function createPresignedDownloadUrl(
+async function createPresignedDownloadUrl(
   key: string,
   expiresInSeconds = 7200
 ): Promise<string> {
@@ -231,4 +251,22 @@ export async function createPresignedDownloadUrl(
   });
 
   return getSignedUrl(client, command, { expiresIn: expiresInSeconds });
+}
+
+export async function createPresignedDownloadUrlForTenant(
+  tenantId: string,
+  key: string,
+  expiresInSeconds = 7200
+): Promise<string> {
+  const validTenantId = validateTenantId(tenantId);
+  validateSafeObjectKey(key);
+
+  if (!key.startsWith(`tenants/${validTenantId}/`)) {
+    throw new StorageValidationError(
+      "Bạn không có quyền truy cập tệp của không gian khác.",
+      403
+    );
+  }
+
+  return createPresignedDownloadUrl(key, expiresInSeconds);
 }

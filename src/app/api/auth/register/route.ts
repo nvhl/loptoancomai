@@ -1,13 +1,22 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { db } from "@/lib/db";
-import { setSessionCookie } from "@/modules/auth/cookies";
+import {
+  buildSessionCookieOptions,
+  getTenantSessionCookieName,
+} from "@/modules/auth/cookies";
 import {
   authErrorResponse,
   extractRequestMeta,
+  isSecureOrigin,
   parseJsonBody,
+  resolveRequestOrigin,
 } from "@/modules/auth/http";
-import { registerStudentWithPhone } from "@/modules/auth/service";
+import {
+  TenantDisabledError,
+  registerStudentWithPhone,
+} from "@/modules/auth/service";
+import { resolveTenantFromRequest } from "@/modules/tenant/resolve";
 
 const registerSchema = z.object({
   fullName: z.string().trim().min(2, "Họ và tên phải có ít nhất 2 ký tự."),
@@ -18,6 +27,22 @@ const registerSchema = z.object({
 
 export async function POST(request: Request) {
   try {
+    const { tenant } = await resolveTenantFromRequest(request);
+    if (!tenant) {
+      return NextResponse.json(
+        {
+          error:
+            "Vui lòng truy cập đúng đường dẫn lớp học của giáo viên trước khi đăng ký.",
+          code: "TENANT_REQUIRED",
+        },
+        { status: 400 }
+      );
+    }
+
+    if (!tenant.isActive) {
+      throw new TenantDisabledError();
+    }
+
     const rawBody = await parseJsonBody(request);
     if (!rawBody || typeof rawBody !== "object") {
       return NextResponse.json(
@@ -30,6 +55,7 @@ export async function POST(request: Request) {
     const meta = extractRequestMeta(request);
 
     const result = await registerStudentWithPhone(db, {
+      tenantId: tenant.id,
       fullName: parsed.fullName,
       phone: parsed.phone,
       password: parsed.password,
@@ -38,12 +64,18 @@ export async function POST(request: Request) {
       ipAddress: meta.ipAddress,
     });
 
-    await setSessionCookie(result.rawToken, result.expiresAt);
-
-    return NextResponse.json(
+    const origin = resolveRequestOrigin(request);
+    const response = NextResponse.json(
       { user: result.user, redirectTo: "/student" },
       { status: 201 }
     );
+    response.cookies.set(
+      getTenantSessionCookieName(tenant.slug),
+      result.rawToken,
+      buildSessionCookieOptions(result.expiresAt, isSecureOrigin(origin))
+    );
+
+    return response;
   } catch (error) {
     return authErrorResponse(error);
   }
