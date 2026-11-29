@@ -1,0 +1,1134 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { EnrollmentStatus } from "@prisma/client";
+import {
+  Check,
+  CheckCheck,
+  Copy,
+  Download,
+  FileSpreadsheet,
+  KeyRound,
+  Loader2,
+  Pencil,
+  Plus,
+  Search,
+  Upload,
+} from "lucide-react";
+import {
+  BADGE_CLASSES,
+  type ClassGroupDetailDto,
+  type EnrollmentItemDto,
+  type ExcelImportResultDto,
+  extractApiError,
+  formatShortViDate,
+} from "@/app/(admin)/admin/courses/_components/types";
+
+interface ClassRosterPanelProps {
+  courseId: string;
+  classGroups: ClassGroupDetailDto[];
+  onCourseRefresh: () => Promise<void>;
+}
+
+const STATUS_LABELS: Record<EnrollmentStatus, string> = {
+  ACTIVE: "Đang học",
+  PENDING: "Chờ duyệt",
+  SUSPENDED: "Tạm khóa",
+};
+
+const STATUS_BADGE_MAP: Record<EnrollmentStatus, string> = {
+  ACTIVE: BADGE_CLASSES.active,
+  PENDING: BADGE_CLASSES.pending,
+  SUSPENDED: BADGE_CLASSES.suspended,
+};
+
+export function ClassRosterPanel({
+  courseId,
+  classGroups,
+  onCourseRefresh,
+}: ClassRosterPanelProps) {
+  const [selectedGroupId, setSelectedGroupId] = useState<string>(
+    classGroups[0]?.id ?? ""
+  );
+
+  useEffect(() => {
+    if (
+      classGroups.length > 0 &&
+      !classGroups.some((group) => group.id === selectedGroupId)
+    ) {
+      setSelectedGroupId(classGroups[0].id);
+    }
+  }, [classGroups, selectedGroupId]);
+
+  const activeGroup = useMemo(
+    () => classGroups.find((g) => g.id === selectedGroupId) ?? classGroups[0],
+    [classGroups, selectedGroupId]
+  );
+
+  // Add class group form state
+  const [showAddGroup, setShowAddGroup] = useState(false);
+  const [newGroupName, setNewGroupName] = useState("");
+  const [newGroupCode, setNewGroupCode] = useState("");
+  const [newGroupAutoApprove, setNewGroupAutoApprove] = useState(false);
+  const [savingNewGroup, setSavingNewGroup] = useState(false);
+
+  // Edit active class group form state
+  const [showEditGroup, setShowEditGroup] = useState(false);
+  const [editGroupName, setEditGroupName] = useState("");
+  const [editGroupCode, setEditGroupCode] = useState("");
+  const [editGroupAutoApprove, setEditGroupAutoApprove] = useState(false);
+  const [editGroupActive, setEditGroupActive] = useState(true);
+  const [savingEditGroup, setSavingEditGroup] = useState(false);
+
+  // Roster list & filters
+  const [enrollments, setEnrollments] = useState<EnrollmentItemDto[]>([]);
+  const [loadingRoster, setLoadingRoster] = useState(false);
+  const [statusFilter, setStatusFilter] = useState<"" | EnrollmentStatus>("");
+  const [searchInput, setSearchInput] = useState("");
+  const [appliedSearch, setAppliedSearch] = useState("");
+
+  // Row & bulk actions
+  const [busyKey, setBusyKey] = useState<string | null>(null);
+  const [confirmResetUserId, setConfirmResetUserId] = useState<string | null>(
+    null
+  );
+  const [copiedCode, setCopiedCode] = useState<string | null>(null);
+
+  // Excel import
+  const [showExcelPanel, setShowExcelPanel] = useState(false);
+  const [excelFile, setExcelFile] = useState<File | null>(null);
+  const [importingExcel, setImportingExcel] = useState(false);
+  const [importReport, setImportReport] =
+    useState<ExcelImportResultDto | null>(null);
+
+  // Feedback banners
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [feedbackMessage, setFeedbackMessage] = useState<string | null>(null);
+
+  const rosterRequestSeqRef = useRef(0);
+  const rosterAbortControllerRef = useRef<AbortController | null>(null);
+
+  const loadEnrollments = useCallback(
+    async (
+      groupId: string,
+      status: "" | EnrollmentStatus,
+      search: string
+    ) => {
+      if (!groupId) {
+        rosterRequestSeqRef.current += 1;
+        rosterAbortControllerRef.current?.abort();
+        rosterAbortControllerRef.current = null;
+        setEnrollments([]);
+        setLoadingRoster(false);
+        return;
+      }
+
+      const requestSeq = ++rosterRequestSeqRef.current;
+      rosterAbortControllerRef.current?.abort();
+      const controller = new AbortController();
+      rosterAbortControllerRef.current = controller;
+
+      setLoadingRoster(true);
+      setErrorMessage(null);
+      try {
+        const params = new URLSearchParams();
+        if (status) params.set("status", status);
+        if (search.trim()) params.set("search", search.trim());
+        const query = params.toString();
+        const url = `/api/admin/class-groups/${groupId}/enrollments${
+          query ? `?${query}` : ""
+        }`;
+
+        const res = await fetch(url, {
+          cache: "no-store",
+          signal: controller.signal,
+        });
+        if (requestSeq !== rosterRequestSeqRef.current) {
+          return;
+        }
+        if (!res.ok) {
+          setErrorMessage(
+            await extractApiError(res, "Không thể tải danh sách học sinh.")
+          );
+          return;
+        }
+        const data = (await res.json()) as {
+          enrollments: EnrollmentItemDto[];
+        };
+        if (requestSeq !== rosterRequestSeqRef.current) {
+          return;
+        }
+        setEnrollments(data.enrollments);
+      } catch (err) {
+        if (
+          (err instanceof Error && err.name === "AbortError") ||
+          requestSeq !== rosterRequestSeqRef.current
+        ) {
+          return;
+        }
+        setErrorMessage(
+          err instanceof Error
+            ? err.message
+            : "Đã xảy ra lỗi khi tải danh sách học sinh."
+        );
+      } finally {
+        if (rosterAbortControllerRef.current === controller) {
+          rosterAbortControllerRef.current = null;
+        }
+        if (requestSeq === rosterRequestSeqRef.current) {
+          setLoadingRoster(false);
+        }
+      }
+    },
+    []
+  );
+
+  useEffect(() => {
+    if (!activeGroup?.id) {
+      rosterRequestSeqRef.current += 1;
+      rosterAbortControllerRef.current?.abort();
+      rosterAbortControllerRef.current = null;
+      setEnrollments([]);
+      setLoadingRoster(false);
+      return;
+    }
+    void loadEnrollments(activeGroup.id, statusFilter, appliedSearch);
+    return () => {
+      rosterRequestSeqRef.current += 1;
+      rosterAbortControllerRef.current?.abort();
+      rosterAbortControllerRef.current = null;
+    };
+  }, [activeGroup?.id, statusFilter, appliedSearch, loadEnrollments]);
+
+  async function handleCopyCode(joinCode: string) {
+    try {
+      await navigator.clipboard.writeText(joinCode);
+      setCopiedCode(joinCode);
+      setTimeout(() => {
+        setCopiedCode((current) => (current === joinCode ? null : current));
+      }, 2000);
+    } catch {
+      setErrorMessage("Không thể sao chép mã lớp.");
+    }
+  }
+
+  async function handleCreateClassGroup(
+    event: React.FormEvent<HTMLFormElement>
+  ) {
+    event.preventDefault();
+    setErrorMessage(null);
+    setFeedbackMessage(null);
+    setSavingNewGroup(true);
+
+    try {
+      const res = await fetch(`/api/admin/courses/${courseId}/class-groups`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: newGroupName,
+          joinCode: newGroupCode.trim() || undefined,
+          autoApproveJoin: newGroupAutoApprove,
+        }),
+      });
+      if (!res.ok) {
+        setErrorMessage(
+          await extractApiError(res, "Không thể thêm ca học mới.")
+        );
+        return;
+      }
+      const data = (await res.json()) as {
+        classGroup: { id: string; name: string };
+      };
+      await onCourseRefresh();
+      setSelectedGroupId(data.classGroup.id);
+      setNewGroupName("");
+      setNewGroupCode("");
+      setNewGroupAutoApprove(false);
+      setShowAddGroup(false);
+      setFeedbackMessage(`Đã tạo ca học "${data.classGroup.name}".`);
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error ? err.message : "Đã xảy ra lỗi khi tạo ca học."
+      );
+    } finally {
+      setSavingNewGroup(false);
+    }
+  }
+
+  async function handleUpdateClassGroup(
+    event: React.FormEvent<HTMLFormElement>
+  ) {
+    event.preventDefault();
+    if (!activeGroup) return;
+    setErrorMessage(null);
+    setFeedbackMessage(null);
+    setSavingEditGroup(true);
+
+    try {
+      const res = await fetch(`/api/admin/class-groups/${activeGroup.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: editGroupName,
+          joinCode: editGroupCode,
+          autoApproveJoin: editGroupAutoApprove,
+          isActive: editGroupActive,
+        }),
+      });
+      if (!res.ok) {
+        setErrorMessage(
+          await extractApiError(res, "Không thể cập nhật thông tin lớp học.")
+        );
+        return;
+      }
+      await onCourseRefresh();
+      setShowEditGroup(false);
+      setFeedbackMessage("Đã lưu cấu hình ca học.");
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error ? err.message : "Lỗi cập nhật ca học."
+      );
+    } finally {
+      setSavingEditGroup(false);
+    }
+  }
+
+  async function handleApproveEnrollments(enrollmentIds?: string[]) {
+    if (!activeGroup) return;
+    setErrorMessage(null);
+    setFeedbackMessage(null);
+    setBusyKey(enrollmentIds ? `approve-${enrollmentIds[0]}` : "approve-all");
+
+    try {
+      const res = await fetch(
+        `/api/admin/class-groups/${activeGroup.id}/enrollments`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: enrollmentIds ? JSON.stringify({ enrollmentIds }) : undefined,
+        }
+      );
+      if (!res.ok) {
+        setErrorMessage(
+          await extractApiError(res, "Không thể duyệt học sinh.")
+        );
+        return;
+      }
+      const data = (await res.json()) as { approvedCount: number };
+      await Promise.all([
+        onCourseRefresh(),
+        loadEnrollments(activeGroup.id, statusFilter, appliedSearch),
+      ]);
+      setFeedbackMessage(
+        `Đã duyệt ${data.approvedCount} học sinh vào lớp ${activeGroup.name}.`
+      );
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error ? err.message : "Đã xảy ra lỗi khi duyệt học sinh."
+      );
+    } finally {
+      setBusyKey(null);
+    }
+  }
+
+  async function handleUpdateEnrollmentStatus(
+    enrollmentId: string,
+    status: EnrollmentStatus
+  ) {
+    if (!activeGroup) return;
+    setErrorMessage(null);
+    setFeedbackMessage(null);
+    setBusyKey(`status-${enrollmentId}`);
+
+    try {
+      const res = await fetch(
+        `/api/admin/class-groups/${activeGroup.id}/enrollments`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ enrollmentId, status }),
+        }
+      );
+      if (!res.ok) {
+        setErrorMessage(
+          await extractApiError(res, "Không thể cập nhật trạng thái học sinh.")
+        );
+        return;
+      }
+      await Promise.all([
+        onCourseRefresh(),
+        loadEnrollments(activeGroup.id, statusFilter, appliedSearch),
+      ]);
+      setFeedbackMessage(
+        status === EnrollmentStatus.SUSPENDED
+          ? "Đã tạm khóa học sinh khỏi lớp."
+          : "Đã mở lại quyền học cho học sinh."
+      );
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error ? err.message : "Lỗi cập nhật trạng thái học sinh."
+      );
+    } finally {
+      setBusyKey(null);
+    }
+  }
+
+  async function handleConfirmResetPassword(studentUserId: string) {
+    if (!activeGroup) return;
+    setErrorMessage(null);
+    setFeedbackMessage(null);
+    setBusyKey(`reset-${studentUserId}`);
+
+    try {
+      const res = await fetch(
+        `/api/admin/class-groups/${activeGroup.id}/reset-password`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ studentUserId }),
+        }
+      );
+      if (!res.ok) {
+        setErrorMessage(
+          await extractApiError(res, "Không thể đặt lại mật khẩu học sinh.")
+        );
+        return;
+      }
+      const data = (await res.json()) as {
+        fullName: string;
+        revokedSessionCount: number;
+      };
+      setConfirmResetUserId(null);
+      await loadEnrollments(activeGroup.id, statusFilter, appliedSearch);
+      setFeedbackMessage(
+        `Đã đặt lại mật khẩu của ${data.fullName} về 123456 và thu hồi ${data.revokedSessionCount} phiên đăng nhập.`
+      );
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error ? err.message : "Lỗi đặt lại mật khẩu."
+      );
+    } finally {
+      setBusyKey(null);
+    }
+  }
+
+  async function handleImportExcel(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!activeGroup || !excelFile) return;
+
+    setErrorMessage(null);
+    setFeedbackMessage(null);
+    setImportReport(null);
+    setImportingExcel(true);
+
+    try {
+      const formData = new FormData();
+      formData.append("file", excelFile);
+
+      const res = await fetch(
+        `/api/admin/class-groups/${activeGroup.id}/import-excel`,
+        {
+          method: "POST",
+          body: formData,
+        }
+      );
+
+      if (!res.ok) {
+        setErrorMessage(
+          await extractApiError(res, "Không thể nhập danh sách từ file Excel.")
+        );
+        return;
+      }
+
+      const report = (await res.json()) as ExcelImportResultDto;
+      setImportReport(report);
+      setExcelFile(null);
+      await Promise.all([
+        onCourseRefresh(),
+        loadEnrollments(activeGroup.id, statusFilter, appliedSearch),
+      ]);
+      setFeedbackMessage(
+        `Đã xử lý ${report.totalRows} dòng: tạo mới ${report.createdCount}, ghi danh có sẵn ${report.enrolledExistingCount}.`
+      );
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error ? err.message : "Lỗi khi tải file Excel lên."
+      );
+    } finally {
+      setImportingExcel(false);
+    }
+  }
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div
+          role="tablist"
+          aria-label="Chọn ca học"
+          className="flex flex-wrap items-center gap-2"
+        >
+          {classGroups.map((group) => {
+            const selected = group.id === activeGroup?.id;
+            return (
+              <button
+                key={group.id}
+                type="button"
+                role="tab"
+                aria-selected={selected}
+                onClick={() => {
+                  setSelectedGroupId(group.id);
+                  setShowEditGroup(false);
+                  setImportReport(null);
+                  setConfirmResetUserId(null);
+                  setErrorMessage(null);
+                  setFeedbackMessage(null);
+                }}
+                className={`inline-flex min-h-[44px] cursor-pointer items-center gap-2 rounded-lg border px-3.5 py-2 text-sm font-medium transition-colors duration-150 ${
+                  selected
+                    ? "border-[#1D4ED8] bg-[#EFF6FF] text-[#1D4ED8]"
+                    : "border-[#E4E3DD] bg-white text-[#18181B] hover:bg-[#F2F0EA]"
+                }`}
+              >
+                <span>{group.name}</span>
+                <span className="font-mono tabular-nums text-xs opacity-80">
+                  {group.joinCode}
+                </span>
+                {group.pendingCount > 0 && (
+                  <span
+                    className={`rounded px-1.5 py-0.5 text-xs font-semibold tabular-nums ${BADGE_CLASSES.pending}`}
+                  >
+                    {group.pendingCount}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+
+        <button
+          type="button"
+          onClick={() => {
+            setErrorMessage(null);
+            setShowAddGroup((prev) => !prev);
+          }}
+          className="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-lg border border-[#E4E3DD] bg-white px-3.5 py-2 text-sm font-medium text-[#18181B] transition-colors duration-150 hover:bg-[#F2F0EA]"
+        >
+          <Plus className="h-4 w-4 text-[#1D4ED8]" />
+          <span>{showAddGroup ? "Đóng biểu mẫu" : "Thêm ca học"}</span>
+        </button>
+      </div>
+
+      {showAddGroup && (
+        <form
+          onSubmit={handleCreateClassGroup}
+          className="space-y-4 rounded-xl border border-[#E4E3DD] bg-white p-5"
+        >
+          <h3 className="text-base font-semibold tracking-[-0.01em] text-[#18181B]">
+            Thêm ca học hoặc lớp mới
+          </h3>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div>
+              <label
+                htmlFor="new-group-name"
+                className="block text-sm font-medium text-[#18181B]"
+              >
+                Tên ca học <span className="text-[#B91C1C]">*</span>
+              </label>
+              <input
+                id="new-group-name"
+                type="text"
+                required
+                minLength={2}
+                value={newGroupName}
+                onChange={(e) => setNewGroupName(e.target.value)}
+                placeholder="Ví dụ: Ca Tối Thứ 5"
+                className="mt-1.5 w-full min-h-[44px] rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm text-[#18181B]"
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor="new-group-code"
+                className="block text-sm font-medium text-[#18181B]"
+              >
+                Mã lớp
+              </label>
+              <input
+                id="new-group-code"
+                type="text"
+                value={newGroupCode}
+                onChange={(e) => setNewGroupCode(e.target.value.toUpperCase())}
+                placeholder="Để trống để tự sinh"
+                className="mt-1.5 w-full min-h-[44px] rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 font-mono text-sm uppercase text-[#18181B] placeholder:font-sans placeholder:normal-case"
+              />
+            </div>
+          </div>
+
+          <label
+            htmlFor="new-group-auto"
+            className="inline-flex min-h-[44px] cursor-pointer items-center gap-2 text-sm text-[#18181B]"
+          >
+            <input
+              id="new-group-auto"
+              type="checkbox"
+              checked={newGroupAutoApprove}
+              onChange={(e) => setNewGroupAutoApprove(e.target.checked)}
+              className="h-4 w-4 rounded border-[#E4E3DD] accent-[#1D4ED8]"
+            />
+            <span>Tự động duyệt khi học sinh nhập mã lớp</span>
+          </label>
+
+          <div className="flex flex-wrap gap-2.5">
+            <button
+              type="submit"
+              disabled={savingNewGroup}
+              className="inline-flex min-h-[44px] cursor-pointer items-center gap-2 rounded-lg bg-[#1D4ED8] px-4 py-2 text-sm font-medium text-white hover:bg-[#1E40AF] disabled:opacity-60"
+            >
+              {savingNewGroup && <Loader2 className="h-4 w-4 animate-spin" />}
+              <span>Lưu ca học</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowAddGroup(false)}
+              className="inline-flex min-h-[44px] cursor-pointer items-center rounded-lg border border-[#E4E3DD] bg-white px-4 py-2 text-sm font-medium text-[#18181B] hover:bg-[#F2F0EA]"
+            >
+              Hủy
+            </button>
+          </div>
+        </form>
+      )}
+
+      {errorMessage && (
+        <div
+          role="alert"
+          className="rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-3.5 py-2.5 text-sm text-[#B91C1C]"
+        >
+          {errorMessage}
+        </div>
+      )}
+
+      {feedbackMessage && (
+        <div
+          role="status"
+          className="rounded-lg border border-[#A7F3D0] bg-[#ECFDF5] px-3.5 py-2.5 text-sm text-[#047857]"
+        >
+          {feedbackMessage}
+        </div>
+      )}
+
+      {activeGroup && (
+        <section className="overflow-hidden rounded-xl border border-[#E4E3DD] bg-white">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E4E3DD] px-5 py-4">
+            <div className="space-y-1">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <h2 className="text-base font-semibold tracking-[-0.01em] text-[#18181B]">
+                  {activeGroup.name}
+                </h2>
+                <span className="font-mono tabular-nums rounded border border-[#E4E3DD] bg-[#F8F7F4] px-2 py-0.5 text-xs font-semibold text-[#18181B]">
+                  {activeGroup.joinCode}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => handleCopyCode(activeGroup.joinCode)}
+                  aria-label={`Sao chép mã lớp ${activeGroup.joinCode}`}
+                  className="inline-flex min-h-[44px] sm:min-h-[36px] cursor-pointer items-center gap-1.5 rounded-md border border-[#E4E3DD] bg-white px-2.5 py-1 text-xs font-medium text-[#18181B] hover:bg-[#F2F0EA]"
+                >
+                  {copiedCode === activeGroup.joinCode ? (
+                    <>
+                      <Check className="h-3.5 w-3.5 text-[#047857]" />
+                      <span className="text-[#047857]">Đã sao chép</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="h-3.5 w-3.5 text-[#52525B]" />
+                      <span>Sao chép mã</span>
+                    </>
+                  )}
+                </button>
+                <span
+                  className={`inline-flex items-center rounded-md border px-2 py-0.5 text-xs font-medium ${
+                    activeGroup.isActive
+                      ? BADGE_CLASSES.active
+                      : BADGE_CLASSES.suspended
+                  }`}
+                >
+                  {activeGroup.isActive ? "Đang mở lớp" : "Đã đóng lớp"}
+                </span>
+              </div>
+
+              <p className="tabular-nums text-xs text-[#52525B]">
+                {activeGroup.autoApproveJoin
+                  ? "Chế độ: Học sinh tự động vào lớp"
+                  : "Chế độ: Giáo viên duyệt thủ công"}{" "}
+                · {activeGroup.activeCount} đang học · {activeGroup.pendingCount} chờ duyệt ·{" "}
+                {activeGroup.suspendedCount} tạm khóa
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setEditGroupName(activeGroup.name);
+                  setEditGroupCode(activeGroup.joinCode);
+                  setEditGroupAutoApprove(activeGroup.autoApproveJoin);
+                  setEditGroupActive(activeGroup.isActive);
+                  setShowEditGroup((prev) => !prev);
+                }}
+                className="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm font-medium text-[#18181B] hover:bg-[#F2F0EA]"
+              >
+                <Pencil className="h-4 w-4 text-[#52525B]" />
+                <span>Sửa ca học</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowExcelPanel((prev) => !prev)}
+                className="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm font-medium text-[#18181B] hover:bg-[#F2F0EA]"
+              >
+                <FileSpreadsheet className="h-4 w-4 text-[#047857]" />
+                <span>
+                  {showExcelPanel ? "Ẩn nhập Excel" : "Nhập từ Excel"}
+                </span>
+              </button>
+            </div>
+          </div>
+
+          {showEditGroup && (
+            <form
+              onSubmit={handleUpdateClassGroup}
+              className="space-y-4 border-b border-[#E4E3DD] bg-[#F8F7F4]/60 px-5 py-4"
+            >
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div>
+                  <label
+                    htmlFor="edit-group-name"
+                    className="block text-sm font-medium text-[#18181B]"
+                  >
+                    Tên ca học
+                  </label>
+                  <input
+                    id="edit-group-name"
+                    type="text"
+                    required
+                    minLength={2}
+                    value={editGroupName}
+                    onChange={(e) => setEditGroupName(e.target.value)}
+                    className="mt-1.5 w-full min-h-[44px] rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm text-[#18181B]"
+                  />
+                </div>
+                <div>
+                  <label
+                    htmlFor="edit-group-code"
+                    className="block text-sm font-medium text-[#18181B]"
+                  >
+                    Mã tham gia lớp
+                  </label>
+                  <input
+                    id="edit-group-code"
+                    type="text"
+                    required
+                    value={editGroupCode}
+                    onChange={(e) =>
+                      setEditGroupCode(e.target.value.toUpperCase())
+                    }
+                    className="mt-1.5 w-full min-h-[44px] rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 font-mono text-sm uppercase text-[#18181B]"
+                  />
+                </div>
+              </div>
+
+              <div className="flex flex-wrap gap-5">
+                <label
+                  htmlFor="edit-group-auto"
+                  className="inline-flex min-h-[44px] cursor-pointer items-center gap-2 text-sm text-[#18181B]"
+                >
+                  <input
+                    id="edit-group-auto"
+                    type="checkbox"
+                    checked={editGroupAutoApprove}
+                    onChange={(e) => setEditGroupAutoApprove(e.target.checked)}
+                    className="h-4 w-4 rounded border-[#E4E3DD] accent-[#1D4ED8]"
+                  />
+                  <span>Tự động duyệt khi học sinh nhập mã lớp</span>
+                </label>
+
+                <label
+                  htmlFor="edit-group-active"
+                  className="inline-flex min-h-[44px] cursor-pointer items-center gap-2 text-sm text-[#18181B]"
+                >
+                  <input
+                    id="edit-group-active"
+                    type="checkbox"
+                    checked={editGroupActive}
+                    onChange={(e) => setEditGroupActive(e.target.checked)}
+                    className="h-4 w-4 rounded border-[#E4E3DD] accent-[#1D4ED8]"
+                  />
+                  <span>Mở lớp nhận học sinh</span>
+                </label>
+              </div>
+
+              <div className="flex flex-wrap gap-2.5">
+                <button
+                  type="submit"
+                  disabled={savingEditGroup}
+                  className="inline-flex min-h-[44px] cursor-pointer items-center gap-2 rounded-lg bg-[#1D4ED8] px-4 py-2 text-sm font-medium text-white hover:bg-[#1E40AF] disabled:opacity-60"
+                >
+                  {savingEditGroup && (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  )}
+                  <span>Lưu cấu hình lớp</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowEditGroup(false)}
+                  className="inline-flex min-h-[44px] cursor-pointer items-center rounded-lg border border-[#E4E3DD] bg-white px-4 py-2 text-sm font-medium text-[#18181B] hover:bg-[#F2F0EA]"
+                >
+                  Hủy
+                </button>
+              </div>
+            </form>
+          )}
+
+          {showExcelPanel && (
+            <div className="space-y-4 border-b border-[#E4E3DD] bg-[#F8F7F4]/60 px-5 py-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h3 className="text-sm font-semibold text-[#18181B]">
+                    Nhập danh sách học sinh từ Excel (.xlsx)
+                  </h3>
+                  <p className="mt-0.5 text-xs text-[#52525B]">
+                    Tối đa 500 học sinh mỗi lần, dung lượng tối đa 5MB. Tài khoản mới mặc định mật khẩu 123456 nếu để trống.
+                  </p>
+                </div>
+
+                <a
+                  href={`/api/admin/class-groups/${activeGroup.id}/import-template`}
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-[#E4E3DD] bg-white px-3.5 py-2 text-sm font-medium text-[#18181B] hover:bg-[#F2F0EA]"
+                >
+                  <Download className="h-4 w-4 text-[#1D4ED8]" />
+                  <span>Tải file mẫu Excel</span>
+                </a>
+              </div>
+
+              <form
+                onSubmit={handleImportExcel}
+                className="flex flex-wrap items-end gap-3"
+              >
+                <div className="min-w-0 flex-1">
+                  <label
+                    htmlFor="excel-upload-input"
+                    className="block text-xs font-medium text-[#18181B]"
+                  >
+                    Chọn file .xlsx
+                  </label>
+                  <input
+                    id="excel-upload-input"
+                    type="file"
+                    accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                    onChange={(e) =>
+                      setExcelFile(e.target.files?.[0] ?? null)
+                    }
+                    className="mt-1 block w-full min-h-[44px] rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm text-[#18181B] file:mr-3 file:rounded file:border-0 file:bg-[#F2F0EA] file:px-3 file:py-1 file:text-xs file:font-medium file:text-[#18181B]"
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={!excelFile || importingExcel}
+                  className="inline-flex min-h-[44px] cursor-pointer items-center gap-2 rounded-lg bg-[#1D4ED8] px-4 py-2 text-sm font-medium text-white hover:bg-[#1E40AF] disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {importingExcel ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Upload className="h-4 w-4" />
+                  )}
+                  <span>Nhập từ Excel</span>
+                </button>
+              </form>
+
+              {importReport && (
+                <div className="space-y-3 border-t border-[#E4E3DD] pt-3">
+                  <div className="flex flex-wrap gap-4 text-xs text-[#18181B] tabular-nums">
+                    <span>
+                      Tổng dòng đọc được:{" "}
+                      <strong>{importReport.totalRows}</strong>
+                    </span>
+                    <span className="text-[#047857]">
+                      Tạo tài khoản mới:{" "}
+                      <strong>{importReport.createdCount}</strong>
+                    </span>
+                    <span className="text-[#1D4ED8]">
+                      Học sinh có sẵn:{" "}
+                      <strong>{importReport.enrolledExistingCount}</strong>
+                    </span>
+                    <span className="text-[#52525B]">
+                      Bỏ qua trùng trong file:{" "}
+                      <strong>{importReport.skippedDuplicateInFileCount}</strong>
+                    </span>
+                  </div>
+
+                  {importReport.errors.length > 0 && (
+                    <div className="overflow-x-auto rounded-lg border border-[#FECACA] bg-white">
+                      <table className="w-full text-left text-xs">
+                        <thead className="border-b border-[#FECACA] bg-[#FEF2F2] text-[#B91C1C]">
+                          <tr>
+                            <th className="px-3 py-2 font-semibold">Dòng</th>
+                            <th className="px-3 py-2 font-semibold">SĐT</th>
+                            <th className="px-3 py-2 font-semibold">
+                              Lý do chưa nhập được
+                            </th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-[#FECACA]/60">
+                          {importReport.errors.map((errItem, idx) => (
+                            <tr key={`${errItem.row}-${idx}`}>
+                              <td className="tabular-nums px-3 py-2 font-medium text-[#18181B]">
+                                {errItem.row}
+                              </td>
+                              <td className="font-mono tabular-nums px-3 py-2 text-[#52525B]">
+                                {errItem.phone ?? "Không có"}
+                              </td>
+                              <td className="px-3 py-2 text-[#B91C1C]">
+                                {errItem.reason}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E4E3DD] px-5 py-3">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  setAppliedSearch(searchInput);
+                }}
+                className="relative flex items-center"
+              >
+                <Search className="pointer-events-none absolute left-3 h-4 w-4 text-[#52525B]" />
+                <label htmlFor="roster-search" className="sr-only">
+                  Tìm học sinh
+                </label>
+                <input
+                  id="roster-search"
+                  type="search"
+                  value={searchInput}
+                  onChange={(e) => {
+                    const next = e.target.value;
+                    setSearchInput(next);
+                    if (next === "") {
+                      setAppliedSearch("");
+                    }
+                  }}
+                  placeholder="Tìm tên, SĐT, trường/lớp..."
+                  className="min-h-[44px] w-60 rounded-lg border border-[#E4E3DD] bg-white pl-9 pr-3 py-2 text-sm text-[#18181B] placeholder:text-[#52525B]/70"
+                />
+              </form>
+
+              <div>
+                <label htmlFor="roster-status-filter" className="sr-only">
+                  Lọc theo trạng thái
+                </label>
+                <select
+                  id="roster-status-filter"
+                  value={statusFilter}
+                  onChange={(e) =>
+                    setStatusFilter(e.target.value as "" | EnrollmentStatus)
+                  }
+                  className="min-h-[44px] rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm text-[#18181B]"
+                >
+                  <option value="">Tất cả trạng thái</option>
+                  <option value={EnrollmentStatus.PENDING}>Chờ duyệt</option>
+                  <option value={EnrollmentStatus.ACTIVE}>Đang học</option>
+                  <option value={EnrollmentStatus.SUSPENDED}>Tạm khóa</option>
+                </select>
+              </div>
+            </div>
+
+            {activeGroup.pendingCount > 0 && (
+              <button
+                type="button"
+                disabled={busyKey === "approve-all"}
+                onClick={() => handleApproveEnrollments()}
+                className="inline-flex min-h-[44px] cursor-pointer items-center gap-2 rounded-lg bg-[#1D4ED8] px-3.5 py-2 text-sm font-medium text-white hover:bg-[#1E40AF] disabled:opacity-60"
+              >
+                {busyKey === "approve-all" ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <CheckCheck className="h-4 w-4" />
+                )}
+                <span>Duyệt tất cả ({activeGroup.pendingCount})</span>
+              </button>
+            )}
+          </div>
+
+          <div className="overflow-x-auto">
+            {loadingRoster ? (
+              <div className="flex items-center justify-center gap-2 px-5 py-10 text-sm text-[#52525B]">
+                <Loader2 className="h-4 w-4 animate-spin" />
+                <span>Đang tải danh sách học sinh...</span>
+              </div>
+            ) : enrollments.length === 0 ? (
+              <div className="px-5 py-10 text-center">
+                <p className="text-sm font-medium text-[#18181B]">
+                  Chưa có học sinh nào khớp với bộ lọc hiện tại.
+                </p>
+                <p className="mt-1 text-xs text-[#52525B]">
+                  Gửi mã lớp{" "}
+                  <span className="font-mono font-semibold text-[#18181B]">
+                    {activeGroup.joinCode}
+                  </span>{" "}
+                  cho học sinh hoặc nhập nhanh từ file Excel.
+                </p>
+              </div>
+            ) : (
+              <table className="w-full min-w-[700px] text-left text-sm">
+                <thead className="border-b border-[#E4E3DD] bg-[#F8F7F4] text-xs font-semibold text-[#52525B]">
+                  <tr>
+                    <th className="px-4 py-3">Học sinh</th>
+                    <th className="px-4 py-3">Số điện thoại</th>
+                    <th className="px-4 py-3">Trường / Lớp</th>
+                    <th className="px-4 py-3">Trạng thái</th>
+                    <th className="px-4 py-3">Ngày tham gia</th>
+                    <th className="px-4 py-3 text-right">Thao tác</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#E4E3DD]">
+                  {enrollments.map((item) => {
+                    const isConfirmingReset =
+                      confirmResetUserId === item.userId;
+                    const rowBusy =
+                      busyKey === `approve-${item.id}` ||
+                      busyKey === `status-${item.id}` ||
+                      busyKey === `reset-${item.userId}`;
+
+                    return (
+                      <tr key={item.id} className="hover:bg-[#F8F7F4]/50">
+                        <td className="px-4 py-3 font-medium text-[#18181B]">
+                          <div>{item.student.fullName}</div>
+                          {item.student.mustChangePassword && (
+                            <span className="text-xs font-normal text-[#B45309]">
+                              Cần đổi mật khẩu khi đăng nhập
+                            </span>
+                          )}
+                        </td>
+                        <td className="font-mono tabular-nums px-4 py-3 text-[#18181B]">
+                          {item.student.phone ?? "Chưa cập nhật"}
+                        </td>
+                        <td className="px-4 py-3 text-[#52525B]">
+                          {item.student.schoolGrade ?? "Chưa ghi chú"}
+                        </td>
+                        <td className="px-4 py-3">
+                          <span
+                            className={`inline-flex items-center rounded-md border px-2 py-0.5 text-xs font-medium ${
+                              STATUS_BADGE_MAP[item.status]
+                            }`}
+                          >
+                            {STATUS_LABELS[item.status]}
+                          </span>
+                        </td>
+                        <td className="tabular-nums px-4 py-3 text-xs text-[#52525B]">
+                          {formatShortViDate(item.joinedAt)}
+                        </td>
+                        <td className="px-4 py-3">
+                          <div className="flex flex-wrap items-center justify-end gap-2">
+                            {item.status === EnrollmentStatus.PENDING && (
+                              <button
+                                type="button"
+                                disabled={rowBusy}
+                                onClick={() =>
+                                  handleApproveEnrollments([item.id])
+                                }
+                                className="inline-flex min-h-[44px] sm:min-h-[36px] cursor-pointer items-center rounded-md bg-[#1D4ED8] px-2.5 py-1 text-xs font-medium text-white hover:bg-[#1E40AF] disabled:opacity-60"
+                              >
+                                Duyệt
+                              </button>
+                            )}
+
+                            {item.status !== EnrollmentStatus.SUSPENDED ? (
+                              <button
+                                type="button"
+                                disabled={rowBusy}
+                                onClick={() =>
+                                  handleUpdateEnrollmentStatus(
+                                    item.id,
+                                    EnrollmentStatus.SUSPENDED
+                                  )
+                                }
+                                className="inline-flex min-h-[44px] sm:min-h-[36px] cursor-pointer items-center rounded-md border border-[#E4E3DD] bg-white px-2.5 py-1 text-xs font-medium text-[#B91C1C] hover:bg-[#FEF2F2] disabled:opacity-60"
+                              >
+                                Tạm khóa
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={rowBusy}
+                                onClick={() =>
+                                  handleUpdateEnrollmentStatus(
+                                    item.id,
+                                    EnrollmentStatus.ACTIVE
+                                  )
+                                }
+                                className="inline-flex min-h-[44px] sm:min-h-[36px] cursor-pointer items-center rounded-md border border-[#E4E3DD] bg-white px-2.5 py-1 text-xs font-medium text-[#047857] hover:bg-[#ECFDF5] disabled:opacity-60"
+                              >
+                                Mở khóa
+                              </button>
+                            )}
+
+                            {isConfirmingReset ? (
+                              <div className="inline-flex items-center gap-2 rounded-md border border-[#FDE68A] bg-[#FFFBEB] px-2 py-1">
+                                <span className="text-xs font-medium text-[#B45309]">
+                                  Về 123456?
+                                </span>
+                                <button
+                                  type="button"
+                                  disabled={rowBusy}
+                                  onClick={() =>
+                                    handleConfirmResetPassword(item.userId)
+                                  }
+                                  className="min-h-[44px] sm:min-h-[36px] cursor-pointer rounded bg-[#1D4ED8] px-2.5 py-1 text-xs font-medium text-white hover:bg-[#1E40AF]"
+                                >
+                                  Xác nhận
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmResetUserId(null)}
+                                  className="min-h-[44px] sm:min-h-[36px] cursor-pointer rounded px-2 py-1 text-xs font-medium text-[#52525B] hover:text-[#18181B]"
+                                >
+                                  Hủy
+                                </button>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={rowBusy}
+                                onClick={() =>
+                                  setConfirmResetUserId(item.userId)
+                                }
+                                aria-label={`Đặt lại mật khẩu cho ${item.student.fullName}`}
+                                className="inline-flex min-h-[44px] sm:min-h-[36px] cursor-pointer items-center gap-1.5 rounded-md border border-[#E4E3DD] bg-white px-2.5 py-1 text-xs font-medium text-[#18181B] hover:bg-[#F2F0EA] disabled:opacity-60"
+                              >
+                                <KeyRound className="h-3.5 w-3.5 text-[#52525B]" />
+                                <span>Đặt lại mật khẩu</span>
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            )}
+          </div>
+        </section>
+      )}
+    </div>
+  );
+}
