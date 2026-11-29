@@ -36,8 +36,8 @@ Hệ thống Website **Dạy học, Chấm bài chuẩn GDPT 2018, Quản lý H�
 |---|---|---|
 | **Phase 1** | Nền móng, Prisma Schema trọn gói (19 models, 9 enums), Auth SĐT + Google OAuth, giới hạn 2 thiết bị HS, R2 Presigned Storage | **Hoàn tất** (`main`) |
 | **Phase 1.5** | Multi-Tenant Isolation (3 tầng resolve, `CHECK` + partial index PostgreSQL, R2 namespace) & Cổng `/super-admin` | **Hoàn tất** (`main` — 14/14 test files, 112/112 tests pass) |
-| **Phase 2** | Khóa học (`Course`), Lớp/Ca (`ClassGroup`), Mã lớp, Duyệt HS, Import Excel, Reset MK & Cây Học liệu (`Term → Chapter → Lesson`) | **Đang triển khai** (`feat/phase-2-courses-roster-and-curriculum`, đã xong Task 1–3, đang tiếp Task 4–5) |
-| **Phase 3** | Tạo đề nhanh từ PDF, Regex Parser đáp án & Bộ chấm điểm chuẩn GDPT 2018 (Phần I–III, khóa đáp án chéo giữa các ca) | Chờ triển khai |
+| **Phase 2** | Khóa học (`Course`), Lớp/Ca (`ClassGroup`), Mã lớp, Duyệt HS, Import Excel, Reset MK & Cây Học liệu (`Term → Chapter → Lesson`) | **Hoàn tất** (`main` — 19/19 test files, 148/148 tests pass) |
+| **Phase 3** | Tạo đề nhanh từ PDF, Regex Parser đáp án & Bộ chấm điểm chuẩn GDPT 2018 (Phần I–III, khóa đáp án chéo giữa các ca) | **Đã có Plan** (sẵn sàng triển khai) |
 | **Phase 4** | Phòng thi 2 khung, Đồng hồ 2 pha (bù giờ tự luận), Miễn trừ Camera & Giao diện Cô chấm tự luận 3 cột | Chờ triển khai |
 | **Phase 5** | Học phí VietQR đa tài khoản (`FIXED` / `ROTATE_BY_CAP` ghim 72h), duyệt bill 1-click & Paywall mở khóa học liệu | Chờ triển khai |
 | **Phase 6** | Trang chủ thương hiệu Cô giáo, Bảng vàng, Đề thi thử thu Leads, Phiếu điểm ảnh Zalo, Xuất Excel & Docker Compose VPS | Chờ triển khai |
@@ -60,7 +60,7 @@ Hệ thống Website **Dạy học, Chấm bài chuẩn GDPT 2018, Quản lý H�
 │   └── dev-db.ts              # Khởi chạy PGlite PostgreSQL socket local (127.0.0.1:5433)
 ├── src/
 │   ├── app/                   # Next.js App Router (pages, layouts, API routes)
-│   ├── modules/               # Logic nghiệp vụ thuần (auth, tenant, storage, super-admin, ...)
+│   ├── modules/               # Logic nghiệp vụ thuần (auth, tenant, storage, super-admin, courses, ...)
 │   └── lib/                   # Prisma singleton (db.ts) & kiểm tra env (env.ts)
 └── tests/                     # Bộ kiểm thử tự động Vitest (chạy trên PGlite PostgreSQL)
 ```

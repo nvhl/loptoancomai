@@ -1,7 +1,7 @@
 # Project Status
 
-- **Current Phase:** Phase 3: Tạo đề PDF, Regex đáp án và Bộ chấm điểm GDPT 2018 (`Plan pending`)
-- **Status:** Phase 2 hoàn tất trên nhánh `feat/phase-2-courses-roster-and-curriculum`, sẵn sàng lập kế hoạch Phase 3
+- **Current Phase:** Phase 3: Tạo đề PDF, Regex đáp án và Bộ chấm điểm GDPT 2018 (`Plan ready`)
+- **Status:** Phase 2 đã merge hoàn tất vào `main` (`19/19` test files, `148/148` tests pass); đã sẵn sàng Plan Phase 3
 - **Last Updated:** 2026-11-29
 
 ## Lộ trình Tổng quan
@@ -44,5 +44,5 @@ npm run build      # Build production standalone (--turbopack)
 
 ## Prompt bắt đầu Phase 3 trong session chat mới
 ```text
-Đọc AGENTS.md, docs/STATUS.md và các mục liên quan tới Tạo đề PDF, Regex đáp án và Bộ chấm điểm GDPT 2018 trong docs/superpowers/specs/2026-11-29-web-cham-bai-design.md. Hãy dùng skill writing-plans để lập kế hoạch triển khai Phase 3 (Exam, AnswerKey, Part I/II/III/IV, Regex parser và Grading Engine), đảm bảo mọi truy vấn và tệp R2 khóa chặt theo tenantId.
+Đọc AGENTS.md, docs/STATUS.md, docs/superpowers/plans/2026-11-29-phase-3-exams-regex-and-grading.md và Mục 5.0, 5.2, 5.3, 5.5, 5.6 trong docs/superpowers/specs/2026-11-29-web-cham-bai-design.md. Hãy dùng skill subagent-driven-development để thực thi lần lượt từng Task của Phase 3 (Tạo đề PDF, Regex đáp án, Bộ chấm điểm GDPT 2018, ClassExamOverride & Khóa đáp án chéo ca), đảm bảo mọi dữ liệu/R2 khóa chặt theo tenantId và tuân thủ Rule #9 (impeccable, ui-ux-pro-max, unslop/design-taste-frontend) cho toàn bộ giao diện /admin/exams/*.
 ```
