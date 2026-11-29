@@ -729,17 +729,17 @@ export function StudentCourseViewer({
                                   {" · "}
                                   {exam.attemptsUsed}/{exam.maxAttempts} lượt
                                 </span>
-                                {exam.latestOrBestScore !== null ? (
+                                {exam.latestAttemptStatus ===
+                                "WAITING_ESSAY" ? (
+                                  <span className="font-medium text-[#B45309]">
+                                    {" · "}Chờ chấm Tự luận
+                                  </span>
+                                ) : exam.latestOrBestScore !== null ? (
                                   <span className="font-medium text-[#18181B]">
                                     {" · "}
                                     Điểm:{" "}
                                     {formatScoreValue(exam.latestOrBestScore)}/
                                     {formatScoreValue(exam.totalMaxScore)}
-                                  </span>
-                                ) : exam.latestAttemptStatus ===
-                                  "WAITING_ESSAY" ? (
-                                  <span className="font-medium text-[#B45309]">
-                                    {" · "}Chờ chấm Tự luận
                                   </span>
                                 ) : null}
                               </p>

@@ -8,6 +8,7 @@ import {
   isImageSheetUrl,
   isLocalDraftNewerThanServer,
   parseLocalExamDraft,
+  shouldIgnoreExamPdfIframeBlur,
   shouldUsePhase2LockTransition,
   toggleShortAnswerSign,
 } from "@/app/(student)/student/exams/[examId]/_components/types";
@@ -183,6 +184,56 @@ describe("exam room client pure helpers", () => {
         mcqDeadlinePassed: true,
         hasPart4: true,
         essayUploadGraceMinutes: 5,
+      })
+    ).toBe(false);
+  });
+
+  it("ignores WINDOW_BLUR only when document is visible and focus moved into the tagged exam PDF iframe", () => {
+    expect(
+      shouldIgnoreExamPdfIframeBlur({
+        visibilityState: "visible",
+        activeElementTagName: "IFRAME",
+        isExamPdfFrame: true,
+      })
+    ).toBe(true);
+
+    expect(
+      shouldIgnoreExamPdfIframeBlur({
+        visibilityState: "visible",
+        activeElementTagName: "iframe",
+        isExamPdfFrame: true,
+      })
+    ).toBe(true);
+
+    expect(
+      shouldIgnoreExamPdfIframeBlur({
+        visibilityState: "hidden",
+        activeElementTagName: "IFRAME",
+        isExamPdfFrame: true,
+      })
+    ).toBe(false);
+
+    expect(
+      shouldIgnoreExamPdfIframeBlur({
+        visibilityState: "visible",
+        activeElementTagName: "IFRAME",
+        isExamPdfFrame: false,
+      })
+    ).toBe(false);
+
+    expect(
+      shouldIgnoreExamPdfIframeBlur({
+        visibilityState: "visible",
+        activeElementTagName: "BUTTON",
+        isExamPdfFrame: false,
+      })
+    ).toBe(false);
+
+    expect(
+      shouldIgnoreExamPdfIframeBlur({
+        visibilityState: "visible",
+        activeElementTagName: null,
+        isExamPdfFrame: false,
       })
     ).toBe(false);
   });

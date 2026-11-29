@@ -185,7 +185,7 @@ export function AnswerSheetPane({
                                 isSelected ? null : choice
                               )
                             }
-                            className={`min-h-[44px] min-w-[44px] rounded-lg border px-3 text-sm font-semibold transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-55 sm:min-h-[38px] sm:w-11 sm:px-0 ${
+                            className={`min-h-[44px] min-w-[44px] rounded-lg border px-3 text-sm font-semibold transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-55 lg:min-h-[38px] sm:w-11 sm:px-0 ${
                               isSelected
                                 ? "border-[#1D4ED8] bg-[#1D4ED8] text-white"
                                 : "border-[#E4E3DD] bg-white text-[#18181B] hover:border-[#BFDBFE] hover:bg-[#EFF6FF]"
@@ -256,7 +256,7 @@ export function AnswerSheetPane({
                                     currentVal === true ? null : true
                                   )
                                 }
-                                className={`min-h-[44px] min-w-[58px] rounded-md border px-2.5 text-xs font-semibold transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-55 sm:min-h-[36px] ${
+                                className={`min-h-[44px] min-w-[58px] rounded-md border px-2.5 text-xs font-semibold transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-55 lg:min-h-[36px] ${
                                   currentVal === true
                                     ? "border-[#1D4ED8] bg-[#1D4ED8] text-white"
                                     : "border-[#E4E3DD] bg-white text-[#18181B] hover:border-[#BFDBFE] hover:bg-[#EFF6FF]"
@@ -276,7 +276,7 @@ export function AnswerSheetPane({
                                     currentVal === false ? null : false
                                   )
                                 }
-                                className={`min-h-[44px] min-w-[58px] rounded-md border px-2.5 text-xs font-semibold transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-55 sm:min-h-[36px] ${
+                                className={`min-h-[44px] min-w-[58px] rounded-md border px-2.5 text-xs font-semibold transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-55 lg:min-h-[36px] ${
                                   currentVal === false
                                     ? "border-[#18181B] bg-[#18181B] text-white"
                                     : "border-[#E4E3DD] bg-white text-[#18181B] hover:border-[#BFDBFE] hover:bg-[#EFF6FF]"

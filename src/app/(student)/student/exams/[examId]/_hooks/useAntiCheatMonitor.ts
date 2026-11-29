@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { AttemptStatus } from "@prisma/client";
+import { shouldIgnoreExamPdfIframeBlur } from "@/app/(student)/student/exams/[examId]/_components/types";
 
 export const CAMERA_EXEMPTION_DEFAULT_MS = 90_000;
 const TAB_EVENT_DEDUPE_MS = 1_500;
@@ -13,7 +14,7 @@ export interface UseAntiCheatMonitorOptions {
   initialTabSwitchCount: number;
   maxTabSwitches: number;
   autoSubmitOnMaxTab: boolean;
-  onAutoSubmitted: () => void;
+  onAutoSubmitted: (attemptId: string) => void;
 }
 
 interface TabEventApiResponse {
@@ -39,12 +40,16 @@ export function useAntiCheatMonitor({
 
   const isCameraExemptedRef = useRef(false);
   const cameraExemptionTimerRef = useRef<number | null>(null);
+  const blurCheckTimerRef = useRef<number | null>(null);
   const cameraEventQueueRef = useRef<Promise<void>>(Promise.resolve());
   const lastTabEventAtRef = useRef(0);
   const autoSubmittedNotifiedRef = useRef(false);
 
   const statusRef = useRef(status);
   statusRef.current = status;
+
+  const hasPart4Ref = useRef(hasPart4);
+  hasPart4Ref.current = hasPart4;
 
   const attemptIdRef = useRef(attemptId);
   attemptIdRef.current = attemptId;
@@ -83,14 +88,14 @@ export function useAntiCheatMonitor({
           }
         );
 
-        if (!response.ok) {
+        if (!response.ok || attemptIdRef.current !== targetAttemptId) {
           return;
         }
 
         const result = (await response
           .json()
           .catch(() => null)) as TabEventApiResponse | null;
-        if (!result) {
+        if (!result || attemptIdRef.current !== targetAttemptId) {
           return;
         }
 
@@ -113,7 +118,7 @@ export function useAntiCheatMonitor({
 
         if (result.autoSubmitted && !autoSubmittedNotifiedRef.current) {
           autoSubmittedNotifiedRef.current = true;
-          onAutoSubmittedRef.current();
+          onAutoSubmittedRef.current(targetAttemptId);
         }
       } catch {
         // Ignore transient network errors during focus transitions
@@ -163,7 +168,11 @@ export function useAntiCheatMonitor({
   const beginCameraExemption = useCallback(
     (durationMs?: number) => {
       const currentAttemptId = attemptIdRef.current;
-      if (!currentAttemptId || statusRef.current !== "IN_PROGRESS") {
+      if (
+        !currentAttemptId ||
+        !hasPart4Ref.current ||
+        statusRef.current !== "IN_PROGRESS"
+      ) {
         return;
       }
 
@@ -237,27 +246,64 @@ export function useAntiCheatMonitor({
       });
     };
 
+    const clearPendingBlurCheck = () => {
+      if (blurCheckTimerRef.current !== null) {
+        window.clearTimeout(blurCheckTimerRef.current);
+        blurCheckTimerRef.current = null;
+      }
+    };
+
     const handleVisibilityChange = () => {
       if (document.visibilityState === "hidden") {
+        clearPendingBlurCheck();
         recordSuspiciousSwitch("VISIBILITY_HIDDEN");
       }
     };
 
     const handleWindowBlur = () => {
-      recordSuspiciousSwitch("WINDOW_BLUR");
+      clearPendingBlurCheck();
+      blurCheckTimerRef.current = window.setTimeout(() => {
+        blurCheckTimerRef.current = null;
+        if (
+          statusRef.current !== "IN_PROGRESS" ||
+          attemptIdRef.current !== effectAttemptId
+        ) {
+          return;
+        }
+        const activeElement = document.activeElement;
+        const isIframe =
+          typeof HTMLIFrameElement !== "undefined"
+            ? activeElement instanceof HTMLIFrameElement
+            : activeElement?.tagName?.trim().toUpperCase() === "IFRAME";
+        const isExamPdfFrame =
+          isIframe &&
+          activeElement instanceof Element &&
+          activeElement.getAttribute("data-exam-pdf-frame") === "true";
+        if (
+          shouldIgnoreExamPdfIframeBlur({
+            visibilityState: document.visibilityState,
+            activeElementTagName: activeElement?.tagName ?? null,
+            isExamPdfFrame,
+          })
+        ) {
+          return;
+        }
+        recordSuspiciousSwitch("WINDOW_BLUR");
+      }, 0);
     };
 
     document.addEventListener("visibilitychange", handleVisibilityChange);
     window.addEventListener("blur", handleWindowBlur);
 
     return () => {
+      clearPendingBlurCheck();
       document.removeEventListener("visibilitychange", handleVisibilityChange);
       window.removeEventListener("blur", handleWindowBlur);
       if (isCameraExemptedRef.current) {
         endCameraExemption(effectAttemptId);
       }
     };
-  }, [attemptId, status, hasPart4, endCameraExemption, postTabEvent]);
+  }, [attemptId, status, endCameraExemption, postTabEvent]);
 
   return {
     tabSwitchCount,

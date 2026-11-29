@@ -357,6 +357,18 @@ export function isLocalDraftNewerThanServer(
   return localDraft.updatedAt > serverMs;
 }
 
+export function shouldIgnoreExamPdfIframeBlur(input: {
+  visibilityState: DocumentVisibilityState | string;
+  activeElementTagName: string | null | undefined;
+  isExamPdfFrame: boolean;
+}): boolean {
+  return (
+    input.visibilityState === "visible" &&
+    input.activeElementTagName?.trim().toUpperCase() === "IFRAME" &&
+    input.isExamPdfFrame
+  );
+}
+
 export function shouldUsePhase2LockTransition(input: {
   status: AttemptStatus;
   mcqDeadlinePassed: boolean;

@@ -1367,6 +1367,14 @@ function findEarliestUnclosedCameraStartMs(
     if (entry.eventType === "CAMERA_EXEMPTION_START") {
       const parsedMs = Date.parse(entry.timestamp);
       if (Number.isFinite(parsedMs)) {
+        // Stop walking backwards once we cross an expired >90s gap so an
+        // orphaned unclosed start does not poison a fresh camera session.
+        if (
+          earliestMs !== null &&
+          earliestMs - parsedMs > CAMERA_EXEMPTION_MAX_MS
+        ) {
+          break;
+        }
         earliestMs = parsedMs;
       }
     }
@@ -1385,29 +1393,20 @@ function isValidCameraExemptionWindow(input: {
     return false;
   }
 
+  const serverStartMs = findEarliestUnclosedCameraStartMs(input.logs);
+  if (serverStartMs === null) {
+    return false;
+  }
+
   const nowMs = input.now.getTime();
-  let clientStartMs: number | null = null;
+  let effectiveStartMs = serverStartMs;
   if (input.cameraExemptionStartedAt != null) {
     const rawClientMs = input.cameraExemptionStartedAt.getTime();
     if (rawClientMs > nowMs + CAMERA_CLOCK_SKEW_MS) {
       return false;
     }
-    clientStartMs = Math.min(rawClientMs, nowMs);
-  }
-
-  const serverStartMs = findEarliestUnclosedCameraStartMs(input.logs);
-
-  let effectiveStartMs: number | null = null;
-  if (clientStartMs !== null && serverStartMs !== null) {
+    const clientStartMs = Math.min(rawClientMs, nowMs);
     effectiveStartMs = Math.min(clientStartMs, serverStartMs);
-  } else if (serverStartMs !== null) {
-    effectiveStartMs = serverStartMs;
-  } else if (clientStartMs !== null) {
-    effectiveStartMs = clientStartMs;
-  }
-
-  if (effectiveStartMs === null) {
-    return false;
   }
 
   const elapsedMs = nowMs - effectiveStartMs;

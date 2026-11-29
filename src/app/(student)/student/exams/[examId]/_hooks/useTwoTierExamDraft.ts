@@ -102,6 +102,9 @@ export function useTwoTierExamDraft({
   const statusRef = useRef(status);
   statusRef.current = status;
 
+  const attemptIdRef = useRef(attemptId);
+  attemptIdRef.current = attemptId;
+
   const onRestoreAnswersRef = useRef(onRestoreAnswers);
   onRestoreAnswersRef.current = onRestoreAnswers;
 
@@ -189,6 +192,7 @@ export function useTwoTierExamDraft({
         return inFlightFlushRef.current;
       }
 
+      const targetAttemptId = attemptId;
       const seqAtStart = editSeqRef.current;
       const payloadToSync = latestAnswersRef.current;
 
@@ -196,7 +200,7 @@ export function useTwoTierExamDraft({
         setSyncState("saving");
         try {
           const response = await fetch(
-            `/api/student/attempts/${attemptId}/draft`,
+            `/api/student/attempts/${targetAttemptId}/draft`,
             {
               method: "PATCH",
               headers: { "Content-Type": "application/json" },
@@ -211,19 +215,30 @@ export function useTwoTierExamDraft({
               "Phần Trắc nghiệm đã được khóa."
             );
             if (parsedError.code === "MCQ_ALREADY_LOCKED") {
-              isDirtyRef.current = false;
-              setSyncState("locked");
-              onMcqLockedRef.current();
+              if (
+                statusRef.current === "IN_PROGRESS" &&
+                attemptIdRef.current === targetAttemptId
+              ) {
+                isDirtyRef.current = false;
+                setSyncState("locked");
+                onMcqLockedRef.current();
+              }
               return { ok: false, locked: true };
             }
-            if (statusRef.current === "IN_PROGRESS") {
+            if (
+              statusRef.current === "IN_PROGRESS" &&
+              attemptIdRef.current === targetAttemptId
+            ) {
               setSyncState("error");
             }
             return { ok: false, locked: false };
           }
 
           if (!response.ok) {
-            if (statusRef.current === "IN_PROGRESS") {
+            if (
+              statusRef.current === "IN_PROGRESS" &&
+              attemptIdRef.current === targetAttemptId
+            ) {
               setSyncState(
                 typeof navigator !== "undefined" && navigator.onLine === false
                   ? "offline"
@@ -237,14 +252,21 @@ export function useTwoTierExamDraft({
             updatedAt?: string;
           } | null;
 
-          if (statusRef.current !== "IN_PROGRESS") {
-            isDirtyRef.current = false;
-            if (statusRef.current === "MCQ_LOCKED_UPLOADING_ESSAY") {
-              setSyncState("locked");
+          if (
+            attemptIdRef.current !== targetAttemptId ||
+            statusRef.current !== "IN_PROGRESS"
+          ) {
+            if (attemptIdRef.current === targetAttemptId) {
+              isDirtyRef.current = false;
+              if (statusRef.current === "MCQ_LOCKED_UPLOADING_ESSAY") {
+                setSyncState("locked");
+              }
             }
             return {
               ok: false,
-              locked: statusRef.current === "MCQ_LOCKED_UPLOADING_ESSAY",
+              locked:
+                attemptIdRef.current === targetAttemptId &&
+                statusRef.current === "MCQ_LOCKED_UPLOADING_ESSAY",
             };
           }
 
@@ -257,7 +279,10 @@ export function useTwoTierExamDraft({
           );
           return { ok: true, locked: false };
         } catch {
-          if (statusRef.current === "IN_PROGRESS") {
+          if (
+            statusRef.current === "IN_PROGRESS" &&
+            attemptIdRef.current === targetAttemptId
+          ) {
             setSyncState(
               typeof navigator !== "undefined" && navigator.onLine === false
                 ? "offline"

@@ -180,6 +180,7 @@ export function ExamPdfViewerPane({
           <iframe
             src={iframeSrc ?? undefined}
             title={`Đề thi: ${title}`}
+            data-exam-pdf-frame="true"
             className={`h-full w-full bg-white ${
               isResizing ? "pointer-events-none" : ""
             }`}

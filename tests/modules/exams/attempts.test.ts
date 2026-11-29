@@ -2118,6 +2118,97 @@ describe("exam attempts lifecycle, deadlines, draft sync & orphan finalizer", ()
         attemptStatus: AttemptStatus.GRADED,
       });
     });
+
+    it("rejects client-only camera timestamps without server start and prevents orphaned >90s starts from poisoning fresh sessions", async () => {
+      const tenant = await createTenant("tab-cam-hardening");
+      const student = await createUser({ tenantId: tenant.id });
+
+      const exam = await createExam(db, {
+        tenantId: tenant.id,
+        title: "Đề tự luận camera hardening",
+        mode: ExamMode.TIMED_EXAM,
+        isPublicTrial: true,
+        examPdfKey: `tenants/${tenant.id}/exams/2026/12/tab-cam-harden.pdf`,
+        durationMinutes: 30,
+        essayUploadGraceMinutes: 5,
+        maxTabSwitches: 5,
+        autoSubmitOnMaxTab: true,
+        questionsSchema: questionsWithPart4,
+        answerKey: sampleAnswerKey,
+        isPublished: true,
+      });
+
+      const attempt = await startOrResumeExamAttempt(db, {
+        tenantId: tenant.id,
+        userId: student.id,
+        examId: exam.id,
+        now: new Date("2026-12-01T09:00:00Z"),
+      });
+
+      // (a) Client supplies isCameraExemption + valid cameraExemptionStartedAt WITHOUT prior server CAMERA_EXEMPTION_START -> rejected
+      const clientOnlyAttempt = await recordAttemptTabEvent(db, {
+        tenantId: tenant.id,
+        userId: student.id,
+        attemptId: attempt.id,
+        eventType: "VISIBILITY_HIDDEN",
+        isCameraExemption: true,
+        cameraExemptionStartedAt: new Date("2026-12-01T09:00:30Z"),
+        now: new Date("2026-12-01T09:00:40Z"),
+      });
+      expect(clientOnlyAttempt.exempted).toBe(false);
+      expect(clientOnlyAttempt.tabSwitchCount).toBe(1);
+
+      // (b) Orphaned unclosed CAMERA_EXEMPTION_START (>90s ago, no CAMERA_EXEMPTION_END) must NOT poison a fresh CAMERA_EXEMPTION_START later
+      await recordAttemptTabEvent(db, {
+        tenantId: tenant.id,
+        userId: student.id,
+        attemptId: attempt.id,
+        eventType: "CAMERA_EXEMPTION_START",
+        now: new Date("2026-12-01T09:01:00Z"),
+      });
+
+      // >90s later (120s gap), student starts a brand-new camera upload session
+      const freshStart = await recordAttemptTabEvent(db, {
+        tenantId: tenant.id,
+        userId: student.id,
+        attemptId: attempt.id,
+        eventType: "CAMERA_EXEMPTION_START",
+        now: new Date("2026-12-01T09:03:00Z"),
+      });
+      expect(freshStart.exempted).toBe(true);
+
+      const hiddenInFreshWindow = await recordAttemptTabEvent(db, {
+        tenantId: tenant.id,
+        userId: student.id,
+        attemptId: attempt.id,
+        eventType: "VISIBILITY_HIDDEN",
+        isCameraExemption: true,
+        cameraExemptionStartedAt: new Date("2026-12-01T09:03:00Z"),
+        now: new Date("2026-12-01T09:03:25Z"),
+      });
+      expect(hiddenInFreshWindow.exempted).toBe(true);
+      expect(hiddenInFreshWindow.tabSwitchCount).toBe(1);
+
+      // Chained <=90s rolling start inside the fresh session still stays clamped to 09:03:00 and expires at 09:04:30.001
+      await recordAttemptTabEvent(db, {
+        tenantId: tenant.id,
+        userId: student.id,
+        attemptId: attempt.id,
+        eventType: "CAMERA_EXEMPTION_START",
+        now: new Date("2026-12-01T09:04:00Z"),
+      });
+      const expiredFreshChain = await recordAttemptTabEvent(db, {
+        tenantId: tenant.id,
+        userId: student.id,
+        attemptId: attempt.id,
+        eventType: "VISIBILITY_HIDDEN",
+        isCameraExemption: true,
+        cameraExemptionStartedAt: new Date("2026-12-01T09:04:00Z"),
+        now: new Date("2026-12-01T09:04:30.001Z"),
+      });
+      expect(expiredFreshChain.exempted).toBe(false);
+      expect(expiredFreshChain.tabSwitchCount).toBe(2);
+    });
   });
 
   describe("listStudentExamAttempts & getStudentExamAttemptDetail", () => {

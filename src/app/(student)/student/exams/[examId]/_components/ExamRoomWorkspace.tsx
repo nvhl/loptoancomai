@@ -300,13 +300,19 @@ export function ExamRoomWorkspace({
     onMcqLocked: handleMcqLockedFromSync,
   });
 
-  const handleAutoSubmittedByTab = useCallback(() => {
-    if (!activeAttemptId) {
-      return;
-    }
-    clearLocalDraft(activeAttemptId);
-    void finalizeSubmitAttempt(activeAttemptId, undefined);
-  }, [activeAttemptId, clearLocalDraft, finalizeSubmitAttempt]);
+  const handleAutoSubmittedByTab = useCallback(
+    (attemptId: string) => {
+      if (
+        !activeAttemptRef.current ||
+        activeAttemptRef.current.id !== attemptId
+      ) {
+        return;
+      }
+      clearLocalDraft(attemptId);
+      void finalizeSubmitAttempt(attemptId, undefined);
+    },
+    [clearLocalDraft, finalizeSubmitAttempt]
+  );
 
   const antiCheat = useAntiCheatMonitor({
     attemptId: activeAttempt?.id ?? null,
@@ -343,6 +349,35 @@ export function ExamRoomWorkspace({
           essayUploadGraceMinutes: attemptSnapshot.essayUploadGraceMinutes,
         })
       ) {
+        const reconcileLockMcqFailure = async (
+          fallbackErrorMessage: string
+        ) => {
+          const synced = await refreshAttemptsList();
+          if (!mountedRef.current) {
+            return;
+          }
+          if (
+            synced?.activeAttempt &&
+            synced.activeAttempt.id === attemptSnapshot.id &&
+            synced.activeAttempt.status === "MCQ_LOCKED_UPLOADING_ESSAY"
+          ) {
+            setIsAutoTransitioning(false);
+            setMcqDeadlinePassed(false);
+            setSubmitError(null);
+            setActiveAttempt(synced.activeAttempt);
+            setAnswers(synced.activeAttempt.answers ?? answersRef.current);
+            return;
+          }
+          if (synced && !synced.activeAttempt) {
+            setIsAutoTransitioning(false);
+            await finalizeSubmitAttempt(attemptSnapshot.id, undefined);
+            return;
+          }
+          setIsAutoTransitioning(false);
+          setMcqDeadlinePassed(true);
+          setSubmitError(fallbackErrorMessage);
+        };
+
         isTransitioningRequestRef.current = true;
         setConfirmOpen(false);
         setIsAutoTransitioning(true);
@@ -363,30 +398,7 @@ export function ExamRoomWorkspace({
               response,
               "Không thể chuyển sang giai đoạn nộp Tự luận. Vui lòng bấm Thử khóa trắc nghiệm lại."
             );
-            const synced = await refreshAttemptsList();
-            if (!mountedRef.current) {
-              return;
-            }
-            if (
-              synced?.activeAttempt &&
-              synced.activeAttempt.id === attemptSnapshot.id &&
-              synced.activeAttempt.status === "MCQ_LOCKED_UPLOADING_ESSAY"
-            ) {
-              setIsAutoTransitioning(false);
-              setMcqDeadlinePassed(false);
-              setSubmitError(null);
-              setActiveAttempt(synced.activeAttempt);
-              setAnswers(synced.activeAttempt.answers ?? answersRef.current);
-              return;
-            }
-            if (synced && !synced.activeAttempt) {
-              setIsAutoTransitioning(false);
-              await finalizeSubmitAttempt(attemptSnapshot.id, undefined);
-              return;
-            }
-            setIsAutoTransitioning(false);
-            setMcqDeadlinePassed(true);
-            setSubmitError(err.message);
+            await reconcileLockMcqFailure(err.message);
             return;
           }
 
@@ -415,30 +427,7 @@ export function ExamRoomWorkspace({
           setAnswers(payload.answers ?? answersRef.current);
           return;
         } catch {
-          const synced = await refreshAttemptsList();
-          if (!mountedRef.current) {
-            return;
-          }
-          if (
-            synced?.activeAttempt &&
-            synced.activeAttempt.id === attemptSnapshot.id &&
-            synced.activeAttempt.status === "MCQ_LOCKED_UPLOADING_ESSAY"
-          ) {
-            setIsAutoTransitioning(false);
-            setMcqDeadlinePassed(false);
-            setSubmitError(null);
-            setActiveAttempt(synced.activeAttempt);
-            setAnswers(synced.activeAttempt.answers ?? answersRef.current);
-            return;
-          }
-          if (synced && !synced.activeAttempt) {
-            setIsAutoTransitioning(false);
-            await finalizeSubmitAttempt(attemptSnapshot.id, undefined);
-            return;
-          }
-          setIsAutoTransitioning(false);
-          setMcqDeadlinePassed(true);
-          setSubmitError(
+          await reconcileLockMcqFailure(
             "Mất kết nối khi khóa phần Trắc nghiệm. Vui lòng thử khóa trắc nghiệm lại."
           );
           return;
@@ -525,7 +514,11 @@ export function ExamRoomWorkspace({
     const transitionKey = `${activeAttemptId}:${activeAttemptStatus}`;
 
     const triggerZeroTransition = () => {
-      if (autoTriggeredKeyRef.current === transitionKey) {
+      if (
+        isSubmittingRef.current ||
+        isTransitioningRequestRef.current ||
+        autoTriggeredKeyRef.current === transitionKey
+      ) {
         return;
       }
       autoTriggeredKeyRef.current = transitionKey;
@@ -647,19 +640,22 @@ export function ExamRoomWorkspace({
     }
   }
 
+  function commitAnswerChange(next: StudentAnswersPayload) {
+    answersRef.current = next;
+    setAnswers(next);
+    saveLocalDraft(next);
+  }
+
   function handleChangePart1(questionNumber: number, choice: Part1Choice | null) {
     if (isMcqLocked) return;
-    setAnswers((prev) => {
-      const nextPart1 = { ...(prev.part1 ?? {}) };
-      if (choice === null) {
-        delete nextPart1[String(questionNumber)];
-      } else {
-        nextPart1[String(questionNumber)] = choice;
-      }
-      const next: StudentAnswersPayload = { ...prev, part1: nextPart1 };
-      saveLocalDraft(next);
-      return next;
-    });
+    const prev = answersRef.current;
+    const nextPart1 = { ...(prev.part1 ?? {}) };
+    if (choice === null) {
+      delete nextPart1[String(questionNumber)];
+    } else {
+      nextPart1[String(questionNumber)] = choice;
+    }
+    commitAnswerChange({ ...prev, part1: nextPart1 });
   }
 
   function handleChangePart2(
@@ -668,42 +664,36 @@ export function ExamRoomWorkspace({
     value: boolean | null
   ) {
     if (isMcqLocked) return;
-    setAnswers((prev) => {
-      const key = String(questionNumber);
-      const current = prev.part2?.[key] ?? [null, null, null, null];
-      const updatedTuple: [
-        boolean | null,
-        boolean | null,
-        boolean | null,
-        boolean | null,
-      ] = [current[0], current[1], current[2], current[3]];
-      updatedTuple[subIndex] = value;
+    const prev = answersRef.current;
+    const key = String(questionNumber);
+    const current = prev.part2?.[key] ?? [null, null, null, null];
+    const updatedTuple: [
+      boolean | null,
+      boolean | null,
+      boolean | null,
+      boolean | null,
+    ] = [current[0], current[1], current[2], current[3]];
+    updatedTuple[subIndex] = value;
 
-      const next: StudentAnswersPayload = {
-        ...prev,
-        part2: {
-          ...(prev.part2 ?? {}),
-          [key]: updatedTuple,
-        },
-      };
-      saveLocalDraft(next);
-      return next;
+    commitAnswerChange({
+      ...prev,
+      part2: {
+        ...(prev.part2 ?? {}),
+        [key]: updatedTuple,
+      },
     });
   }
 
   function handleChangePart3(questionNumber: number, value: string) {
     if (isMcqLocked) return;
-    setAnswers((prev) => {
-      const nextPart3 = { ...(prev.part3 ?? {}) };
-      if (value === "") {
-        delete nextPart3[String(questionNumber)];
-      } else {
-        nextPart3[String(questionNumber)] = value;
-      }
-      const next: StudentAnswersPayload = { ...prev, part3: nextPart3 };
-      saveLocalDraft(next);
-      return next;
-    });
+    const prev = answersRef.current;
+    const nextPart3 = { ...(prev.part3 ?? {}) };
+    if (value === "") {
+      delete nextPart3[String(questionNumber)];
+    } else {
+      nextPart3[String(questionNumber)] = value;
+    }
+    commitAnswerChange({ ...prev, part3: nextPart3 });
   }
 
   useEffect(() => {
