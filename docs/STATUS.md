@@ -23,10 +23,10 @@
 - `src/modules/auth/phone.ts`: `normalizeVnPhone`, `InvalidPhoneError`
 - `src/modules/auth/password.ts`: `hashPassword`, `verifyPassword`
 - `src/modules/auth/session.ts`: `createSession`, `validateSessionToken`, `revokeSession`, `hashSessionToken`, `MAX_STUDENT_SESSIONS`, `SESSION_TTL_DAYS`
-- `src/modules/auth/service.ts`: `registerStudentWithPhone`, `loginWithPhone`, `loginWithGoogle`, `completeGooglePhoneProfile`, `changeUserPassword`, `AuthError` subclasses
+- `src/modules/auth/service.ts`: `registerStudentWithPhone`, `loginWithPhone`, `authenticateGoogleProfile`, `completeGoogleStudentProfile`, `changeUserPassword`, `AuthError` subclasses
 - `src/modules/auth/cookies.ts`: `setSessionCookie`, `clearSessionCookie`, `getCurrentSession`, `SESSION_COOKIE_NAME`, `OAUTH_STATE_COOKIE_NAME`
 - `src/modules/auth/guards.ts`: `resolveAccessRedirect`
-- `src/modules/auth/http.ts`: `getRequestSessionMeta`, `requireApiSession`
+- `src/modules/auth/http.ts`: `extractRequestMeta`, `parseJsonBody`, `authErrorResponse`
 - `src/modules/storage/r2.ts`: `validateAndBuildUploadSpec`, `createR2Client`, `createPresignedUpload`, `createPresignedDownloadUrl`, `UPLOAD_PURPOSES`, `StorageValidationError`
 - `prisma/seed.ts`: `seedInitialData`, `SeedConfig`
 

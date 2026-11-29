@@ -35,6 +35,7 @@ export async function seedInitialData(
       passwordHash,
       fullName,
       role: UserRole.TEACHER,
+      mustChangePassword: false,
       isActive: true,
     },
   });

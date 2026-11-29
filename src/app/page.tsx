@@ -9,10 +9,9 @@ export default async function HomePage() {
   const session = await getCurrentSession();
   const user = session?.user ?? null;
 
-  const isTeacherOrAssistant =
-    user?.role === UserRole.TEACHER || user?.role === UserRole.ASSISTANT;
-  const dashboardHref = isTeacherOrAssistant ? "/admin" : "/student";
-  const dashboardLabel = isTeacherOrAssistant
+  const isTeacher = user?.role === UserRole.TEACHER;
+  const dashboardHref = isTeacher ? "/admin" : "/student";
+  const dashboardLabel = isTeacher
     ? "Vào trang quản trị"
     : "Vào góc học tập";
 
