@@ -1,0 +1,611 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Phiếu khảo sát nhu cầu làm Website dạy học & chấm bài</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --desk-bg: #eef2f6;
+      --sheet-bg: #ffffff;
+      --sheet-border: #cbd5e1;
+      --ink: #16202a;
+      --ink-secondary: #475569;
+      --ink-muted: #64748b;
+      --accent: #1d4ed8;
+      --accent-soft: #eff6ff;
+      --accent-border: #bfdbfe;
+      --rule: #e2e8f0;
+      --tip-bg: #f8fafc;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: 'Be Vietnam Pro', 'Segoe UI', system-ui, -apple-system, sans-serif;
+      background-color: var(--desk-bg);
+      color: var(--ink);
+      line-height: 1.45;
+      padding: 14px 20px 28px;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* Thanh công cụ bên ngoài vùng chụp ảnh */
+    .toolbar {
+      max-width: 1160px;
+      margin: 0 auto 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      font-size: 12.5px;
+      color: var(--ink-secondary);
+    }
+
+    .toolbar-hint {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .toolbar-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .btn {
+      font-family: inherit;
+      font-size: 12.5px;
+      font-weight: 500;
+      color: var(--ink);
+      background: #ffffff;
+      border: 1px solid var(--sheet-border);
+      border-radius: 6px;
+      padding: 6px 12px;
+      cursor: pointer;
+      transition: background-color 0.15s ease, border-color 0.15s ease;
+    }
+
+    .btn:hover {
+      background: #f8fafc;
+      border-color: #94a3b8;
+    }
+
+    .btn.is-active {
+      background: var(--accent);
+      color: #ffffff;
+      border-color: var(--accent);
+    }
+
+    /* Khung chứa các tờ câu hỏi (vùng chụp màn hình) */
+    .capture-stage {
+      max-width: 1160px;
+      margin: 0 auto;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 20px;
+      align-items: stretch;
+    }
+
+    .capture-stage.single-column {
+      max-width: 680px;
+      grid-template-columns: 1fr;
+      gap: 16px;
+    }
+
+    .sheet {
+      background: var(--sheet-bg);
+      border: 1px solid var(--sheet-border);
+      border-radius: 10px;
+      padding: 20px 22px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+
+    .sheet-top {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    /* Phần đầu tờ phiếu */
+    .doc-header {
+      padding-bottom: 12px;
+      border-bottom: 1.5px solid var(--ink);
+    }
+
+    .doc-header-row {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .doc-title {
+      font-size: 17.5px;
+      font-weight: 700;
+      letter-spacing: -0.015em;
+      color: var(--ink);
+    }
+
+    .page-indicator {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--accent);
+      background: var(--accent-soft);
+      border: 1px solid var(--accent-border);
+      padding: 2px 8px;
+      border-radius: 4px;
+      white-space: nowrap;
+    }
+
+    .doc-intro {
+      margin-top: 6px;
+      font-size: 12.8px;
+      color: var(--ink-secondary);
+    }
+
+    .sheet-subheader {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding-bottom: 10px;
+      border-bottom: 1px solid var(--rule);
+    }
+
+    .sheet-subtitle {
+      font-size: 14px;
+      font-weight: 700;
+      color: var(--ink);
+    }
+
+    /* Khối từng câu hỏi */
+    .q-block {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .q-block + .q-block {
+      padding-top: 11px;
+      border-top: 1px solid var(--rule);
+    }
+
+    .q-head {
+      display: flex;
+      align-items: baseline;
+      gap: 7px;
+    }
+
+    .q-num {
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--accent);
+      white-space: nowrap;
+    }
+
+    .q-title {
+      font-size: 13.8px;
+      font-weight: 600;
+      color: var(--ink);
+    }
+
+    .q-tag {
+      font-size: 11.5px;
+      font-weight: 400;
+      color: var(--ink-muted);
+    }
+
+    .options-list {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      padding-left: 2px;
+    }
+
+    .opt {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+      padding: 4px 7px;
+      border-radius: 6px;
+      border: 1px solid transparent;
+      cursor: pointer;
+      user-select: none;
+      transition: background-color 0.12s ease, border-color 0.12s ease;
+    }
+
+    .opt:hover {
+      background-color: #f8fafc;
+    }
+
+    .opt.selected {
+      background-color: var(--accent-soft);
+      border-color: var(--accent-border);
+    }
+
+    .opt-key {
+      flex-shrink: 0;
+      width: 20px;
+      height: 20px;
+      margin-top: 1px;
+      border-radius: 4px;
+      border: 1.5px solid #94a3b8;
+      background: #ffffff;
+      color: var(--ink);
+      font-size: 11.5px;
+      font-weight: 700;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .opt.selected .opt-key {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #ffffff;
+    }
+
+    .opt-text {
+      font-size: 12.8px;
+      color: var(--ink);
+    }
+
+    .opt-text span {
+      color: var(--ink-secondary);
+    }
+
+    .q-note {
+      font-size: 12px;
+      color: var(--ink-secondary);
+      padding-left: 9px;
+      border-left: 2px solid var(--accent-border);
+      margin-top: 2px;
+    }
+
+    /* Hộp hướng dẫn cô trả lời nhanh ở cuối Trang 2 */
+    .reply-box {
+      margin-top: 14px;
+      background: var(--tip-bg);
+      border: 1px solid var(--accent-border);
+      border-radius: 8px;
+      padding: 11px 13px;
+      font-size: 12.5px;
+      color: var(--ink);
+    }
+
+    .reply-box-title {
+      font-weight: 700;
+      color: var(--accent);
+      margin-bottom: 3px;
+      font-size: 12.8px;
+    }
+
+    .reply-sample {
+      margin-top: 5px;
+      padding: 5px 9px;
+      background: #ffffff;
+      border: 1px dashed #94a3b8;
+      border-radius: 5px;
+      font-size: 12.2px;
+      font-weight: 500;
+      color: var(--ink);
+    }
+
+    @media (max-width: 980px) {
+      .capture-stage {
+        grid-template-columns: 1fr;
+        max-width: 680px;
+      }
+    }
+
+    @media print {
+      body {
+        background: #ffffff;
+        padding: 0;
+      }
+      .toolbar {
+        display: none;
+      }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Thanh điều khiển nằm ngoài 2 tờ giấy trắng nên không vướng khi cắt ảnh -->
+  <div class="toolbar">
+    <div class="toolbar-hint">
+      <strong>Mẹo chụp gửi Zalo:</strong> Bấm <code>Win + Shift + S</code> quét cả 2 trang (nếu cô xem máy tính) hoặc cắt riêng từng trang 1/2 &amp; 2/2 (nếu cô xem điện thoại sẽ rất to, rõ chữ).
+    </div>
+    <div class="toolbar-actions">
+      <button type="button" class="btn is-active" id="btnTwoCol" onclick="setLayout('two')">2 trang cạnh nhau (Vừa 1 màn hình)</button>
+      <button type="button" class="btn" id="btnOneCol" onclick="setLayout('one')">1 cột dọc</button>
+      <button type="button" class="btn" id="btnCopy" onclick="copyTextVersion()">Copy dạng tin nhắn chữ</button>
+    </div>
+  </div>
+
+  <main class="capture-stage" id="stage">
+    <!-- TRANG 1 / 2 -->
+    <section class="sheet">
+      <div class="sheet-top">
+        <header class="doc-header">
+          <div class="doc-header-row">
+            <h1 class="doc-title">Khảo sát nhu cầu làm Website riêng cho lớp của Cô</h1>
+            <span class="page-indicator">Phần 1 / 2</span>
+          </div>
+          <p class="doc-intro">
+            Em gửi cô 7 câu hỏi ngắn để thiết kế web sát nhất với cách dạy của cô (~500 học sinh). Cô chỉ cần nhắn lại mã đáp án (ví dụ: <strong>1A, 2A+C...</strong>) là được ạ!
+          </p>
+        </header>
+
+        <!-- Câu 1 -->
+        <div class="q-block">
+          <div class="q-head">
+            <span class="q-num">Câu 1.</span>
+            <h2 class="q-title">Cô đang dạy môn gì và cho khối lớp nào ạ?</h2>
+          </div>
+          <div class="options-list">
+            <div class="opt" onclick="toggleOpt(this)">
+              <span class="opt-key">A</span>
+              <p class="opt-text"><strong>Toán / Lý / Hóa / Sinh</strong> <span>(nhiều công thức, ký hiệu, hình vẽ)</span></p>
+            </div>
+            <div class="opt" onclick="toggleOpt(this)">
+              <span class="opt-key">B</span>
+              <p class="opt-text"><strong>Tiếng Anh / Ngoại ngữ</strong> <span>(cần phát file nghe Audio, bài đọc ghép chùm câu hỏi)</span></p>
+            </div>
+            <div class="opt" onclick="toggleOpt(this)">
+              <span class="opt-key">C</span>
+              <p class="opt-text"><strong>Sử / Địa / GDCD</strong> <span>(trắc nghiệm chữ thuần, ít công thức phức tạp)</span></p>
+            </div>
+            <div class="opt" onclick="toggleOpt(this)">
+              <span class="opt-key">D</span>
+              <p class="opt-text"><strong>Ngữ Văn / Môn tự luận</strong> <span>(học sinh chụp ảnh bài viết tay hoặc gõ bài nộp lên)</span></p>
+            </div>
+          </div>
+          <p class="q-note">Cô nhắn kèm giúp em cấp học nhé ạ (VD: Cấp 2, Ôn thi vào 10, hay THPT).</p>
+        </div>
+
+        <!-- Câu 2 -->
+        <div class="q-block">
+          <div class="q-head">
+            <span class="q-num">Câu 2.</span>
+            <h2 class="q-title">Cách cô đưa đề lên &amp; dạng câu hỏi máy cần chấm? <span class="q-tag">(chọn nhiều ý)</span></h2>
+          </div>
+          <div class="options-list">
+            <div class="opt" onclick="toggleOpt(this)">
+              <span class="opt-key">A</span>
+              <p class="opt-text"><strong>Úp nguyên file PDF/Word đề sẵn có + nhập bảng đáp án nhanh</strong> <span>(giống Azota, giữ 100% công thức &amp; hình vẽ)</span></p>
+            </div>
+            <div class="opt" onclick="toggleOpt(this)">
+              <span class="opt-key">B</span>
+              <p class="opt-text"><strong>Tách từng câu hỏi rời</strong> <span>để máy tự động đảo thứ tự câu &amp; đảo đáp án A-B-C-D cho mỗi em</span></p>
+            </div>
+            <div class="opt" onclick="toggleOpt(this)">
+              <span class="opt-key">C</span>
+              <p class="opt-text"><strong>Chấm đủ chuẩn thi mới:</strong> <span>Trắc nghiệm ABCD + Đúng/Sai (4 ý a,b,c,d) + Trả lời ngắn (điền số/từ)</span></p>
+            </div>
+            <div class="opt" onclick="toggleOpt(this)">
+              <span class="opt-key">D</span>
+              <p class="opt-text"><strong>Có kết hợp câu Tự luận</strong> <span>(học sinh chụp ảnh vở nộp kèm để cô chấm điểm &amp; phê trên web)</span></p>
+            </div>
+          </div>
+        </div>
+
+        <!-- Câu 3 -->
+        <div class="q-block">
+          <div class="q-head">
+            <span class="q-num">Câu 3.</span>
+            <h2 class="q-title">Trong từng Chương / Kỳ, ngoài đề làm bài cô muốn đưa thêm gì? <span class="q-tag">(chọn nhiều ý)</span></h2>
+          </div>
+          <div class="options-list">
+            <div class="opt" onclick="toggleOpt(this)">
+              <span class="opt-key">A</span>
+              <p class="opt-text"><strong>Tài liệu lý thuyết / phiếu tóm tắt bài học</strong> <span>(file PDF, Word, ảnh xem trực tiếp trên web)</span></p>
+            </div>
+            <div class="opt" onclick="toggleOpt(this)">
+              <span class="opt-key">B</span>
+              <p class="opt-text"><strong>Video bài giảng hoặc video cô chữa đề</strong> <span>(gắn link YouTube ẩn riêng tư hoặc video tải lên)</span></p>
+            </div>
+            <div class="opt" onclick="toggleOpt(this)">
+              <span class="opt-key">C</span>
+              <p class="opt-text"><strong>File đáp án &amp; lời giải chi tiết</strong> <span>(máy tự mở khóa cho học sinh xem sau khi nộp bài hoặc hết giờ)</span></p>
+            </div>
+          </div>
+        </div>
+
+        <!-- Câu 4 -->
+        <div class="q-block">
+          <div class="q-head">
+            <span class="q-num">Câu 4.</span>
+            <h2 class="q-title">Cách kiểm soát ~500 học sinh vào làm bài riêng tư?</h2>
+          </div>
+          <div class="options-list">
+            <div class="opt" onclick="toggleOpt(this)">
+              <span class="opt-key">A</span>
+              <p class="opt-text"><strong>Mỗi em có tài khoản riêng (cô cấp mã lớp / duyệt 1 lần đầu):</strong> <span>Không sợ lộ link ra ngoài, lưu lịch sử điểm cả năm &amp; lọc ngay được em nào chưa làm bài</span></p>
+            </div>
+            <div class="opt" onclick="toggleOpt(this)">
+              <span class="opt-key">B</span>
+              <p class="opt-text"><strong>Không cần tài khoản — chỉ cần Link + Mã đề + Nhập họ tên:</strong> <span>Vào nhanh như Azota, nhưng nếu học sinh gửi link kèm mã cho bạn ngoài lớp thì khó chặn hẳn</span></p>
+            </div>
+            <div class="opt" onclick="toggleOpt(this)">
+              <span class="opt-key">C</span>
+              <p class="opt-text"><strong>Kết hợp cả hai:</strong> <span>Học sinh của cô có tài khoản học theo Chương/Kỳ; khi cần cô vẫn tạo được đề mở bằng Link + Mã cho học sinh ngoài làm thử</span></p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TRANG 2 / 2 -->
+    <section class="sheet">
+      <div class="sheet-top">
+        <div class="sheet-subheader">
+          <span class="sheet-subtitle">Khảo sát nhu cầu làm Website riêng cho lớp của Cô (tiếp)</span>
+          <span class="page-indicator">Phần 2 / 2</span>
+        </div>
+
+        <!-- Câu 5 -->
+        <div class="q-block">
+          <div class="q-head">
+            <span class="q-num">Câu 5.</span>
+            <h2 class="q-title">Hình thức làm bài &amp; mức độ coi thi? <span class="q-tag">(chọn nhiều ý)</span></h2>
+          </div>
+          <div class="options-list">
+            <div class="opt" onclick="toggleOpt(this)">
+              <span class="opt-key">A</span>
+              <p class="opt-text"><strong>Bài tập tự luyện theo chương</strong> <span>(mở nhiều ngày, rảnh lúc nào làm lúc đó, có thể cho làm lại nhiều lần)</span></p>
+            </div>
+            <div class="opt" onclick="toggleOpt(this)">
+              <span class="opt-key">B</span>
+              <p class="opt-text"><strong>Kiểm tra / Thi thử đúng giờ cố định</strong> <span>(vài trăm em vào cùng lúc, có đếm ngược, hết giờ tự thu bài)</span></p>
+            </div>
+            <div class="opt" onclick="toggleOpt(this)">
+              <span class="opt-key">C</span>
+              <p class="opt-text"><strong>Chống gian lận khi thi</strong> <span>(đếm số lần học sinh thoát màn hình/chuyển tab khác, chặn copy đề, khóa xem đáp án sớm)</span></p>
+            </div>
+          </div>
+        </div>
+
+        <!-- Câu 6 -->
+        <div class="q-block">
+          <div class="q-head">
+            <span class="q-num">Câu 6.</span>
+            <h2 class="q-title">Định hướng "Làm thương hiệu riêng" của cô gồm những gì? <span class="q-tag">(chọn nhiều ý)</span></h2>
+          </div>
+          <div class="options-list">
+            <div class="opt" onclick="toggleOpt(this)">
+              <span class="opt-key">A</span>
+              <p class="opt-text"><strong>Tên miền riêng (VD: luyenthico...vn), logo &amp; màu sắc riêng</strong> <span>trên toàn bộ trang học tập, phòng thi</span></p>
+            </div>
+            <div class="opt" onclick="toggleOpt(this)">
+              <span class="opt-key">B</span>
+              <p class="opt-text"><strong>Trang chủ giới thiệu công khai:</strong> <span>hồ sơ cô giáo, lịch tuyển sinh các lớp, bảng vàng vinh danh học sinh điểm cao, góc đề thi thử miễn phí hút học sinh mới</span></p>
+            </div>
+            <div class="opt" onclick="toggleOpt(this)">
+              <span class="opt-key">C</span>
+              <p class="opt-text"><strong>Phiếu báo điểm / bảng xếp hạng gắn thương hiệu cô</strong> <span>để học sinh lưu ảnh hoặc gửi phụ huynh qua Zalo</span></p>
+            </div>
+            <div class="opt" onclick="toggleOpt(this)">
+              <span class="opt-key">D</span>
+              <p class="opt-text"><strong>Thu học phí / mở khóa học tự động qua mã QR trên web</strong> <span>(bỏ qua nếu cô vẫn thu trực tiếp / qua Zalo rồi cấp mã lớp)</span></p>
+            </div>
+          </div>
+        </div>
+
+        <!-- Câu 7 -->
+        <div class="q-block">
+          <div class="q-head">
+            <span class="q-num">Câu 7.</span>
+            <h2 class="q-title">Quản lý lớp cho cô &amp; dự kiến triển khai</h2>
+          </div>
+          <div class="options-list">
+            <div class="opt" onclick="toggleOpt(this)">
+              <span class="opt-key">A</span>
+              <p class="opt-text"><strong>Xuất bảng điểm Excel theo lớp/chương</strong> <span>+ lọc nhanh danh sách học sinh <strong>chưa nộp bài</strong> để nhắc nhở</span></p>
+            </div>
+            <div class="opt" onclick="toggleOpt(this)">
+              <span class="opt-key">B</span>
+              <p class="opt-text"><strong>Tài khoản Trợ giảng phụ cô</strong> <span>(có phân quyền cho trợ giảng phụ úp đề, duyệt học sinh, xem điểm cùng cô)</span></p>
+            </div>
+            <div class="opt" onclick="toggleOpt(this)">
+              <span class="opt-key">C</span>
+              <p class="opt-text"><strong>Thời điểm bắt đầu dùng &amp; ngân sách dự kiến:</strong> <span>Cô nhắn giúp em dự kiến tháng mấy cô cần dùng web, và khoảng chi phí cô dự trù để em tư vấn phương án gọn, tiết kiệm nhất ạ.</span></p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <footer class="reply-box">
+        <div class="reply-box-title">Cách cô phản hồi nhanh nhất (không cần gõ dài):</div>
+        <p>Cô chỉ cần xem ảnh và nhắn lại mã câu trả lời hoặc ghi âm thêm ý riêng của cô gửi em ạ. Ví dụ:</p>
+        <div class="reply-sample">
+          "1A (Toán THPT) — 2A, C — 3A, C — 4C — 5A, B, C — 6A, B, C — 7A (dùng từ tháng 8)"
+        </div>
+      </footer>
+    </section>
+  </main>
+
+  <script>
+    function toggleOpt(el) {
+      el.classList.toggle('selected');
+    }
+
+    function setLayout(mode) {
+      const stage = document.getElementById('stage');
+      const btnTwo = document.getElementById('btnTwoCol');
+      const btnOne = document.getElementById('btnOneCol');
+      if (mode === 'one') {
+        stage.classList.add('single-column');
+        btnOne.classList.add('is-active');
+        btnTwo.classList.remove('is-active');
+      } else {
+        stage.classList.remove('single-column');
+        btnTwo.classList.add('is-active');
+        btnOne.classList.remove('is-active');
+      }
+    }
+
+    function copyTextVersion() {
+      const text = [
+        "Em gửi cô mấy câu hỏi ngắn để nắm rõ ý cô muốn làm web riêng (~500 học sinh). Cô nhắn lại mã (VD: 1A, 2A+C...) giúp em là được ạ:",
+        "",
+        "1. Cô dạy môn gì & khối lớp nào ạ?",
+        "A. Toán/Lý/Hóa/Sinh (nhiều công thức, hình vẽ)",
+        "B. Tiếng Anh/Ngoại ngữ (có file nghe Audio, bài đọc)",
+        "C. Sử/Địa/GDCD (trắc nghiệm chữ)",
+        "D. Ngữ Văn / Môn tự luận",
+        "",
+        "2. Cách đưa đề & dạng máy chấm (chọn nhiều ý):",
+        "A. Úp nguyên file PDF/Word + nhập bảng đáp án nhanh (giống Azota)",
+        "B. Tách từng câu rời để đảo câu / đảo đáp án",
+        "C. Chấm đủ chuẩn mới: ABCD + Đúng/Sai (4 ý) + Trả lời ngắn",
+        "D. Có kèm tự luận chụp ảnh vở để cô chấm trên web",
+        "",
+        "3. Nội dung đi kèm từng Chương/Kỳ (chọn nhiều ý):",
+        "A. File lý thuyết / tóm tắt bài (PDF, Word)",
+        "B. Video bài giảng / video chữa đề (link YouTube ẩn...)",
+        "C. File lời giải chi tiết tự mở sau khi nộp bài / hết giờ",
+        "",
+        "4. Kiểm soát ~500 học sinh vào làm:",
+        "A. Mỗi em có tài khoản riêng (chống lộ link, theo dõi điểm cả năm & lọc em chưa làm)",
+        "B. Chỉ cần Link + Mã đề + Nhập tên (nhanh như Azota)",
+        "C. Kết hợp cả hai (HS trong lớp có tài khoản + vẫn tạo được đề Link/Mã mở)",
+        "",
+        "5. Hình thức làm bài & coi thi (chọn nhiều ý):",
+        "A. Tự luyện theo chương (mở dài ngày, cho làm lại)",
+        "B. Thi đúng giờ cố định cùng lúc, đếm ngược tự thu bài",
+        "C. Cảnh báo chuyển tab / thoát màn hình, chặn copy",
+        "",
+        "6. Làm thương hiệu riêng của cô (chọn nhiều ý):",
+        "A. Tên miền riêng, logo, màu sắc riêng trên phòng thi",
+        "B. Trang chủ giới thiệu cô, lịch học, bảng vinh danh, đề thi thử miễn phí",
+        "C. Phiếu báo điểm có thương hiệu cô để gửi phụ huynh Zalo",
+        "D. Đóng học phí tự động qua QR trên web",
+        "",
+        "7. Quản lý & Kế hoạch:",
+        "A. Xuất điểm Excel + lọc danh sách học sinh chưa làm bài",
+        "B. Có thêm tài khoản cho Trợ giảng phụ cô úp đề/quản lý",
+        "C. Dự kiến tháng mấy cô bắt đầu dùng & khoảng ngân sách cô dự trù ạ?"
+      ].join("\n");
+
+      navigator.clipboard.writeText(text).then(() => {
+        const btn = document.getElementById('btnCopy');
+        const old = btn.textContent;
+        btn.textContent = "Đã copy nội dung!";
+        setTimeout(() => { btn.textContent = old; }, 1800);
+      });
+    }
+  </script>
+</body>
+</html>
