@@ -2,11 +2,14 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import type { AttemptStatus, ExamMode } from "@prisma/client";
 import {
   ArrowLeft,
+  ArrowRight,
   BookOpen,
   ChevronDown,
   ChevronUp,
+  ClipboardList,
   ExternalLink,
   FileText,
   Loader2,
@@ -29,6 +32,23 @@ export interface StudentVideoDto {
   sortOrder: number;
 }
 
+export interface StudentExamSummaryDto {
+  id: string;
+  title: string;
+  mode: ExamMode;
+  durationMinutes: number;
+  maxAttempts: number;
+  totalMaxScore: number;
+  hasPart4: boolean;
+  availability: "BEFORE_OPEN" | "OPEN" | "CLOSED";
+  openAt: string | null;
+  closeAt: string | null;
+  attemptsUsed: number;
+  hasActiveAttempt: boolean;
+  latestOrBestScore: number | null;
+  latestAttemptStatus: AttemptStatus | null;
+}
+
 export interface StudentLessonDto {
   id: string;
   title: string;
@@ -37,6 +57,7 @@ export interface StudentLessonDto {
   sortOrder: number;
   documents: StudentDocumentDto[];
   videos: StudentVideoDto[];
+  exams: StudentExamSummaryDto[];
 }
 
 export interface StudentChapterDto {
@@ -107,6 +128,42 @@ function isImageDocumentUrl(rawUrl: string): boolean {
     return false;
   }
 }
+
+function formatScoreValue(score: number): string {
+  const rounded = Math.round(score * 10000) / 10000;
+  return String(rounded === 0 ? 0 : rounded);
+}
+
+function formatShortViDateTime(iso: string | null): string {
+  if (!iso) return "";
+  const parsed = new Date(iso);
+  if (Number.isNaN(parsed.getTime())) return "";
+  return parsed.toLocaleString("vi-VN", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+const AVAILABILITY_BADGE_UI: Record<
+  StudentExamSummaryDto["availability"],
+  { label: string; badgeClass: string }
+> = {
+  OPEN: {
+    label: "Đang mở",
+    badgeClass: "border-[#A7F3D0] bg-[#ECFDF5] text-[#047857]",
+  },
+  BEFORE_OPEN: {
+    label: "Chưa mở",
+    badgeClass: "border-[#FDE68A] bg-[#FFFBEB] text-[#B45309]",
+  },
+  CLOSED: {
+    label: "Đã đóng",
+    badgeClass: "border-[#E4E3DD] bg-[#F4F4F0] text-[#52525B]",
+  },
+};
 
 export function StudentCourseViewer({
   curriculum,
@@ -368,6 +425,14 @@ export function StudentCourseViewer({
                                         : "text-[#52525B]"
                                     }`}
                                   />
+                                ) : lesson.exams.length > 0 ? (
+                                  <ClipboardList
+                                    className={`h-4 w-4 shrink-0 ${
+                                      isSelected
+                                        ? "text-[#1D4ED8]"
+                                        : "text-[#52525B]"
+                                    }`}
+                                  />
                                 ) : null}
                               </button>
                             );
@@ -594,11 +659,128 @@ export function StudentCourseViewer({
                   </div>
                 )}
 
+                {selectedEntry.lesson.exams.length > 0 && (
+                  <div className="overflow-hidden rounded-xl border border-[#E4E3DD] bg-white">
+                    <div className="flex items-center justify-between border-b border-[#E4E3DD] px-5 py-3.5">
+                      <h3 className="text-base font-semibold tracking-[-0.01em] text-[#18181B]">
+                        Đề luyện tập &amp; Kiểm tra
+                      </h3>
+                      <span className="tabular-nums text-xs font-medium text-[#52525B]">
+                        {selectedEntry.lesson.exams.length} đề
+                      </span>
+                    </div>
+
+                    <div className="divide-y divide-[#E4E3DD]">
+                      {selectedEntry.lesson.exams.map((exam) => {
+                        const availabilityUi =
+                          AVAILABILITY_BADGE_UI[exam.availability];
+                        const canStartNew =
+                          exam.availability === "OPEN" &&
+                          exam.attemptsUsed < exam.maxAttempts;
+                        const ctaLabel = exam.hasActiveAttempt
+                          ? "Tiếp tục làm"
+                          : canStartNew
+                            ? "Làm bài"
+                            : exam.attemptsUsed > 0
+                              ? "Xem kết quả"
+                              : "Xem chi tiết";
+                        const isPrimaryCta =
+                          exam.hasActiveAttempt || canStartNew;
+
+                        return (
+                          <div
+                            key={exam.id}
+                            className="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between"
+                          >
+                            <div className="min-w-0 space-y-1.5">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <ClipboardList className="h-4 w-4 shrink-0 text-[#1D4ED8]" />
+                                <p className="text-sm font-semibold text-[#18181B]">
+                                  {exam.title}
+                                </p>
+                                <span
+                                  className={`inline-flex items-center rounded-md border px-2 py-0.5 text-xs font-medium ${
+                                    exam.mode === "TIMED_EXAM"
+                                      ? "border-[#FDE68A] bg-[#FFFBEB] text-[#B45309]"
+                                      : "border-[#BFDBFE] bg-[#EFF6FF] text-[#1D4ED8]"
+                                  }`}
+                                >
+                                  {exam.mode === "TIMED_EXAM"
+                                    ? "Tính giờ"
+                                    : "Luyện tập"}
+                                </span>
+                                <span
+                                  className={`inline-flex items-center rounded-md border px-2 py-0.5 text-xs font-medium ${availabilityUi.badgeClass}`}
+                                >
+                                  {availabilityUi.label}
+                                </span>
+                              </div>
+
+                              <p className="tabular-nums text-xs text-[#52525B]">
+                                <span>{exam.durationMinutes} phút</span>
+                                <span>
+                                  {" · "}
+                                  {formatScoreValue(exam.totalMaxScore)} điểm
+                                </span>
+                                {exam.hasPart4 ? (
+                                  <span> · Có Tự luận</span>
+                                ) : null}
+                                <span>
+                                  {" · "}
+                                  {exam.attemptsUsed}/{exam.maxAttempts} lượt
+                                </span>
+                                {exam.latestOrBestScore !== null ? (
+                                  <span className="font-medium text-[#18181B]">
+                                    {" · "}
+                                    Điểm:{" "}
+                                    {formatScoreValue(exam.latestOrBestScore)}/
+                                    {formatScoreValue(exam.totalMaxScore)}
+                                  </span>
+                                ) : exam.latestAttemptStatus ===
+                                  "WAITING_ESSAY" ? (
+                                  <span className="font-medium text-[#B45309]">
+                                    {" · "}Chờ chấm Tự luận
+                                  </span>
+                                ) : null}
+                              </p>
+
+                              {exam.openAt || exam.closeAt ? (
+                                <p className="tabular-nums text-xs text-[#52525B]">
+                                  {exam.openAt
+                                    ? `Mở: ${formatShortViDateTime(exam.openAt)}`
+                                    : null}
+                                  {exam.openAt && exam.closeAt ? " · " : null}
+                                  {exam.closeAt
+                                    ? `Đóng: ${formatShortViDateTime(exam.closeAt)}`
+                                    : null}
+                                </p>
+                              ) : null}
+                            </div>
+
+                            <Link
+                              href={`/student/exams/${exam.id}?classGroupId=${curriculum.classGroup.id}`}
+                              className={`inline-flex min-h-[44px] shrink-0 items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition-colors duration-150 sm:min-h-[36px] ${
+                                isPrimaryCta
+                                  ? "bg-[#1D4ED8] text-white hover:bg-[#1E40AF]"
+                                  : "border border-[#E4E3DD] bg-white text-[#18181B] hover:bg-[#F2F0EA]"
+                              }`}
+                            >
+                              <span>{ctaLabel}</span>
+                              <ArrowRight className="h-4 w-4" />
+                            </Link>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
                 {selectedEntry.lesson.videos.length === 0 &&
                   selectedEntry.lesson.documents.length === 0 &&
+                  selectedEntry.lesson.exams.length === 0 &&
                   !selectedEntry.lesson.contentNote && (
                     <div className="rounded-xl border border-[#E4E3DD] bg-white px-5 py-8 text-center text-sm text-[#52525B]">
-                      Bài học này chưa có video hoặc tài liệu đính kèm.
+                      Bài học này chưa có video, tài liệu hoặc đề thi đính kèm.
                     </div>
                   )}
               </>
