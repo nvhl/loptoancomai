@@ -24,6 +24,8 @@ const HEADER_SCAN_LIMIT = 5;
 
 const STRIP_PHONE_CHARS_REGEX = /[\s.\-()\u200B-\u200F\u202A-\u202E\uFEFF]/g;
 const MISSING_LEADING_ZERO_VN_PHONE_REGEX = /^[35789]\d{8}$/;
+const NON_STUDENT_PHONE_ERROR =
+  "Số điện thoại thuộc tài khoản giáo viên hoặc trợ giảng trong không gian này, không thể ghi đè.";
 
 const COLUMN_ALIASES = {
   fullName: new Set([
@@ -1035,6 +1037,48 @@ async function parseStudentExcelRows(buffer: Buffer): Promise<{
   };
 }
 
+function toPhoneUserMap(
+  users: Array<{ id: string; phone: string | null; role: UserRole }>
+): Map<string, { id: string; role: UserRole }> {
+  return new Map(
+    users
+      .filter((u): u is { id: string; phone: string; role: UserRole } => u.phone !== null)
+      .map((u) => [u.phone, { id: u.id, role: u.role }])
+  );
+}
+
+function partitionRowsByExistingUsers<T extends { rowNumber: number; phone: string }>(
+  rows: T[],
+  usersByPhone: Map<string, { id: string; role: UserRole }>
+): {
+  existingStudentIds: string[];
+  roleErrors: ExcelImportRowError[];
+  remainingRows: T[];
+} {
+  const existingStudentIds: string[] = [];
+  const roleErrors: ExcelImportRowError[] = [];
+  const remainingRows: T[] = [];
+
+  for (const row of rows) {
+    const existing = usersByPhone.get(row.phone);
+    if (!existing) {
+      remainingRows.push(row);
+      continue;
+    }
+    if (existing.role !== UserRole.STUDENT) {
+      roleErrors.push({
+        row: row.rowNumber,
+        phone: row.phone,
+        reason: NON_STUDENT_PHONE_ERROR,
+      });
+      continue;
+    }
+    existingStudentIds.push(existing.id);
+  }
+
+  return { existingStudentIds, roleErrors, remainingRows };
+}
+
 /**
  * Bulk-import students from an `.xlsx` buffer into `classGroupId` strictly isolated by `tenantId`.
  * Protects `TEACHER`/`ASSISTANT` accounts, preserves existing `STUDENT` passwords, and enrolls all valid rows as `ACTIVE`.
@@ -1054,7 +1098,6 @@ export async function importStudentsFromExcelBuffer(
     ? input.buffer
     : Buffer.from(input.buffer ?? []);
   const parsed = await parseStudentExcelRows(buffer);
-  const errors = [...parsed.errors];
 
   if (parsed.validRows.length === 0) {
     return {
@@ -1062,12 +1105,12 @@ export async function importStudentsFromExcelBuffer(
       createdCount: 0,
       enrolledExistingCount: 0,
       skippedDuplicateInFileCount: parsed.skippedDuplicateInFileCount,
-      errors,
+      errors: [...parsed.errors],
     };
   }
 
   const candidatePhones = parsed.validRows.map((row) => row.phone);
-  const existingUsers = await database.user.findMany({
+  const preExistingUsers = await database.user.findMany({
     where: {
       tenantId,
       phone: { in: candidatePhones },
@@ -1079,85 +1122,101 @@ export async function importStudentsFromExcelBuffer(
     },
   });
 
-  const existingByPhone = new Map(
-    existingUsers
-      .filter((u): u is typeof u & { phone: string } => u.phone !== null)
-      .map((u) => [u.phone, u])
+  const prePartition = partitionRowsByExistingUsers(
+    parsed.validRows,
+    toPhoneUserMap(preExistingUsers)
   );
 
-  const existingStudentIds: string[] = [];
-  const rowsToCreate: ValidatedExcelStudentRow[] = [];
-
-  for (const row of parsed.validRows) {
-    const existing = existingByPhone.get(row.phone);
-    if (existing) {
-      if (existing.role !== UserRole.STUDENT) {
-        errors.push({
-          row: row.rowNumber,
-          phone: row.phone,
-          reason:
-            "Số điện thoại thuộc tài khoản giáo viên hoặc trợ giảng trong không gian này, không thể ghi đè.",
-        });
-        continue;
-      }
-      existingStudentIds.push(existing.id);
-      continue;
-    }
-    rowsToCreate.push(row);
-  }
-
-  let defaultPasswordHash: string | null = null;
-  const preparedNewUsers: Array<{
-    tenantId: string;
+  const passwordHashCache = new Map<string, string>();
+  const preparedRows: Array<{
+    rowNumber: number;
     phone: string;
-    fullName: string;
-    schoolGrade: string | null;
-    passwordHash: string;
-    role: UserRole;
-    mustChangePassword: boolean;
-    isActive: boolean;
+    data: Prisma.UserCreateManyInput;
   }> = [];
 
-  for (const row of rowsToCreate) {
-    let passwordHash: string;
-    if (!row.password) {
-      if (!defaultPasswordHash) {
-        defaultPasswordHash = await hashPassword(DEFAULT_STUDENT_PASSWORD);
-      }
-      passwordHash = defaultPasswordHash;
-    } else {
-      passwordHash = await hashPassword(row.password);
+  for (const row of prePartition.remainingRows) {
+    const plainPassword = row.password ?? DEFAULT_STUDENT_PASSWORD;
+    let passwordHash = passwordHashCache.get(plainPassword);
+    if (!passwordHash) {
+      passwordHash = await hashPassword(plainPassword);
+      passwordHashCache.set(plainPassword, passwordHash);
     }
 
-    preparedNewUsers.push({
-      tenantId,
+    preparedRows.push({
+      rowNumber: row.rowNumber,
       phone: row.phone,
-      fullName: row.fullName,
-      schoolGrade: row.schoolGrade,
-      passwordHash,
-      role: UserRole.STUDENT,
-      mustChangePassword: true,
-      isActive: true,
+      data: {
+        tenantId,
+        phone: row.phone,
+        fullName: row.fullName,
+        schoolGrade: row.schoolGrade,
+        passwordHash,
+        role: UserRole.STUDENT,
+        mustChangePassword: true,
+        isActive: true,
+      },
     });
   }
 
-  await database.$transaction(async (tx) => {
-    const userIdsToEnroll = [...existingStudentIds];
+  const txResult = await database.$transaction(async (tx) => {
+    const existingStudentIds = [...prePartition.existingStudentIds];
+    const txErrors: ExcelImportRowError[] = [];
+    const createdUserIds: string[] = [];
 
-    if (preparedNewUsers.length > 0) {
-      await tx.user.createMany({ data: preparedNewUsers });
-
-      const createdUsers = await tx.user.findMany({
+    if (preparedRows.length > 0) {
+      const inTxExisting = await tx.user.findMany({
         where: {
           tenantId,
-          phone: { in: rowsToCreate.map((r) => r.phone) },
+          phone: { in: preparedRows.map((item) => item.phone) },
         },
-        select: { id: true },
+        select: { id: true, phone: true, role: true },
       });
-      for (const created of createdUsers) {
-        userIdsToEnroll.push(created.id);
+      const inTxPartition = partitionRowsByExistingUsers(
+        preparedRows,
+        toPhoneUserMap(inTxExisting)
+      );
+      existingStudentIds.push(...inTxPartition.existingStudentIds);
+      txErrors.push(...inTxPartition.roleErrors);
+
+      if (inTxPartition.remainingRows.length > 0) {
+        const insertedUsers = await tx.user.createManyAndReturn({
+          data: inTxPartition.remainingRows.map((item) => item.data),
+          skipDuplicates: true,
+          select: { id: true, phone: true },
+        });
+
+        const insertedPhones = new Set<string>();
+        for (const user of insertedUsers) {
+          createdUserIds.push(user.id);
+          if (user.phone) {
+            insertedPhones.add(user.phone);
+          }
+        }
+
+        const conflictedRows = inTxPartition.remainingRows.filter(
+          (item) => !insertedPhones.has(item.phone)
+        );
+        if (conflictedRows.length > 0) {
+          const racedUsers = await tx.user.findMany({
+            where: {
+              tenantId,
+              phone: { in: conflictedRows.map((item) => item.phone) },
+            },
+            select: { id: true, phone: true, role: true },
+          });
+          const racedPartition = partitionRowsByExistingUsers(
+            conflictedRows,
+            toPhoneUserMap(racedUsers)
+          );
+          existingStudentIds.push(...racedPartition.existingStudentIds);
+          txErrors.push(...racedPartition.roleErrors);
+        }
       }
     }
+
+    const userIdsToEnroll = [
+      ...new Set([...existingStudentIds, ...createdUserIds]),
+    ];
 
     if (userIdsToEnroll.length > 0) {
       const existingEnrollments = await tx.enrollment.findMany({
@@ -1188,7 +1247,7 @@ export async function importStudentsFromExcelBuffer(
         (id) => !alreadyEnrolledUserIds.has(id)
       );
       if (missingUserIds.length > 0) {
-        await tx.enrollment.createMany({
+        const insertedEnrollments = await tx.enrollment.createMany({
           data: missingUserIds.map((userId) => ({
             userId,
             classGroupId,
@@ -1196,16 +1255,37 @@ export async function importStudentsFromExcelBuffer(
           })),
           skipDuplicates: true,
         });
+        if (insertedEnrollments.count < missingUserIds.length) {
+          await tx.enrollment.updateMany({
+            where: {
+              classGroupId,
+              classGroup: { tenantId },
+              userId: { in: missingUserIds },
+            },
+            data: { status: EnrollmentStatus.ACTIVE },
+          });
+        }
       }
     }
+
+    return {
+      createdCount: createdUserIds.length,
+      enrolledExistingCount: existingStudentIds.length,
+      txErrors,
+    };
   });
 
+  const errors = [
+    ...parsed.errors,
+    ...prePartition.roleErrors,
+    ...txResult.txErrors,
+  ];
   errors.sort((a, b) => a.row - b.row);
 
   return {
     totalRows: parsed.totalRows,
-    createdCount: preparedNewUsers.length,
-    enrolledExistingCount: existingStudentIds.length,
+    createdCount: txResult.createdCount,
+    enrolledExistingCount: txResult.enrolledExistingCount,
     skippedDuplicateInFileCount: parsed.skippedDuplicateInFileCount,
     errors,
   };

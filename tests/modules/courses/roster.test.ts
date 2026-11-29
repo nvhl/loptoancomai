@@ -882,7 +882,7 @@ describe("courses roster, join codes, password reset & Excel import", () => {
       ).rejects.toThrow(CourseValidationError);
     });
 
-    it("supports bulk importing 500 students and rejects files exceeding 500 data rows", async () => {
+    it("supports bulk importing 500 students with shared custom password and rejects files exceeding 500 data rows", async () => {
       const tenant = await createTenant("bulk-500");
       const { defaultClassGroup } = await createCourse(db, {
         tenantId: tenant.id,
@@ -890,10 +890,10 @@ describe("courses roster, join codes, password reset & Excel import", () => {
       });
 
       const buffer500 = await buildWorkbookBuffer((sheet) => {
-        sheet.addRow(["Họ tên", "Số điện thoại"]);
+        sheet.addRow(["Họ tên", "Số điện thoại", "Trường / Lớp", "Mật khẩu ban đầu"]);
         for (let i = 0; i < 500; i++) {
           const suffix = String(10000000 + i);
-          sheet.addRow([`Học sinh ${i + 1}`, `09${suffix}`]);
+          sheet.addRow([`Học sinh ${i + 1}`, `09${suffix}`, "12A1", "Toan12@2026"]);
         }
       });
 
@@ -905,6 +905,15 @@ describe("courses roster, join codes, password reset & Excel import", () => {
       expect(res500.totalRows).toBe(500);
       expect(res500.createdCount).toBe(500);
       expect(res500.errors).toEqual([]);
+
+      const sampleStudent = await db.user.findUniqueOrThrow({
+        where: {
+          tenantId_phone: { tenantId: tenant.id, phone: "0910000000" },
+        },
+      });
+      expect(
+        await verifyPassword("Toan12@2026", sampleStudent.passwordHash!)
+      ).toBe(true);
 
       const buffer501 = await buildWorkbookBuffer((sheet) => {
         sheet.addRow(["Họ tên", "Số điện thoại"]);
@@ -921,6 +930,157 @@ describe("courses roster, join codes, password reset & Excel import", () => {
           buffer: buffer501,
         })
       ).rejects.toThrow(CourseValidationError);
+    });
+
+    it("handles concurrent importStudentsFromExcelBuffer calls and TOCTOU races without P2002 or role overwrites", async () => {
+      const tenant = await createTenant("concurrent-import");
+      const { defaultClassGroup } = await createCourse(db, {
+        tenantId: tenant.id,
+        title: "Khóa Đồng Thời",
+      });
+
+      const batch1 = await buildWorkbookBuffer((sheet) => {
+        sheet.addRow(["Họ tên", "Số điện thoại", "Mật khẩu"]);
+        sheet.addRow(["Học sinh 1", "0961111111", "Shared@2026"]);
+        sheet.addRow(["Học sinh 2", "0962222222", "Shared@2026"]);
+      });
+
+      const batch2 = await buildWorkbookBuffer((sheet) => {
+        sheet.addRow(["Họ tên", "Số điện thoại", "Mật khẩu"]);
+        sheet.addRow(["Học sinh 2 Trùng", "0962222222", "Shared@2026"]);
+        sheet.addRow(["Học sinh 3", "0963333333", "Shared@2026"]);
+      });
+
+      const [res1, res2] = await Promise.all([
+        importStudentsFromExcelBuffer(db, {
+          tenantId: tenant.id,
+          classGroupId: defaultClassGroup.id,
+          buffer: batch1,
+        }),
+        importStudentsFromExcelBuffer(db, {
+          tenantId: tenant.id,
+          classGroupId: defaultClassGroup.id,
+          buffer: batch2,
+        }),
+      ]);
+
+      expect(res1.errors).toEqual([]);
+      expect(res2.errors).toEqual([]);
+      expect(res1.createdCount + res2.createdCount).toBe(3);
+      expect(res1.enrolledExistingCount + res2.enrolledExistingCount).toBe(1);
+
+      const enrolledRows = await listClassEnrollments(db, {
+        tenantId: tenant.id,
+        classGroupId: defaultClassGroup.id,
+      });
+      expect(enrolledRows).toHaveLength(3);
+      expect(
+        enrolledRows.every((row) => row.status === EnrollmentStatus.ACTIVE)
+      ).toBe(true);
+
+      // Deterministic TOCTOU test: inject a TEACHER and a STUDENT after pre-check findMany
+      const toctouBuffer = await buildWorkbookBuffer((sheet) => {
+        sheet.addRow(["Họ tên", "Số điện thoại", "Mật khẩu"]);
+        sheet.addRow(["Trùng Cô Mới", "0977777771", ""]);
+        sheet.addRow(["Trùng HS Mới", "0977777772", "AttemptOverwrite1"]);
+        sheet.addRow(["HS Mới Thật", "0977777773", ""]);
+      });
+
+      let injectedRace = false;
+      const raceDbProxy = new Proxy(db, {
+        get(target, prop) {
+          if (prop === "user") {
+            return new Proxy(target.user, {
+              get(userTarget, userProp) {
+                if (userProp === "findMany") {
+                  return async (...args: Parameters<typeof target.user.findMany>) => {
+                    const result = await userTarget.findMany.apply(
+                      userTarget,
+                      args
+                    );
+                    if (!injectedRace) {
+                      injectedRace = true;
+                      await createUser({
+                        tenantId: tenant.id,
+                        role: UserRole.TEACHER,
+                        phone: "0977777771",
+                        fullName: "Cô Giáo Đăng Ký Kịp",
+                        password: "TeacherRealPassword!",
+                      });
+                      await createUser({
+                        tenantId: tenant.id,
+                        role: UserRole.STUDENT,
+                        phone: "0977777772",
+                        fullName: "HS Đăng Ký Kịp",
+                        password: "StudentRealPassword!",
+                        mustChangePassword: false,
+                      });
+                    }
+                    return result;
+                  };
+                }
+                const userValue = Reflect.get(userTarget, userProp, userTarget);
+                return typeof userValue === "function"
+                  ? userValue.bind(userTarget)
+                  : userValue;
+              },
+            });
+          }
+          const dbValue = Reflect.get(target, prop, target);
+          return typeof dbValue === "function" ? dbValue.bind(target) : dbValue;
+        },
+      });
+
+      const raceResult = await importStudentsFromExcelBuffer(raceDbProxy, {
+        tenantId: tenant.id,
+        classGroupId: defaultClassGroup.id,
+        buffer: toctouBuffer,
+      });
+
+      expect(raceResult.totalRows).toBe(3);
+      expect(raceResult.createdCount).toBe(1);
+      expect(raceResult.enrolledExistingCount).toBe(1);
+      expect(raceResult.errors).toHaveLength(1);
+      expect(raceResult.errors[0]?.row).toBe(2);
+      expect(raceResult.errors[0]?.phone).toBe("0977777771");
+
+      const racedTeacher = await db.user.findUniqueOrThrow({
+        where: {
+          tenantId_phone: { tenantId: tenant.id, phone: "0977777771" },
+        },
+      });
+      expect(racedTeacher.role).toBe(UserRole.TEACHER);
+      expect(
+        await verifyPassword("TeacherRealPassword!", racedTeacher.passwordHash!)
+      ).toBe(true);
+      const teacherEnrollment = await db.enrollment.findUnique({
+        where: {
+          userId_classGroupId: {
+            userId: racedTeacher.id,
+            classGroupId: defaultClassGroup.id,
+          },
+        },
+      });
+      expect(teacherEnrollment).toBeNull();
+
+      const racedStudent = await db.user.findUniqueOrThrow({
+        where: {
+          tenantId_phone: { tenantId: tenant.id, phone: "0977777772" },
+        },
+      });
+      expect(racedStudent.mustChangePassword).toBe(false);
+      expect(
+        await verifyPassword("StudentRealPassword!", racedStudent.passwordHash!)
+      ).toBe(true);
+      const studentEnrollment = await db.enrollment.findUniqueOrThrow({
+        where: {
+          userId_classGroupId: {
+            userId: racedStudent.id,
+            classGroupId: defaultClassGroup.id,
+          },
+        },
+      });
+      expect(studentEnrollment.status).toBe(EnrollmentStatus.ACTIVE);
     });
   });
 });
