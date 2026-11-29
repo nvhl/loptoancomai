@@ -6,5 +6,6 @@ export default defineConfig({
   test: {
     environment: "node",
     fileParallelism: false,
+    globalSetup: ["./tests/setup/global-db.ts"],
   },
 });
