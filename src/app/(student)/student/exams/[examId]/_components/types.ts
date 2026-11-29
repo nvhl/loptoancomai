@@ -357,6 +357,20 @@ export function isLocalDraftNewerThanServer(
   return localDraft.updatedAt > serverMs;
 }
 
+export function shouldUsePhase2LockTransition(input: {
+  status: AttemptStatus;
+  mcqDeadlinePassed: boolean;
+  hasPart4: boolean;
+  essayUploadGraceMinutes: number;
+}): boolean {
+  return (
+    input.status === "IN_PROGRESS" &&
+    input.mcqDeadlinePassed &&
+    input.hasPart4 &&
+    input.essayUploadGraceMinutes > 0
+  );
+}
+
 export async function extractExamApiError(
   response: Response,
   fallback: string

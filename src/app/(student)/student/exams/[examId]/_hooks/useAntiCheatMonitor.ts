@@ -39,6 +39,7 @@ export function useAntiCheatMonitor({
 
   const isCameraExemptedRef = useRef(false);
   const cameraExemptionTimerRef = useRef<number | null>(null);
+  const cameraEventQueueRef = useRef<Promise<void>>(Promise.resolve());
   const lastTabEventAtRef = useRef(0);
   const autoSubmittedNotifiedRef = useRef(false);
 
@@ -121,24 +122,43 @@ export function useAntiCheatMonitor({
     [autoSubmitOnMaxTab, maxTabSwitches]
   );
 
-  const endCameraExemption = useCallback(() => {
-    if (cameraExemptionTimerRef.current !== null) {
-      window.clearTimeout(cameraExemptionTimerRef.current);
-      cameraExemptionTimerRef.current = null;
-    }
+  const enqueueCameraTabEvent = useCallback(
+    (
+      targetAttemptId: string,
+      payload: {
+        eventType: "CAMERA_EXEMPTION_START" | "CAMERA_EXEMPTION_END";
+        isCameraExemption: boolean;
+        cameraExemptionStartedAt?: string;
+      }
+    ) => {
+      cameraEventQueueRef.current = cameraEventQueueRef.current
+        .catch(() => undefined)
+        .then(() => postTabEvent(targetAttemptId, payload));
+    },
+    [postTabEvent]
+  );
 
-    const wasActive = isCameraExemptedRef.current;
-    isCameraExemptedRef.current = false;
-    setIsCameraExempted(false);
+  const endCameraExemption = useCallback(
+    (overrideAttemptId?: string) => {
+      if (cameraExemptionTimerRef.current !== null) {
+        window.clearTimeout(cameraExemptionTimerRef.current);
+        cameraExemptionTimerRef.current = null;
+      }
 
-    const currentAttemptId = attemptIdRef.current;
-    if (wasActive && currentAttemptId) {
-      void postTabEvent(currentAttemptId, {
-        eventType: "CAMERA_EXEMPTION_END",
-        isCameraExemption: false,
-      });
-    }
-  }, [postTabEvent]);
+      const wasActive = isCameraExemptedRef.current;
+      isCameraExemptedRef.current = false;
+      setIsCameraExempted(false);
+
+      const targetAttemptId = overrideAttemptId ?? attemptIdRef.current;
+      if (wasActive && targetAttemptId) {
+        enqueueCameraTabEvent(targetAttemptId, {
+          eventType: "CAMERA_EXEMPTION_END",
+          isCameraExemption: false,
+        });
+      }
+    },
+    [enqueueCameraTabEvent]
+  );
 
   const beginCameraExemption = useCallback(
     (durationMs?: number) => {
@@ -167,31 +187,30 @@ export function useAntiCheatMonitor({
       setIsCameraExempted(true);
 
       const startedAtIso = new Date().toISOString();
-      void (async () => {
-        if (hadUnclosedStart) {
-          await postTabEvent(currentAttemptId, {
-            eventType: "CAMERA_EXEMPTION_END",
-            isCameraExemption: false,
-          });
-        }
-        await postTabEvent(currentAttemptId, {
-          eventType: "CAMERA_EXEMPTION_START",
-          isCameraExemption: true,
-          cameraExemptionStartedAt: startedAtIso,
+      if (hadUnclosedStart) {
+        enqueueCameraTabEvent(currentAttemptId, {
+          eventType: "CAMERA_EXEMPTION_END",
+          isCameraExemption: false,
         });
-      })();
+      }
+      enqueueCameraTabEvent(currentAttemptId, {
+        eventType: "CAMERA_EXEMPTION_START",
+        isCameraExemption: true,
+        cameraExemptionStartedAt: startedAtIso,
+      });
 
       cameraExemptionTimerRef.current = window.setTimeout(() => {
-        endCameraExemption();
+        endCameraExemption(currentAttemptId);
       }, clampedDurationMs);
     },
-    [endCameraExemption, postTabEvent]
+    [endCameraExemption, enqueueCameraTabEvent]
   );
 
   useEffect(() => {
-    if (!attemptId || status !== "IN_PROGRESS") {
+    const effectAttemptId = attemptId;
+    if (!effectAttemptId || status !== "IN_PROGRESS") {
       if (isCameraExemptedRef.current) {
-        endCameraExemption();
+        endCameraExemption(effectAttemptId ?? undefined);
       }
       return;
     }
@@ -212,7 +231,7 @@ export function useAntiCheatMonitor({
       }
       lastTabEventAtRef.current = nowMs;
 
-      void postTabEvent(attemptId, {
+      void postTabEvent(effectAttemptId, {
         eventType,
         isCameraExemption: false,
       });
@@ -235,7 +254,7 @@ export function useAntiCheatMonitor({
       document.removeEventListener("visibilitychange", handleVisibilityChange);
       window.removeEventListener("blur", handleWindowBlur);
       if (isCameraExemptedRef.current) {
-        endCameraExemption();
+        endCameraExemption(effectAttemptId);
       }
     };
   }, [attemptId, status, hasPart4, endCameraExemption, postTabEvent]);

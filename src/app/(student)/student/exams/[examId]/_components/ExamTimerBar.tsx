@@ -26,6 +26,7 @@ interface ExamTimerBarProps {
   totalObjectiveCount: number;
   isSubmitting: boolean;
   isAutoTransitioning: boolean;
+  isRetryLockMcq?: boolean;
   onRequestSubmit: () => void;
 }
 
@@ -103,6 +104,7 @@ export function ExamTimerBar({
   totalObjectiveCount,
   isSubmitting,
   isAutoTransitioning,
+  isRetryLockMcq = false,
   onRequestSubmit,
 }: ExamTimerBarProps) {
   const isPhase2Essay = status === "MCQ_LOCKED_UPLOADING_ESSAY";
@@ -176,9 +178,11 @@ export function ExamTimerBar({
               ? "Đang chuyển pha..."
               : isSubmitting
                 ? "Đang nộp bài..."
-                : isPhase2Essay
-                  ? "Hoàn tất nộp bài"
-                  : "Nộp bài"}
+                : isRetryLockMcq
+                  ? "Thử khóa trắc nghiệm"
+                  : isPhase2Essay
+                    ? "Hoàn tất nộp bài"
+                    : "Nộp bài"}
           </span>
         </button>
       </div>

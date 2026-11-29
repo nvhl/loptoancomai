@@ -216,22 +216,37 @@ export function useTwoTierExamDraft({
               onMcqLockedRef.current();
               return { ok: false, locked: true };
             }
-            setSyncState("error");
+            if (statusRef.current === "IN_PROGRESS") {
+              setSyncState("error");
+            }
             return { ok: false, locked: false };
           }
 
           if (!response.ok) {
-            setSyncState(
-              typeof navigator !== "undefined" && navigator.onLine === false
-                ? "offline"
-                : "error"
-            );
+            if (statusRef.current === "IN_PROGRESS") {
+              setSyncState(
+                typeof navigator !== "undefined" && navigator.onLine === false
+                  ? "offline"
+                  : "error"
+              );
+            }
             return { ok: false, locked: false };
           }
 
           const data = (await response.json().catch(() => null)) as {
             updatedAt?: string;
           } | null;
+
+          if (statusRef.current !== "IN_PROGRESS") {
+            isDirtyRef.current = false;
+            if (statusRef.current === "MCQ_LOCKED_UPLOADING_ESSAY") {
+              setSyncState("locked");
+            }
+            return {
+              ok: false,
+              locked: statusRef.current === "MCQ_LOCKED_UPLOADING_ESSAY",
+            };
+          }
 
           if (editSeqRef.current === seqAtStart) {
             isDirtyRef.current = false;
@@ -242,11 +257,13 @@ export function useTwoTierExamDraft({
           );
           return { ok: true, locked: false };
         } catch {
-          setSyncState(
-            typeof navigator !== "undefined" && navigator.onLine === false
-              ? "offline"
-              : "error"
-          );
+          if (statusRef.current === "IN_PROGRESS") {
+            setSyncState(
+              typeof navigator !== "undefined" && navigator.onLine === false
+                ? "offline"
+                : "error"
+            );
+          }
           return { ok: false, locked: false };
         } finally {
           inFlightFlushRef.current = null;

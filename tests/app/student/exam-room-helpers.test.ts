@@ -8,6 +8,7 @@ import {
   isImageSheetUrl,
   isLocalDraftNewerThanServer,
   parseLocalExamDraft,
+  shouldUsePhase2LockTransition,
   toggleShortAnswerSign,
 } from "@/app/(student)/student/exams/[examId]/_components/types";
 import type { ExamQuestionsSchema } from "@/modules/exams/schema";
@@ -137,5 +138,52 @@ describe("exam room client pure helpers", () => {
     expect(clampLeftPaneWidthPct(54)).toBe(54);
     expect(clampLeftPaneWidthPct(92)).toBe(70);
     expect(clampLeftPaneWidthPct(Number.NaN)).toBe(54);
+  });
+
+  it("routes expired Phase-1 Part-IV attempts to lock-mcq instead of direct submit", () => {
+    expect(
+      shouldUsePhase2LockTransition({
+        status: "IN_PROGRESS",
+        mcqDeadlinePassed: true,
+        hasPart4: true,
+        essayUploadGraceMinutes: 5,
+      })
+    ).toBe(true);
+
+    expect(
+      shouldUsePhase2LockTransition({
+        status: "IN_PROGRESS",
+        mcqDeadlinePassed: false,
+        hasPart4: true,
+        essayUploadGraceMinutes: 5,
+      })
+    ).toBe(false);
+
+    expect(
+      shouldUsePhase2LockTransition({
+        status: "IN_PROGRESS",
+        mcqDeadlinePassed: true,
+        hasPart4: true,
+        essayUploadGraceMinutes: 0,
+      })
+    ).toBe(false);
+
+    expect(
+      shouldUsePhase2LockTransition({
+        status: "IN_PROGRESS",
+        mcqDeadlinePassed: true,
+        hasPart4: false,
+        essayUploadGraceMinutes: 5,
+      })
+    ).toBe(false);
+
+    expect(
+      shouldUsePhase2LockTransition({
+        status: "MCQ_LOCKED_UPLOADING_ESSAY",
+        mcqDeadlinePassed: true,
+        hasPart4: true,
+        essayUploadGraceMinutes: 5,
+      })
+    ).toBe(false);
   });
 });

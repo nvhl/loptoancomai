@@ -36,6 +36,7 @@ import {
   formatCountdownMs,
   formatExamScore,
   formatViDateTime,
+  shouldUsePhase2LockTransition,
 } from "@/app/(student)/student/exams/[examId]/_components/types";
 import { useAntiCheatMonitor } from "@/app/(student)/student/exams/[examId]/_hooks/useAntiCheatMonitor";
 import { useTwoTierExamDraft } from "@/app/(student)/student/exams/[examId]/_hooks/useTwoTierExamDraft";
@@ -100,6 +101,13 @@ export function ExamRoomWorkspace({
 
   const isStartingRef = useRef(false);
   const isSubmittingRef = useRef(false);
+  const isTransitioningRequestRef = useRef(false);
+  const activeAttemptRef = useRef(activeAttempt);
+  activeAttemptRef.current = activeAttempt;
+  const isAutoTransitioningRef = useRef(isAutoTransitioning);
+  isAutoTransitioningRef.current = isAutoTransitioning;
+  const mcqDeadlinePassedRef = useRef(mcqDeadlinePassed);
+  mcqDeadlinePassedRef.current = mcqDeadlinePassed;
   const autoTriggeredKeyRef = useRef<string | null>(null);
   const jitterTimerRef = useRef<number | null>(null);
   const mountedRef = useRef(true);
@@ -183,6 +191,10 @@ export function ExamRoomWorkspace({
       if (isSubmittingRef.current) {
         return null;
       }
+      if (jitterTimerRef.current !== null) {
+        window.clearTimeout(jitterTimerRef.current);
+        jitterTimerRef.current = null;
+      }
       isSubmittingRef.current = true;
       setIsSubmitting(true);
       setSubmitError(null);
@@ -257,9 +269,9 @@ export function ExamRoomWorkspace({
         return;
       }
       if (latestList.activeAttempt) {
-        setActiveAttempt(latestList.activeAttempt);
-        setAnswers(latestList.activeAttempt.answers ?? {});
         if (latestList.activeAttempt.status === "MCQ_LOCKED_UPLOADING_ESSAY") {
+          setActiveAttempt(latestList.activeAttempt);
+          setAnswers(latestList.activeAttempt.answers ?? {});
           setMcqDeadlinePassed(false);
           setIsAutoTransitioning(false);
         } else {
@@ -309,36 +321,32 @@ export function ExamRoomWorkspace({
     onAutoSubmitted: handleAutoSubmittedByTab,
   });
 
-  const handleConfirmSubmit = useCallback(async () => {
-    if (!activeAttempt) {
-      return;
-    }
-    const answersToSend =
-      activeAttempt.status === "IN_PROGRESS" ? answersRef.current : undefined;
-    const submitted = await finalizeSubmitAttempt(
-      activeAttempt.id,
-      answersToSend
-    );
-    if (submitted) {
-      clearLocalDraft(activeAttempt.id);
-    }
-  }, [activeAttempt, clearLocalDraft, finalizeSubmitAttempt]);
-
   // Execute Phase 1 -> Phase 2 lock or final submit after 0-8s jitter
   const executeDeadlineTransition = useCallback(
     async (
       attemptSnapshot: ExamAttemptSessionClientDto,
       phaseStatus: AttemptStatus
     ) => {
-      if (!mountedRef.current || isSubmittingRef.current) {
+      if (
+        !mountedRef.current ||
+        isSubmittingRef.current ||
+        isTransitioningRequestRef.current
+      ) {
         return;
       }
 
       if (
-        phaseStatus === "IN_PROGRESS" &&
-        attemptSnapshot.hasPart4 &&
-        attemptSnapshot.essayUploadGraceMinutes > 0
+        shouldUsePhase2LockTransition({
+          status: phaseStatus,
+          mcqDeadlinePassed: true,
+          hasPart4: attemptSnapshot.hasPart4,
+          essayUploadGraceMinutes: attemptSnapshot.essayUploadGraceMinutes,
+        })
       ) {
+        isTransitioningRequestRef.current = true;
+        setConfirmOpen(false);
+        setIsAutoTransitioning(true);
+        setSubmitError(null);
         try {
           const response = await fetch(
             `/api/student/attempts/${attemptSnapshot.id}/lock-mcq`,
@@ -353,13 +361,32 @@ export function ExamRoomWorkspace({
           if (!response.ok) {
             const err = await extractExamApiError(
               response,
-              "Không thể chuyển sang giai đoạn nộp Tự luận. Vui lòng bấm Thử lại."
+              "Không thể chuyển sang giai đoạn nộp Tự luận. Vui lòng bấm Thử khóa trắc nghiệm lại."
             );
-            if (mountedRef.current) {
-              setIsAutoTransitioning(false);
-              setMcqDeadlinePassed(true);
-              setSubmitError(err.message);
+            const synced = await refreshAttemptsList();
+            if (!mountedRef.current) {
+              return;
             }
+            if (
+              synced?.activeAttempt &&
+              synced.activeAttempt.id === attemptSnapshot.id &&
+              synced.activeAttempt.status === "MCQ_LOCKED_UPLOADING_ESSAY"
+            ) {
+              setIsAutoTransitioning(false);
+              setMcqDeadlinePassed(false);
+              setSubmitError(null);
+              setActiveAttempt(synced.activeAttempt);
+              setAnswers(synced.activeAttempt.answers ?? answersRef.current);
+              return;
+            }
+            if (synced && !synced.activeAttempt) {
+              setIsAutoTransitioning(false);
+              await finalizeSubmitAttempt(attemptSnapshot.id, undefined);
+              return;
+            }
+            setIsAutoTransitioning(false);
+            setMcqDeadlinePassed(true);
+            setSubmitError(err.message);
             return;
           }
 
@@ -388,14 +415,35 @@ export function ExamRoomWorkspace({
           setAnswers(payload.answers ?? answersRef.current);
           return;
         } catch {
-          if (mountedRef.current) {
-            setIsAutoTransitioning(false);
-            setMcqDeadlinePassed(true);
-            setSubmitError(
-              "Mất kết nối khi khóa phần Trắc nghiệm. Vui lòng bấm Nộp bài hoặc thử lại."
-            );
+          const synced = await refreshAttemptsList();
+          if (!mountedRef.current) {
+            return;
           }
+          if (
+            synced?.activeAttempt &&
+            synced.activeAttempt.id === attemptSnapshot.id &&
+            synced.activeAttempt.status === "MCQ_LOCKED_UPLOADING_ESSAY"
+          ) {
+            setIsAutoTransitioning(false);
+            setMcqDeadlinePassed(false);
+            setSubmitError(null);
+            setActiveAttempt(synced.activeAttempt);
+            setAnswers(synced.activeAttempt.answers ?? answersRef.current);
+            return;
+          }
+          if (synced && !synced.activeAttempt) {
+            setIsAutoTransitioning(false);
+            await finalizeSubmitAttempt(attemptSnapshot.id, undefined);
+            return;
+          }
+          setIsAutoTransitioning(false);
+          setMcqDeadlinePassed(true);
+          setSubmitError(
+            "Mất kết nối khi khóa phần Trắc nghiệm. Vui lòng thử khóa trắc nghiệm lại."
+          );
           return;
+        } finally {
+          isTransitioningRequestRef.current = false;
         }
       }
 
@@ -413,45 +461,86 @@ export function ExamRoomWorkspace({
     [clearLocalDraft, finalizeSubmitAttempt, refreshAttemptsList]
   );
 
+  const handleConfirmSubmit = useCallback(async () => {
+    const current = activeAttemptRef.current;
+    if (
+      !current ||
+      isAutoTransitioningRef.current ||
+      isSubmittingRef.current ||
+      isTransitioningRequestRef.current
+    ) {
+      return;
+    }
+
+    if (
+      shouldUsePhase2LockTransition({
+        status: current.status,
+        mcqDeadlinePassed: mcqDeadlinePassedRef.current,
+        hasPart4: current.hasPart4,
+        essayUploadGraceMinutes: current.essayUploadGraceMinutes,
+      })
+    ) {
+      setConfirmOpen(false);
+      await executeDeadlineTransition(current, "IN_PROGRESS");
+      return;
+    }
+
+    const answersToSend =
+      current.status === "IN_PROGRESS" ? answersRef.current : undefined;
+    const submitted = await finalizeSubmitAttempt(current.id, answersToSend);
+    if (submitted) {
+      clearLocalDraft(current.id);
+    }
+  }, [clearLocalDraft, executeDeadlineTransition, finalizeSubmitAttempt]);
+
+  const activeAttemptStatus = activeAttempt?.status ?? null;
+  const activeAttemptMode = activeAttempt?.mode ?? null;
+  const activeDeadlineIso =
+    activeAttemptMode === "TIMED_EXAM"
+      ? activeAttemptStatus === "IN_PROGRESS"
+        ? (activeAttempt?.mcqDeadlineAt ?? null)
+        : activeAttemptStatus === "MCQ_LOCKED_UPLOADING_ESSAY"
+          ? (activeAttempt?.essayDeadlineAt ?? null)
+          : null
+      : null;
+
   // 2-Phase Countdown Loop with 0-8s submit/lock jitter at 00:00
   useEffect(() => {
-    if (!activeAttempt || activeAttempt.mode !== "TIMED_EXAM") {
+    if (
+      !activeAttemptId ||
+      !activeAttemptStatus ||
+      activeAttemptMode !== "TIMED_EXAM" ||
+      !activeDeadlineIso
+    ) {
       setRemainingMs(null);
       return;
     }
 
-    const deadlineIso =
-      activeAttempt.status === "IN_PROGRESS"
-        ? activeAttempt.mcqDeadlineAt
-        : activeAttempt.status === "MCQ_LOCKED_UPLOADING_ESSAY"
-          ? activeAttempt.essayDeadlineAt
-          : null;
-
-    if (!deadlineIso) {
-      setRemainingMs(null);
-      return;
-    }
-
-    const deadlineMs = Date.parse(deadlineIso);
+    const deadlineMs = Date.parse(activeDeadlineIso);
     if (!Number.isFinite(deadlineMs)) {
       setRemainingMs(null);
       return;
     }
 
-    const transitionKey = `${activeAttempt.id}:${activeAttempt.status}`;
+    const transitionKey = `${activeAttemptId}:${activeAttemptStatus}`;
 
     const triggerZeroTransition = () => {
       if (autoTriggeredKeyRef.current === transitionKey) {
         return;
       }
       autoTriggeredKeyRef.current = transitionKey;
+      setConfirmOpen(false);
       setMcqDeadlinePassed(true);
       setIsAutoTransitioning(true);
 
       const jitterMs = Math.floor(Math.random() * 8_001);
       jitterTimerRef.current = window.setTimeout(() => {
         jitterTimerRef.current = null;
-        void executeDeadlineTransition(activeAttempt, activeAttempt.status);
+        const snapshot = activeAttemptRef.current;
+        if (!snapshot || snapshot.id !== activeAttemptId) {
+          return;
+        }
+        void executeDeadlineTransition(snapshot, activeAttemptStatus);
       }, jitterMs);
     };
 
@@ -468,8 +557,24 @@ export function ExamRoomWorkspace({
 
     return () => {
       window.clearInterval(intervalId);
+      if (jitterTimerRef.current !== null) {
+        window.clearTimeout(jitterTimerRef.current);
+        jitterTimerRef.current = null;
+        if (
+          autoTriggeredKeyRef.current === transitionKey &&
+          !isTransitioningRequestRef.current
+        ) {
+          autoTriggeredKeyRef.current = null;
+        }
+      }
     };
-  }, [activeAttempt, executeDeadlineTransition]);
+  }, [
+    activeAttemptId,
+    activeAttemptStatus,
+    activeAttemptMode,
+    activeDeadlineIso,
+    executeDeadlineTransition,
+  ]);
 
   // Modal Escape key handler
   useEffect(() => {
@@ -477,13 +582,17 @@ export function ExamRoomWorkspace({
       return;
     }
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !isSubmitting) {
+      if (
+        event.key === "Escape" &&
+        !isSubmittingRef.current &&
+        !isAutoTransitioningRef.current
+      ) {
         setConfirmOpen(false);
       }
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [confirmOpen, isSubmitting]);
+  }, [confirmOpen]);
 
   async function handleStartOrRetryExam() {
     if (isStartingRef.current) {
@@ -862,6 +971,23 @@ export function ExamRoomWorkspace({
     objectiveProgress.total - objectiveProgress.answered
   );
   const isPhase2Essay = activeAttempt.status === "MCQ_LOCKED_UPLOADING_ESSAY";
+  const shouldRetryLockMcq = shouldUsePhase2LockTransition({
+    status: activeAttempt.status,
+    mcqDeadlinePassed,
+    hasPart4: activeAttempt.hasPart4,
+    essayUploadGraceMinutes: activeAttempt.essayUploadGraceMinutes,
+  });
+
+  const handlePrimarySubmitTrigger = () => {
+    if (isSubmitting || isAutoTransitioning) {
+      return;
+    }
+    if (shouldRetryLockMcq) {
+      void executeDeadlineTransition(activeAttempt, "IN_PROGRESS");
+      return;
+    }
+    setConfirmOpen(true);
+  };
 
   return (
     <div className="space-y-4 overscroll-y-contain pb-24 scroll-pb-24 lg:pb-0 lg:scroll-pb-0">
@@ -893,7 +1019,8 @@ export function ExamRoomWorkspace({
         totalObjectiveCount={objectiveProgress.total}
         isSubmitting={isSubmitting}
         isAutoTransitioning={isAutoTransitioning}
-        onRequestSubmit={() => setConfirmOpen(true)}
+        isRetryLockMcq={shouldRetryLockMcq}
+        onRequestSubmit={handlePrimarySubmitTrigger}
       />
 
       {antiCheat.lastWarning ? (
@@ -909,7 +1036,7 @@ export function ExamRoomWorkspace({
             type="button"
             onClick={antiCheat.dismissWarning}
             aria-label="Đóng cảnh báo chuyển tab"
-            className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center rounded-md text-[#B45309] hover:bg-[#FEF3C7]"
+            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-md text-[#B45309] hover:bg-[#FEF3C7] sm:min-h-[36px] sm:min-w-[36px]"
           >
             <X className="h-4 w-4" />
           </button>
@@ -924,11 +1051,23 @@ export function ExamRoomWorkspace({
           <span>{submitError}</span>
           <button
             type="button"
-            disabled={isSubmitting}
-            onClick={() => void handleConfirmSubmit()}
-            className="min-h-[44px] shrink-0 rounded-lg bg-[#B91C1C] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#991B1B] sm:min-h-[36px]"
+            disabled={isSubmitting || isAutoTransitioning}
+            onClick={() => {
+              if (shouldRetryLockMcq) {
+                void executeDeadlineTransition(activeAttempt, "IN_PROGRESS");
+              } else {
+                void handleConfirmSubmit();
+              }
+            }}
+            className="min-h-[44px] shrink-0 rounded-lg bg-[#B91C1C] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#991B1B] disabled:cursor-not-allowed disabled:opacity-60 sm:min-h-[36px]"
           >
-            Thử nộp lại
+            {shouldRetryLockMcq
+              ? isAutoTransitioning
+                ? "Đang chuyển pha..."
+                : "Thử khóa trắc nghiệm lại"
+              : isSubmitting
+                ? "Đang nộp..."
+                : "Thử nộp lại"}
           </button>
         </div>
       ) : null}
@@ -1007,7 +1146,7 @@ export function ExamRoomWorkspace({
           <button
             type="button"
             disabled={isSubmitting || isAutoTransitioning}
-            onClick={() => setConfirmOpen(true)}
+            onClick={handlePrimarySubmitTrigger}
             className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-2 rounded-lg bg-[#1D4ED8] px-4 py-2 text-sm font-semibold text-white transition-colors duration-150 hover:bg-[#1E40AF] disabled:cursor-not-allowed disabled:opacity-60"
           >
             {isSubmitting || isAutoTransitioning ? (
@@ -1020,9 +1159,11 @@ export function ExamRoomWorkspace({
                 ? "Đang chuyển pha..."
                 : isSubmitting
                   ? "Đang nộp..."
-                  : isPhase2Essay
-                    ? "Hoàn tất nộp bài"
-                    : "Nộp bài"}
+                  : shouldRetryLockMcq
+                    ? "Thử khóa trắc nghiệm"
+                    : isPhase2Essay
+                      ? "Hoàn tất nộp bài"
+                      : "Nộp bài"}
             </span>
           </button>
         </div>
@@ -1033,7 +1174,7 @@ export function ExamRoomWorkspace({
         <div
           className="fixed inset-0 z-50 flex items-end justify-center bg-[#18181B]/45 p-4 sm:items-center"
           onClick={() => {
-            if (!isSubmitting) setConfirmOpen(false);
+            if (!isSubmitting && !isAutoTransitioning) setConfirmOpen(false);
           }}
         >
           <div
@@ -1085,7 +1226,7 @@ export function ExamRoomWorkspace({
             <div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
               <button
                 type="button"
-                disabled={isSubmitting}
+                disabled={isSubmitting || isAutoTransitioning}
                 onClick={() => setConfirmOpen(false)}
                 className="min-h-[44px] rounded-lg border border-[#E4E3DD] bg-white px-4 py-2 text-sm font-medium text-[#18181B] transition-colors hover:bg-[#F2F0EA] disabled:opacity-60 sm:min-h-[38px]"
               >
@@ -1093,17 +1234,21 @@ export function ExamRoomWorkspace({
               </button>
               <button
                 type="button"
-                disabled={isSubmitting}
+                disabled={isSubmitting || isAutoTransitioning}
                 onClick={() => void handleConfirmSubmit()}
                 className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-[#1D4ED8] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#1E40AF] disabled:opacity-60 sm:min-h-[38px]"
               >
-                {isSubmitting ? (
+                {isSubmitting || isAutoTransitioning ? (
                   <Loader2 className="h-4 w-4 animate-spin" />
                 ) : (
                   <Send className="h-4 w-4" />
                 )}
                 <span>
-                  {isSubmitting ? "Đang nộp bài..." : "Xác nhận nộp bài"}
+                  {isAutoTransitioning
+                    ? "Đang chuyển pha..."
+                    : isSubmitting
+                      ? "Đang nộp bài..."
+                      : "Xác nhận nộp bài"}
                 </span>
               </button>
             </div>

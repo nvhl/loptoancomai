@@ -1,7 +1,7 @@
 # Project Status
 
 - **Current Phase:** Phase 4B — Upload ảnh Tự luận WebP & Giao diện Cô Chấm 3 Cột (`Plan ready`)
-- **Status:** Phase 4A đã hoàn tất (`27/27` test files, `232/232` tests pass; `tsc` 0 errors; `next build --turbopack` exited 0); sẵn sàng triển khai Phase 4B
+- **Status:** Phase 4A đã hoàn tất (`27/27` test files, `233/233` tests pass; `tsc` 0 errors; `next build --turbopack` exited 0); sẵn sàng triển khai Phase 4B
 - **Last Updated:** 2026-11-30
 
 ## Lộ trình Tổng quan
@@ -15,7 +15,7 @@
 - [ ] **Phase 6:** Thương hiệu Cô giáo (KPI, Lịch học, Bảng vàng che tên, Bảng tin, QR Zalo/Map), Đề thi thử Freemium, Tiến bộ HS, Phiếu điểm Zalo, Excel & Docker VPS
 
 ## Kết quả Kiểm thử hiện tại (Phase 4A)
-- `npm test`: **27/27 files, 232/232 tests passed** (PGlite socket PostgreSQL)
+- `npm test`: **27/27 files, 233/233 tests passed** (PGlite socket PostgreSQL)
 - `npx tsc --noEmit`: **0 errors**
 - `npm run build`: **`next build --turbopack` exited 0** (`.next/standalone` generated; routes mới: `/student/exams/[examId]`, `/api/student/exams/[examId]/attempts`, `/api/student/attempts/[attemptId]/draft`, `/api/student/attempts/[attemptId]/lock-mcq`, `/api/student/attempts/[attemptId]/submit`, `/api/student/attempts/[attemptId]/tab-event`)
 
