@@ -121,6 +121,7 @@ export interface JoinedClassEnrollment {
   manualAccessUntil: Date | null;
   joinedAt: Date;
   updatedAt: Date;
+  created: boolean;
   classGroup: {
     id: string;
     name: string;
@@ -407,10 +408,10 @@ export async function joinClassByCode(
             "ENROLLMENT_SUSPENDED"
           );
         }
-        return existing;
+        return { ...existing, created: false };
       }
 
-      return tx.enrollment.create({
+      const created = await tx.enrollment.create({
         data: {
           userId: user.id,
           classGroupId: classGroup.id,
@@ -420,6 +421,7 @@ export async function joinClassByCode(
         },
         select: JOINED_ENROLLMENT_SELECT,
       });
+      return { ...created, created: true };
     });
   } catch (error) {
     if (!isUniqueEnrollmentConflict(error)) {
@@ -444,7 +446,7 @@ export async function joinClassByCode(
         "ENROLLMENT_SUSPENDED"
       );
     }
-    return existing;
+    return { ...existing, created: false };
   }
 }
 
