@@ -12,12 +12,12 @@ See `docs/STATUS.md` for active phase, completed tasks, and next steps.
 - **Testing:** Vitest 3 (`environment: "node"`, `fileParallelism: false`, `@/*` -> `./src/*`)
 
 ## Commands
-- `npm run dev` — Run Next.js development server
-- `npm run build` — Build standalone Next.js production app
+- `npm run dev` — Run Next.js development server (`next dev --turbopack`, required on Windows paths containing `!`)
+- `npm run build` — Build standalone Next.js production app (`next build --turbopack`)
 - `npm test` — Run all Vitest tests (`vitest run`)
 - `npm test -- <path>` — Run specific test file
 - `npx tsc --noEmit` — Type-check without emitting
-- `npm run db:local` — Start local PGlite PostgreSQL-compatible socket server
+- `npm run db:local` — Start local PGlite socket server (`127.0.0.1:5433`; auto-applies `0001_init_core_schema`; use `DATABASE_URL="postgresql://postgres:postgres@127.0.0.1:5433/postgres?sslmode=disable&connection_limit=1&pgbouncer=true"`)
 - `npx prisma db push` / `npx prisma db seed` — Push schema and seed DB
 
 ## Global Constraints (Non-Negotiable)

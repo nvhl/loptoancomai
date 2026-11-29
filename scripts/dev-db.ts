@@ -1,4 +1,4 @@
-import { mkdirSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import { PGLiteSocketServer } from "@electric-sql/pglite-socket";
@@ -11,6 +11,20 @@ async function main() {
   const host = "127.0.0.1";
 
   const pg = await PGlite.create(dataDir);
+
+  const check = await pg.query<{ tbl: string | null }>(
+    'SELECT to_regclass(\'public."User"\') AS tbl'
+  );
+  if (!check.rows[0]?.tbl) {
+    const migrationPath = resolve(
+      process.cwd(),
+      "prisma/migrations/0001_init_core_schema/migration.sql"
+    );
+    const sql = readFileSync(migrationPath, "utf8");
+    await pg.exec(sql);
+    console.log("Initialized local PGlite schema from 0001_init_core_schema.");
+  }
+
   const server = new PGLiteSocketServer({
     db: pg,
     host,
