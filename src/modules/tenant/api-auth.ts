@@ -27,25 +27,24 @@ async function getTenantSessionFromApiRequest(
   request: Request,
   tenant: ResolvedTenant
 ): Promise<AuthenticatedSession | null> {
+  const token = readCookieFromHeader(
+    request.headers.get("cookie"),
+    getTenantSessionCookieName(tenant.slug)
+  );
+  if (token) {
+    return validateSessionToken(db, token, { expectedTenantId: tenant.id });
+  }
+
   try {
     return await getCurrentTenantSession(tenant);
   } catch (error) {
     const isOutsideRequestScope =
       error instanceof Error &&
       error.message.includes("outside a request scope");
-    if (!isOutsideRequestScope) {
-      throw error;
-    }
-
-    const token = readCookieFromHeader(
-      request.headers.get("cookie"),
-      getTenantSessionCookieName(tenant.slug)
-    );
-    if (!token) {
+    if (isOutsideRequestScope) {
       return null;
     }
-
-    return validateSessionToken(db, token, { expectedTenantId: tenant.id });
+    throw error;
   }
 }
 

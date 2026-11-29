@@ -460,17 +460,26 @@ export async function createCourse(
     } catch (error) {
       const target = getUniqueTarget(error);
       if (target.includes("joincode")) {
-        throwJoinCodeConflict();
+        if (hasExplicitJoinCode) {
+          throwJoinCodeConflict();
+        }
+        if (attempt < 2) {
+          continue;
+        }
+        break;
       }
-      if (target.includes("slug") && attempt < 2) {
-        continue;
+      if (target.includes("slug")) {
+        if (attempt < 2) {
+          continue;
+        }
+        break;
       }
       throw error;
     }
   }
 
   throw new CourseError(
-    "Không thể tạo khóa học do xung đột đường dẫn. Vui lòng thử lại.",
+    "Không thể tạo khóa học do xung đột dữ liệu duy nhất. Vui lòng thử lại.",
     "COURSE_CREATE_CONFLICT",
     409
   );

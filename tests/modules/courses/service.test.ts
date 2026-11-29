@@ -3,6 +3,7 @@ import ExcelJS from "exceljs";
 import {
   EnrollmentStatus,
   Prisma,
+  type PrismaClient,
   UserRole,
 } from "@prisma/client";
 import { NextResponse } from "next/server";
@@ -104,6 +105,7 @@ describe("courses service, tenant API auth & error mapping", () => {
   });
 
   afterEach(async () => {
+    vi.restoreAllMocks();
     if (originalBaseDomain === undefined) {
       delete process.env.BASE_DOMAIN;
     } else {
@@ -299,6 +301,112 @@ describe("courses service, tenant API auth & error mapping", () => {
       expect(updatedGroup.joinCode).toBe("KHOA1-T5");
       expect(updatedGroup.autoApproveJoin).toBe(false);
       expect(updatedGroup.isActive).toBe(false);
+    });
+
+    it("retries transient slug/auto-joinCode P2002 collisions and throws CourseError COURSE_CREATE_CONFLICT (409) after exhausting retries", async () => {
+      const tenant = await createTenant({ slug: uniqueSlug("retry") });
+
+      const slugP2002 = new Prisma.PrismaClientKnownRequestError(
+        "Unique constraint failed on the fields: (`tenantId`,`slug`)",
+        {
+          code: "P2002",
+          clientVersion: "6.19.3",
+          meta: { target: ["tenantId", "slug"] },
+        }
+      );
+      const joinCodeP2002 = new Prisma.PrismaClientKnownRequestError(
+        "Unique constraint failed on the fields: (`tenantId`,`joinCode`)",
+        {
+          code: "P2002",
+          clientVersion: "6.19.3",
+          meta: { target: ["tenantId", "joinCode"] },
+        }
+      );
+
+      // 1. Auto-generated joinCode collides once, retries, and succeeds on 2nd attempt
+      const retryTx = vi
+        .fn()
+        .mockRejectedValueOnce(joinCodeP2002)
+        .mockImplementationOnce(((fn: Parameters<typeof db.$transaction>[0]) =>
+          db.$transaction(fn)) as typeof db.$transaction);
+      const retryDb = { $transaction: retryTx } as unknown as PrismaClient;
+
+      const retriedCourse = await createCourse(retryDb, {
+        tenantId: tenant.id,
+        title: "Hóa 12 Chuyên đề",
+      });
+      expect(retryTx).toHaveBeenCalledTimes(2);
+      expect(retriedCourse.course.slug).toBe("hoa-12-chuyen-de");
+
+      // 2. Exhausting 3 slug P2002 retries throws CourseError COURSE_CREATE_CONFLICT (409), not raw P2002
+      const slugExhaustTx = vi.fn().mockRejectedValue(slugP2002);
+      const slugExhaustDb = {
+        $transaction: slugExhaustTx,
+      } as unknown as PrismaClient;
+
+      let slugConflictErr: unknown;
+      try {
+        await createCourse(slugExhaustDb, {
+          tenantId: tenant.id,
+          title: "Sinh 12",
+        });
+      } catch (err) {
+        slugConflictErr = err;
+      }
+      expect(slugExhaustTx).toHaveBeenCalledTimes(3);
+      expect(slugConflictErr).toBeInstanceOf(CourseError);
+      expect(slugConflictErr).not.toBeInstanceOf(
+        Prisma.PrismaClientKnownRequestError
+      );
+      expect((slugConflictErr as CourseError).code).toBe(
+        "COURSE_CREATE_CONFLICT"
+      );
+      expect((slugConflictErr as CourseError).status).toBe(409);
+
+      // 3. Exhausting 3 auto-generated joinCode P2002 retries throws COURSE_CREATE_CONFLICT (409)
+      const autoJoinExhaustTx = vi.fn().mockRejectedValue(joinCodeP2002);
+      const autoJoinExhaustDb = {
+        $transaction: autoJoinExhaustTx,
+      } as unknown as PrismaClient;
+
+      let autoJoinExhaustErr: unknown;
+      try {
+        await createCourse(autoJoinExhaustDb, {
+          tenantId: tenant.id,
+          title: "Anh 12",
+        });
+      } catch (err) {
+        autoJoinExhaustErr = err;
+      }
+      expect(autoJoinExhaustTx).toHaveBeenCalledTimes(3);
+      expect(autoJoinExhaustErr).toBeInstanceOf(CourseError);
+      expect((autoJoinExhaustErr as CourseError).code).toBe(
+        "COURSE_CREATE_CONFLICT"
+      );
+      expect((autoJoinExhaustErr as CourseError).status).toBe(409);
+
+      // 4. Explicit defaultJoinCode hitting P2002 fails fast without retrying (JOIN_CODE_CONFLICT 409)
+      const explicitJoinTx = vi.fn().mockRejectedValue(joinCodeP2002);
+      const explicitJoinDb = {
+        $transaction: explicitJoinTx,
+      } as unknown as PrismaClient;
+
+      let explicitJoinErr: unknown;
+      try {
+        await createCourse(explicitJoinDb, {
+          tenantId: tenant.id,
+          title: "Địa 12",
+          defaultJoinCode: "DIA12A",
+        });
+      } catch (err) {
+        explicitJoinErr = err;
+      }
+      expect(explicitJoinTx).toHaveBeenCalledTimes(1);
+      expect(explicitJoinErr).toBeInstanceOf(CourseValidationError);
+      expect((explicitJoinErr as CourseValidationError).code).toBe(
+        "JOIN_CODE_CONFLICT"
+      );
+      expect((explicitJoinErr as CourseValidationError).status).toBe(409);
     });
   });
 
@@ -612,6 +720,34 @@ describe("courses service, tenant API auth & error mapping", () => {
         expect(teacherOk.tenant.id).toBe(activeTenant.id);
         expect(teacherOk.session.user.role).toBe(UserRole.TEACHER);
       }
+
+      // 8. Request `cookie` header authenticates even when next/headers cookies() returns empty or is outside request scope
+      mockCookieMap({});
+      const cookieName = getTenantSessionCookieName(activeTenant.slug);
+      const headerAuthRes = await requireTeacherApiSession(
+        new Request(`https://${activeTenant.slug}.webchambai.vn/api/admin/courses`, {
+          headers: {
+            host: `${activeTenant.slug}.webchambai.vn`,
+            cookie: `${cookieName}=${encodeURIComponent(teacherSession.rawToken)}`,
+          },
+        })
+      );
+      expect(headerAuthRes).not.toBeInstanceOf(NextResponse);
+      if (!(headerAuthRes instanceof NextResponse)) {
+        expect(headerAuthRes.tenant.id).toBe(activeTenant.id);
+        expect(headerAuthRes.session.user.id).toBe(teacher.id);
+      }
+
+      mockCookies.mockImplementation(() => {
+        throw new Error("`cookies` was called outside a request scope.");
+      });
+      const noHeaderOutsideScopeRes = await requireTenantApiSession(
+        new Request(`https://${activeTenant.slug}.webchambai.vn/api/admin/courses`, {
+          headers: { host: `${activeTenant.slug}.webchambai.vn` },
+        })
+      );
+      expect(noHeaderOutsideScopeRes).toBeInstanceOf(NextResponse);
+      expect((noHeaderOutsideScopeRes as NextResponse).status).toBe(401);
     });
 
     it("maps ZodError, InvalidPhoneError, StorageValidationError, CourseError subclasses, and Prisma P2002 accurately", async () => {
