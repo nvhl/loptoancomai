@@ -5,6 +5,14 @@ const optionalNonEmptyString = z.preprocess(
   z.string().trim().optional()
 );
 
+const optionalNormalizedDomain = optionalNonEmptyString.transform((val) => {
+  if (val === undefined) {
+    return undefined;
+  }
+  const normalized = val.toLowerCase().replace(/\.+$/, "");
+  return normalized === "" ? undefined : normalized;
+});
+
 const envSchema = z.object({
   DATABASE_URL: z.string().trim().min(1, "DATABASE_URL is required"),
   APP_URL: z.string().trim().url("APP_URL must be a valid URL"),
@@ -18,6 +26,7 @@ const envSchema = z.object({
     .trim()
     .min(1, "R2_SECRET_ACCESS_KEY is required"),
   R2_BUCKET_NAME: z.string().trim().min(1, "R2_BUCKET_NAME is required"),
+  BASE_DOMAIN: optionalNormalizedDomain,
   GOOGLE_CLIENT_ID: optionalNonEmptyString,
   GOOGLE_CLIENT_SECRET: optionalNonEmptyString,
   INITIAL_TEACHER_PHONE: optionalNonEmptyString,
