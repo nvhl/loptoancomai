@@ -1,0 +1,1355 @@
+import {
+  EnrollmentStatus,
+  Prisma,
+  type PrismaClient,
+  UserRole,
+} from "@prisma/client";
+import {
+  CourseAccessError,
+  CourseNotFoundError,
+  CourseValidationError,
+} from "@/modules/courses/errors";
+import {
+  buildYoutubeEmbedUrl,
+  extractYoutubeVideoId,
+} from "@/modules/courses/youtube";
+import { createPresignedDownloadUrlForTenant } from "@/modules/storage/r2";
+
+const MAX_TITLE_LENGTH = 200;
+const MAX_SORT_ORDER = 2_147_483_647;
+const MAX_R2_KEY_BYTES = 1024;
+const TENANT_ID_PATTERN = /^[A-Za-z0-9_-]+$/;
+const CONTROL_OR_SPACE_REGEX = /[\u0000-\u001F\u007F\s]/;
+
+const TERM_SELECT = {
+  id: true,
+  courseId: true,
+  title: true,
+  sortOrder: true,
+  isPublished: true,
+  createdAt: true,
+  updatedAt: true,
+} as const;
+
+const CHAPTER_SELECT = {
+  id: true,
+  termId: true,
+  title: true,
+  sortOrder: true,
+  unlockLocked: true,
+  isFreePreview: true,
+  isPublished: true,
+  createdAt: true,
+  updatedAt: true,
+} as const;
+
+const LESSON_SELECT = {
+  id: true,
+  chapterId: true,
+  title: true,
+  contentNote: true,
+  isFreePreview: true,
+  isPublished: true,
+  sortOrder: true,
+  createdAt: true,
+  updatedAt: true,
+} as const;
+
+const LESSON_DOCUMENT_SELECT = {
+  id: true,
+  lessonId: true,
+  title: true,
+  r2Key: true,
+  allowDownload: true,
+  sortOrder: true,
+  createdAt: true,
+} as const;
+
+const LESSON_VIDEO_SELECT = {
+  id: true,
+  lessonId: true,
+  title: true,
+  youtubeUrl: true,
+  sortOrder: true,
+  createdAt: true,
+} as const;
+
+export interface TermRecord {
+  id: string;
+  courseId: string;
+  title: string;
+  sortOrder: number;
+  isPublished: boolean;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface ChapterRecord {
+  id: string;
+  termId: string;
+  title: string;
+  sortOrder: number;
+  unlockLocked: boolean;
+  isFreePreview: boolean;
+  isPublished: boolean;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface LessonRecord {
+  id: string;
+  chapterId: string;
+  title: string;
+  contentNote: string | null;
+  isFreePreview: boolean;
+  isPublished: boolean;
+  sortOrder: number;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface LessonDocumentRecord {
+  id: string;
+  lessonId: string;
+  title: string;
+  r2Key: string;
+  allowDownload: boolean;
+  sortOrder: number;
+  createdAt: Date;
+}
+
+export interface LessonVideoRecord {
+  id: string;
+  lessonId: string;
+  title: string;
+  youtubeUrl: string;
+  embedUrl: string;
+  sortOrder: number;
+  createdAt: Date;
+}
+
+export interface DeleteCurriculumNodeResult {
+  id: string;
+  deleted: true;
+}
+
+export interface CreateTermInput {
+  tenantId: string;
+  courseId: string;
+  title: string;
+  sortOrder?: number;
+  isPublished?: boolean;
+}
+
+export interface UpdateTermInput {
+  tenantId: string;
+  termId: string;
+  title?: string;
+  sortOrder?: number;
+  isPublished?: boolean;
+}
+
+export interface DeleteTermInput {
+  tenantId: string;
+  termId: string;
+}
+
+export interface CreateChapterInput {
+  tenantId: string;
+  termId: string;
+  title: string;
+  sortOrder?: number;
+  unlockLocked?: boolean;
+  isFreePreview?: boolean;
+  isPublished?: boolean;
+}
+
+export interface UpdateChapterInput {
+  tenantId: string;
+  chapterId: string;
+  title?: string;
+  sortOrder?: number;
+  unlockLocked?: boolean;
+  isFreePreview?: boolean;
+  isPublished?: boolean;
+}
+
+export interface DeleteChapterInput {
+  tenantId: string;
+  chapterId: string;
+}
+
+export interface CreateLessonInput {
+  tenantId: string;
+  chapterId: string;
+  title: string;
+  contentNote?: string | null;
+  isFreePreview?: boolean;
+  isPublished?: boolean;
+  sortOrder?: number;
+}
+
+export interface UpdateLessonInput {
+  tenantId: string;
+  lessonId: string;
+  title?: string;
+  contentNote?: string | null;
+  isFreePreview?: boolean;
+  isPublished?: boolean;
+  sortOrder?: number;
+}
+
+export interface DeleteLessonInput {
+  tenantId: string;
+  lessonId: string;
+}
+
+export interface AddLessonDocumentInput {
+  tenantId: string;
+  lessonId: string;
+  title: string;
+  r2Key: string;
+  allowDownload?: boolean;
+  sortOrder?: number;
+}
+
+export interface DeleteLessonDocumentInput {
+  tenantId: string;
+  documentId: string;
+}
+
+export interface AddLessonVideoInput {
+  tenantId: string;
+  lessonId: string;
+  title: string;
+  youtubeUrl: string;
+  sortOrder?: number;
+}
+
+export interface DeleteLessonVideoInput {
+  tenantId: string;
+  videoId: string;
+}
+
+export interface StudentCurriculumDocument {
+  id: string;
+  title: string;
+  allowDownload: boolean;
+  sortOrder: number;
+  createdAt: Date;
+}
+
+export interface StudentCurriculumVideo {
+  id: string;
+  title: string;
+  embedUrl: string;
+  sortOrder: number;
+  createdAt: Date;
+}
+
+export interface StudentCurriculumLesson {
+  id: string;
+  title: string;
+  contentNote: string | null;
+  isFreePreview: boolean;
+  sortOrder: number;
+  createdAt: Date;
+  documents: StudentCurriculumDocument[];
+  videos: StudentCurriculumVideo[];
+}
+
+export interface StudentCurriculumChapter {
+  id: string;
+  title: string;
+  sortOrder: number;
+  isLocked: boolean;
+  unlockLocked: boolean;
+  isFreePreview: boolean;
+  createdAt: Date;
+  lessons: StudentCurriculumLesson[];
+}
+
+export interface StudentCurriculumTerm {
+  id: string;
+  title: string;
+  sortOrder: number;
+  createdAt: Date;
+  chapters: StudentCurriculumChapter[];
+}
+
+export interface StudentCourseCurriculum {
+  classGroup: {
+    id: string;
+    name: string;
+    joinCode: string;
+  };
+  course: {
+    id: string;
+    title: string;
+    slug: string;
+    description: string | null;
+    gradeLevel: string | null;
+  };
+  terms: StudentCurriculumTerm[];
+}
+
+export interface AuthorizedLessonDocumentUrlResult {
+  url: string;
+  allowDownload: boolean;
+  title: string;
+}
+
+function requireTenantId(tenantId: string): string {
+  if (typeof tenantId !== "string" || !tenantId.trim()) {
+    throw new CourseValidationError(
+      "Không xác định được không gian giáo viên.",
+      "INVALID_TENANT",
+      400
+    );
+  }
+  return tenantId.trim();
+}
+
+function requireEntityId(rawId: string, notFoundMessage: string): string {
+  if (typeof rawId !== "string" || !rawId.trim()) {
+    throw new CourseNotFoundError(notFoundMessage);
+  }
+  return rawId.trim();
+}
+
+function validateTitle(raw: string, emptyMessage: string): string {
+  if (typeof raw !== "string") {
+    throw new CourseValidationError(emptyMessage, "INVALID_TITLE", 400);
+  }
+  const trimmed = raw.trim();
+  if (trimmed.length < 1) {
+    throw new CourseValidationError(emptyMessage, "INVALID_TITLE", 400);
+  }
+  if (trimmed.length > MAX_TITLE_LENGTH) {
+    throw new CourseValidationError(
+      `Tiêu đề không được vượt quá ${MAX_TITLE_LENGTH} ký tự.`,
+      "INVALID_TITLE",
+      400
+    );
+  }
+  return trimmed;
+}
+
+function validateSortOrder(sortOrder: number | undefined, fallback = 0): number {
+  if (sortOrder === undefined) {
+    return fallback;
+  }
+  if (
+    typeof sortOrder !== "number" ||
+    !Number.isInteger(sortOrder) ||
+    sortOrder < 0 ||
+    sortOrder > MAX_SORT_ORDER
+  ) {
+    throw new CourseValidationError(
+      "Thứ tự sắp xếp phải là số nguyên không âm hợp lệ.",
+      "INVALID_SORT_ORDER",
+      400
+    );
+  }
+  return sortOrder;
+}
+
+function requireBoolean(value: boolean, message: string): boolean {
+  if (typeof value !== "boolean") {
+    throw new CourseValidationError(message, "INVALID_BOOLEAN_FLAG", 400);
+  }
+  return value;
+}
+
+function normalizeContentNote(raw: string | null | undefined): string | null {
+  if (raw === undefined || raw === null) {
+    return null;
+  }
+  if (typeof raw !== "string") {
+    throw new CourseValidationError(
+      "Ghi chú bài học không hợp lệ.",
+      "INVALID_CONTENT_NOTE",
+      400
+    );
+  }
+  const trimmed = raw.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+function validateLessonR2Key(tenantId: string, rawKey: string): string {
+  if (!TENANT_ID_PATTERN.test(tenantId)) {
+    throw new CourseValidationError(
+      "Không xác định được không gian giáo viên.",
+      "INVALID_TENANT",
+      400
+    );
+  }
+
+  if (
+    typeof rawKey !== "string" ||
+    rawKey.length === 0 ||
+    rawKey !== rawKey.trim() ||
+    CONTROL_OR_SPACE_REGEX.test(rawKey) ||
+    rawKey.includes("\\") ||
+    Buffer.byteLength(rawKey, "utf8") > MAX_R2_KEY_BYTES
+  ) {
+    throw new CourseValidationError(
+      "Khóa tệp tài liệu không hợp lệ.",
+      "INVALID_LESSON_R2_KEY",
+      400
+    );
+  }
+
+  const segments = rawKey.split("/");
+  if (segments.some((seg) => seg === "" || seg === "." || seg === "..")) {
+    throw new CourseValidationError(
+      "Khóa tệp tài liệu không hợp lệ.",
+      "INVALID_LESSON_R2_KEY",
+      400
+    );
+  }
+
+  // Reject another tenant's key (including prefix collisions like tenantA2) with 403.
+  if (rawKey.startsWith("tenants/") && !rawKey.startsWith(`tenants/${tenantId}/`)) {
+    throw new CourseAccessError(
+      "Không thể gắn tệp tài liệu thuộc không gian giáo viên khác.",
+      "CROSS_TENANT_R2_KEY"
+    );
+  }
+
+  const expectedPrefix = `tenants/${tenantId}/lessons/`;
+  if (!rawKey.startsWith(expectedPrefix)) {
+    throw new CourseValidationError(
+      "Khóa tệp tài liệu phải nằm trong thư mục bài học của không gian hiện tại.",
+      "INVALID_LESSON_R2_KEY",
+      400
+    );
+  }
+
+  return rawKey;
+}
+
+function isForeignKeyNotFoundError(error: unknown): boolean {
+  return (
+    error instanceof Prisma.PrismaClientKnownRequestError &&
+    error.code === "P2003"
+  );
+}
+
+function buildCommonCurriculumUpdates(input: {
+  title?: string;
+  sortOrder?: number;
+  isPublished?: boolean;
+}): { title?: string; sortOrder?: number; isPublished?: boolean } {
+  const updates: { title?: string; sortOrder?: number; isPublished?: boolean } = {};
+  if (input.title !== undefined) {
+    updates.title = validateTitle(input.title, "Tiêu đề không được để trống.");
+  }
+  if (input.sortOrder !== undefined) {
+    updates.sortOrder = validateSortOrder(input.sortOrder);
+  }
+  if (input.isPublished !== undefined) {
+    updates.isPublished = requireBoolean(
+      input.isPublished,
+      "Trạng thái hiển thị không hợp lệ."
+    );
+  }
+  return updates;
+}
+
+/**
+ * Create a Term inside a Course owned by `tenantId`.
+ */
+export async function createTerm(
+  database: PrismaClient,
+  input: CreateTermInput
+): Promise<TermRecord> {
+  const tenantId = requireTenantId(input.tenantId);
+  const courseId = requireEntityId(
+    input.courseId,
+    "Không tìm thấy khóa học trong không gian của bạn."
+  );
+  const title = validateTitle(input.title, "Tên học kỳ không được để trống.");
+  const sortOrder = validateSortOrder(input.sortOrder, 0);
+  const isPublished =
+    input.isPublished === undefined
+      ? true
+      : requireBoolean(input.isPublished, "Trạng thái hiển thị không hợp lệ.");
+
+  try {
+    return await database.$transaction(async (tx) => {
+      const course = await tx.course.findFirst({
+        where: { id: courseId, tenantId },
+        select: { id: true },
+      });
+      if (!course) {
+        throw new CourseNotFoundError(
+          "Không tìm thấy khóa học trong không gian của bạn."
+        );
+      }
+
+      return tx.term.create({
+        data: {
+          courseId: course.id,
+          title,
+          sortOrder,
+          isPublished,
+        },
+        select: TERM_SELECT,
+      });
+    });
+  } catch (error) {
+    if (isForeignKeyNotFoundError(error)) {
+      throw new CourseNotFoundError(
+        "Không tìm thấy khóa học trong không gian của bạn."
+      );
+    }
+    throw error;
+  }
+}
+
+/**
+ * Update a Term owned by `tenantId`.
+ */
+export async function updateTerm(
+  database: PrismaClient,
+  input: UpdateTermInput
+): Promise<TermRecord> {
+  const tenantId = requireTenantId(input.tenantId);
+  const termId = requireEntityId(
+    input.termId,
+    "Không tìm thấy học kỳ trong không gian của bạn."
+  );
+  const updates: Prisma.TermUpdateManyMutationInput =
+    buildCommonCurriculumUpdates(input);
+
+  if (Object.keys(updates).length === 0) {
+    const existing = await database.term.findFirst({
+      where: { id: termId, course: { tenantId } },
+      select: TERM_SELECT,
+    });
+    if (!existing) {
+      throw new CourseNotFoundError(
+        "Không tìm thấy học kỳ trong không gian của bạn."
+      );
+    }
+    return existing;
+  }
+
+  const [updated] = await database.term.updateManyAndReturn({
+    where: { id: termId, course: { tenantId } },
+    data: updates,
+    select: TERM_SELECT,
+  });
+  if (!updated) {
+    throw new CourseNotFoundError(
+      "Không tìm thấy học kỳ trong không gian của bạn."
+    );
+  }
+  return updated;
+}
+
+/**
+ * Delete a Term (cascading to chapters and lessons) owned by `tenantId`.
+ */
+export async function deleteTerm(
+  database: PrismaClient,
+  input: DeleteTermInput
+): Promise<DeleteCurriculumNodeResult> {
+  const tenantId = requireTenantId(input.tenantId);
+  const termId = requireEntityId(
+    input.termId,
+    "Không tìm thấy học kỳ trong không gian của bạn."
+  );
+
+  const deleted = await database.term.deleteMany({
+    where: { id: termId, course: { tenantId } },
+  });
+  if (deleted.count === 0) {
+    throw new CourseNotFoundError(
+      "Không tìm thấy học kỳ trong không gian của bạn."
+    );
+  }
+  return { id: termId, deleted: true };
+}
+
+/**
+ * Create a Chapter under a Term owned by `tenantId`.
+ */
+export async function createChapter(
+  database: PrismaClient,
+  input: CreateChapterInput
+): Promise<ChapterRecord> {
+  const tenantId = requireTenantId(input.tenantId);
+  const termId = requireEntityId(
+    input.termId,
+    "Không tìm thấy học kỳ trong không gian của bạn."
+  );
+  const title = validateTitle(input.title, "Tên chương học không được để trống.");
+  const sortOrder = validateSortOrder(input.sortOrder, 0);
+  const unlockLocked =
+    input.unlockLocked === undefined
+      ? false
+      : requireBoolean(input.unlockLocked, "Trạng thái khóa chương không hợp lệ.");
+  const isFreePreview =
+    input.isFreePreview === undefined
+      ? false
+      : requireBoolean(input.isFreePreview, "Trạng thái học thử không hợp lệ.");
+  const isPublished =
+    input.isPublished === undefined
+      ? true
+      : requireBoolean(input.isPublished, "Trạng thái hiển thị không hợp lệ.");
+
+  try {
+    return await database.$transaction(async (tx) => {
+      const term = await tx.term.findFirst({
+        where: { id: termId, course: { tenantId } },
+        select: { id: true },
+      });
+      if (!term) {
+        throw new CourseNotFoundError(
+          "Không tìm thấy học kỳ trong không gian của bạn."
+        );
+      }
+
+      return tx.chapter.create({
+        data: {
+          termId: term.id,
+          title,
+          sortOrder,
+          unlockLocked,
+          isFreePreview,
+          isPublished,
+        },
+        select: CHAPTER_SELECT,
+      });
+    });
+  } catch (error) {
+    if (isForeignKeyNotFoundError(error)) {
+      throw new CourseNotFoundError(
+        "Không tìm thấy học kỳ trong không gian của bạn."
+      );
+    }
+    throw error;
+  }
+}
+
+/**
+ * Update a Chapter owned by `tenantId`.
+ */
+export async function updateChapter(
+  database: PrismaClient,
+  input: UpdateChapterInput
+): Promise<ChapterRecord> {
+  const tenantId = requireTenantId(input.tenantId);
+  const chapterId = requireEntityId(
+    input.chapterId,
+    "Không tìm thấy chương học trong không gian của bạn."
+  );
+  const updates: Prisma.ChapterUpdateManyMutationInput =
+    buildCommonCurriculumUpdates(input);
+
+  if (input.unlockLocked !== undefined) {
+    updates.unlockLocked = requireBoolean(
+      input.unlockLocked,
+      "Trạng thái khóa chương không hợp lệ."
+    );
+  }
+  if (input.isFreePreview !== undefined) {
+    updates.isFreePreview = requireBoolean(
+      input.isFreePreview,
+      "Trạng thái học thử không hợp lệ."
+    );
+  }
+
+  if (Object.keys(updates).length === 0) {
+    const existing = await database.chapter.findFirst({
+      where: { id: chapterId, term: { course: { tenantId } } },
+      select: CHAPTER_SELECT,
+    });
+    if (!existing) {
+      throw new CourseNotFoundError(
+        "Không tìm thấy chương học trong không gian của bạn."
+      );
+    }
+    return existing;
+  }
+
+  const [updated] = await database.chapter.updateManyAndReturn({
+    where: { id: chapterId, term: { course: { tenantId } } },
+    data: updates,
+    select: CHAPTER_SELECT,
+  });
+  if (!updated) {
+    throw new CourseNotFoundError(
+      "Không tìm thấy chương học trong không gian của bạn."
+    );
+  }
+  return updated;
+}
+
+/**
+ * Delete a Chapter owned by `tenantId`.
+ */
+export async function deleteChapter(
+  database: PrismaClient,
+  input: DeleteChapterInput
+): Promise<DeleteCurriculumNodeResult> {
+  const tenantId = requireTenantId(input.tenantId);
+  const chapterId = requireEntityId(
+    input.chapterId,
+    "Không tìm thấy chương học trong không gian của bạn."
+  );
+
+  const deleted = await database.chapter.deleteMany({
+    where: { id: chapterId, term: { course: { tenantId } } },
+  });
+  if (deleted.count === 0) {
+    throw new CourseNotFoundError(
+      "Không tìm thấy chương học trong không gian của bạn."
+    );
+  }
+  return { id: chapterId, deleted: true };
+}
+
+/**
+ * Create a Lesson under a Chapter owned by `tenantId`.
+ */
+export async function createLesson(
+  database: PrismaClient,
+  input: CreateLessonInput
+): Promise<LessonRecord> {
+  const tenantId = requireTenantId(input.tenantId);
+  const chapterId = requireEntityId(
+    input.chapterId,
+    "Không tìm thấy chương học trong không gian của bạn."
+  );
+  const title = validateTitle(input.title, "Tên bài học không được để trống.");
+  const contentNote = normalizeContentNote(input.contentNote);
+  const sortOrder = validateSortOrder(input.sortOrder, 0);
+  const isFreePreview =
+    input.isFreePreview === undefined
+      ? false
+      : requireBoolean(input.isFreePreview, "Trạng thái học thử không hợp lệ.");
+  const isPublished =
+    input.isPublished === undefined
+      ? true
+      : requireBoolean(input.isPublished, "Trạng thái hiển thị không hợp lệ.");
+
+  try {
+    return await database.$transaction(async (tx) => {
+      const chapter = await tx.chapter.findFirst({
+        where: { id: chapterId, term: { course: { tenantId } } },
+        select: { id: true },
+      });
+      if (!chapter) {
+        throw new CourseNotFoundError(
+          "Không tìm thấy chương học trong không gian của bạn."
+        );
+      }
+
+      return tx.lesson.create({
+        data: {
+          chapterId: chapter.id,
+          title,
+          contentNote,
+          isFreePreview,
+          isPublished,
+          sortOrder,
+        },
+        select: LESSON_SELECT,
+      });
+    });
+  } catch (error) {
+    if (isForeignKeyNotFoundError(error)) {
+      throw new CourseNotFoundError(
+        "Không tìm thấy chương học trong không gian của bạn."
+      );
+    }
+    throw error;
+  }
+}
+
+/**
+ * Update a Lesson owned by `tenantId`.
+ */
+export async function updateLesson(
+  database: PrismaClient,
+  input: UpdateLessonInput
+): Promise<LessonRecord> {
+  const tenantId = requireTenantId(input.tenantId);
+  const lessonId = requireEntityId(
+    input.lessonId,
+    "Không tìm thấy bài học trong không gian của bạn."
+  );
+  const updates: Prisma.LessonUpdateManyMutationInput =
+    buildCommonCurriculumUpdates(input);
+
+  if (input.contentNote !== undefined) {
+    updates.contentNote = normalizeContentNote(input.contentNote);
+  }
+  if (input.isFreePreview !== undefined) {
+    updates.isFreePreview = requireBoolean(
+      input.isFreePreview,
+      "Trạng thái học thử không hợp lệ."
+    );
+  }
+
+  if (Object.keys(updates).length === 0) {
+    const existing = await database.lesson.findFirst({
+      where: { id: lessonId, chapter: { term: { course: { tenantId } } } },
+      select: LESSON_SELECT,
+    });
+    if (!existing) {
+      throw new CourseNotFoundError(
+        "Không tìm thấy bài học trong không gian của bạn."
+      );
+    }
+    return existing;
+  }
+
+  const [updated] = await database.lesson.updateManyAndReturn({
+    where: { id: lessonId, chapter: { term: { course: { tenantId } } } },
+    data: updates,
+    select: LESSON_SELECT,
+  });
+  if (!updated) {
+    throw new CourseNotFoundError(
+      "Không tìm thấy bài học trong không gian của bạn."
+    );
+  }
+  return updated;
+}
+
+/**
+ * Delete a Lesson owned by `tenantId`.
+ */
+export async function deleteLesson(
+  database: PrismaClient,
+  input: DeleteLessonInput
+): Promise<DeleteCurriculumNodeResult> {
+  const tenantId = requireTenantId(input.tenantId);
+  const lessonId = requireEntityId(
+    input.lessonId,
+    "Không tìm thấy bài học trong không gian của bạn."
+  );
+
+  const deleted = await database.lesson.deleteMany({
+    where: { id: lessonId, chapter: { term: { course: { tenantId } } } },
+  });
+  if (deleted.count === 0) {
+    throw new CourseNotFoundError(
+      "Không tìm thấy bài học trong không gian của bạn."
+    );
+  }
+  return { id: lessonId, deleted: true };
+}
+
+/**
+ * Bind an R2 lesson document key (strictly scoped to `tenants/${tenantId}/lessons/`)
+ * to a Lesson owned by `tenantId`.
+ */
+export async function addLessonDocument(
+  database: PrismaClient,
+  input: AddLessonDocumentInput
+): Promise<LessonDocumentRecord> {
+  const tenantId = requireTenantId(input.tenantId);
+  const lessonId = requireEntityId(
+    input.lessonId,
+    "Không tìm thấy bài học trong không gian của bạn."
+  );
+  const title = validateTitle(input.title, "Tên tài liệu không được để trống.");
+  const r2Key = validateLessonR2Key(tenantId, input.r2Key);
+  const allowDownload =
+    input.allowDownload === undefined
+      ? true
+      : requireBoolean(input.allowDownload, "Quyền tải tài liệu không hợp lệ.");
+  const sortOrder = validateSortOrder(input.sortOrder, 0);
+
+  try {
+    return await database.$transaction(async (tx) => {
+      const lesson = await tx.lesson.findFirst({
+        where: { id: lessonId, chapter: { term: { course: { tenantId } } } },
+        select: { id: true },
+      });
+      if (!lesson) {
+        throw new CourseNotFoundError(
+          "Không tìm thấy bài học trong không gian của bạn."
+        );
+      }
+
+      return tx.lessonDocument.create({
+        data: {
+          lessonId: lesson.id,
+          title,
+          r2Key,
+          allowDownload,
+          sortOrder,
+        },
+        select: LESSON_DOCUMENT_SELECT,
+      });
+    });
+  } catch (error) {
+    if (isForeignKeyNotFoundError(error)) {
+      throw new CourseNotFoundError(
+        "Không tìm thấy bài học trong không gian của bạn."
+      );
+    }
+    throw error;
+  }
+}
+
+/**
+ * Delete a LessonDocument owned by `tenantId`.
+ */
+export async function deleteLessonDocument(
+  database: PrismaClient,
+  input: DeleteLessonDocumentInput
+): Promise<DeleteCurriculumNodeResult> {
+  const tenantId = requireTenantId(input.tenantId);
+  const documentId = requireEntityId(
+    input.documentId,
+    "Không tìm thấy tài liệu bài học trong không gian của bạn."
+  );
+
+  const deleted = await database.lessonDocument.deleteMany({
+    where: {
+      id: documentId,
+      lesson: { chapter: { term: { course: { tenantId } } } },
+    },
+  });
+  if (deleted.count === 0) {
+    throw new CourseNotFoundError(
+      "Không tìm thấy tài liệu bài học trong không gian của bạn."
+    );
+  }
+  return { id: documentId, deleted: true };
+}
+
+/**
+ * Validate and attach a YouTube video (stored as canonical youtube-nocookie embed URL)
+ * to a Lesson owned by `tenantId`.
+ */
+export async function addLessonVideo(
+  database: PrismaClient,
+  input: AddLessonVideoInput
+): Promise<LessonVideoRecord> {
+  const tenantId = requireTenantId(input.tenantId);
+  const lessonId = requireEntityId(
+    input.lessonId,
+    "Không tìm thấy bài học trong không gian của bạn."
+  );
+  const title = validateTitle(input.title, "Tên video không được để trống.");
+  const videoId = extractYoutubeVideoId(input.youtubeUrl);
+  const embedUrl = buildYoutubeEmbedUrl(videoId);
+  const sortOrder = validateSortOrder(input.sortOrder, 0);
+
+  try {
+    return await database.$transaction(async (tx) => {
+      const lesson = await tx.lesson.findFirst({
+        where: { id: lessonId, chapter: { term: { course: { tenantId } } } },
+        select: { id: true },
+      });
+      if (!lesson) {
+        throw new CourseNotFoundError(
+          "Không tìm thấy bài học trong không gian của bạn."
+        );
+      }
+
+      const created = await tx.lessonVideo.create({
+        data: {
+          lessonId: lesson.id,
+          title,
+          youtubeUrl: embedUrl,
+          sortOrder,
+        },
+        select: LESSON_VIDEO_SELECT,
+      });
+
+      return {
+        ...created,
+        embedUrl,
+      };
+    });
+  } catch (error) {
+    if (isForeignKeyNotFoundError(error)) {
+      throw new CourseNotFoundError(
+        "Không tìm thấy bài học trong không gian của bạn."
+      );
+    }
+    throw error;
+  }
+}
+
+/**
+ * Delete a LessonVideo owned by `tenantId`.
+ */
+export async function deleteLessonVideo(
+  database: PrismaClient,
+  input: DeleteLessonVideoInput
+): Promise<DeleteCurriculumNodeResult> {
+  const tenantId = requireTenantId(input.tenantId);
+  const videoId = requireEntityId(
+    input.videoId,
+    "Không tìm thấy video bài học trong không gian của bạn."
+  );
+
+  const deleted = await database.lessonVideo.deleteMany({
+    where: {
+      id: videoId,
+      lesson: { chapter: { term: { course: { tenantId } } } },
+    },
+  });
+  if (deleted.count === 0) {
+    throw new CourseNotFoundError(
+      "Không tìm thấy video bài học trong không gian của bạn."
+    );
+  }
+  return { id: videoId, deleted: true };
+}
+
+/**
+ * Return the published curriculum tree for an ACTIVE student in an active ClassGroup
+ * and published Course, omitting raw R2 keys and masking locked chapter content.
+ */
+export async function getStudentCourseCurriculum(
+  database: PrismaClient,
+  input: { tenantId: string; userId: string; classGroupId: string }
+): Promise<StudentCourseCurriculum> {
+  const tenantId = requireTenantId(input.tenantId);
+  const classGroupId = requireEntityId(
+    input.classGroupId,
+    "Không tìm thấy lớp học trong không gian này."
+  );
+  const userId =
+    typeof input.userId === "string" ? input.userId.trim() : "";
+
+  const classGroup = await database.classGroup.findFirst({
+    where: { id: classGroupId, tenantId },
+    select: {
+      id: true,
+      tenantId: true,
+      name: true,
+      joinCode: true,
+      isActive: true,
+      course: {
+        select: {
+          id: true,
+          tenantId: true,
+          title: true,
+          slug: true,
+          description: true,
+          gradeLevel: true,
+          isPublished: true,
+        },
+      },
+    },
+  });
+
+  if (!classGroup || classGroup.course.tenantId !== tenantId) {
+    throw new CourseNotFoundError("Không tìm thấy lớp học trong không gian này.");
+  }
+
+  if (!userId) {
+    throw new CourseAccessError("Bạn không có quyền truy cập lớp học này.");
+  }
+
+  const enrollment = await database.enrollment.findFirst({
+    where: {
+      userId,
+      classGroupId: classGroup.id,
+      classGroup: { tenantId },
+      user: { tenantId },
+    },
+    select: {
+      id: true,
+      status: true,
+      user: {
+        select: {
+          id: true,
+          isActive: true,
+        },
+      },
+    },
+  });
+
+  if (!enrollment) {
+    throw new CourseAccessError("Bạn chưa tham gia lớp học này.");
+  }
+
+  if (!enrollment.user.isActive) {
+    throw new CourseAccessError("Tài khoản học sinh hiện đang bị tạm khóa.");
+  }
+
+  if (enrollment.status === EnrollmentStatus.PENDING) {
+    throw new CourseAccessError(
+      "Yêu cầu tham gia lớp học của bạn đang chờ giáo viên duyệt."
+    );
+  }
+
+  if (enrollment.status !== EnrollmentStatus.ACTIVE) {
+    throw new CourseAccessError(
+      "Quyền học tập của bạn tại lớp học này hiện đang tạm khóa."
+    );
+  }
+
+  if (!classGroup.isActive) {
+    throw new CourseAccessError("Lớp học này hiện đang tạm đóng.");
+  }
+
+  if (!classGroup.course.isPublished) {
+    throw new CourseAccessError("Khóa học này chưa được phát hành.");
+  }
+
+  const terms = await database.term.findMany({
+    where: {
+      courseId: classGroup.course.id,
+      course: { tenantId },
+      isPublished: true,
+    },
+    orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
+    select: {
+      id: true,
+      title: true,
+      sortOrder: true,
+      createdAt: true,
+      chapters: {
+        where: { isPublished: true },
+        orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
+        select: {
+          id: true,
+          title: true,
+          sortOrder: true,
+          unlockLocked: true,
+          isFreePreview: true,
+          createdAt: true,
+          lessons: {
+            where: { isPublished: true },
+            orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
+            select: {
+              id: true,
+              title: true,
+              contentNote: true,
+              isFreePreview: true,
+              sortOrder: true,
+              createdAt: true,
+              documents: {
+                orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
+                select: {
+                  id: true,
+                  title: true,
+                  allowDownload: true,
+                  sortOrder: true,
+                  createdAt: true,
+                },
+              },
+              videos: {
+                orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
+                select: {
+                  id: true,
+                  title: true,
+                  youtubeUrl: true,
+                  sortOrder: true,
+                  createdAt: true,
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+  });
+
+  return {
+    classGroup: {
+      id: classGroup.id,
+      name: classGroup.name,
+      joinCode: classGroup.joinCode,
+    },
+    course: {
+      id: classGroup.course.id,
+      title: classGroup.course.title,
+      slug: classGroup.course.slug,
+      description: classGroup.course.description,
+      gradeLevel: classGroup.course.gradeLevel,
+    },
+    terms: terms.map((term) => ({
+      id: term.id,
+      title: term.title,
+      sortOrder: term.sortOrder,
+      createdAt: term.createdAt,
+      chapters: term.chapters.map((chapter) => {
+        const isLocked = chapter.unlockLocked === true;
+        return {
+          id: chapter.id,
+          title: chapter.title,
+          sortOrder: chapter.sortOrder,
+          isLocked,
+          unlockLocked: isLocked,
+          isFreePreview: chapter.isFreePreview,
+          createdAt: chapter.createdAt,
+          lessons: chapter.lessons.map((lesson) => ({
+            id: lesson.id,
+            title: lesson.title,
+            contentNote: isLocked ? null : lesson.contentNote,
+            isFreePreview: lesson.isFreePreview,
+            sortOrder: lesson.sortOrder,
+            createdAt: lesson.createdAt,
+            documents: isLocked
+              ? []
+              : lesson.documents.map((doc) => ({
+                  id: doc.id,
+                  title: doc.title,
+                  allowDownload: doc.allowDownload,
+                  sortOrder: doc.sortOrder,
+                  createdAt: doc.createdAt,
+                })),
+            videos: isLocked
+              ? []
+              : lesson.videos.map((video) => ({
+                  id: video.id,
+                  title: video.title,
+                  embedUrl: buildYoutubeEmbedUrl(video.youtubeUrl),
+                  sortOrder: video.sortOrder,
+                  createdAt: video.createdAt,
+                })),
+          })),
+        };
+      }),
+    })),
+  };
+}
+
+/**
+ * Authorize access to a LessonDocument inside `tenantId` and return a short-lived
+ * tenant-scoped R2 presigned download URL.
+ */
+export async function getAuthorizedLessonDocumentUrl(
+  database: PrismaClient,
+  input: {
+    tenantId: string;
+    userId: string;
+    role: UserRole;
+    documentId: string;
+  }
+): Promise<AuthorizedLessonDocumentUrlResult> {
+  const tenantId = requireTenantId(input.tenantId);
+  const documentId = requireEntityId(
+    input.documentId,
+    "Không tìm thấy tài liệu bài học."
+  );
+
+  const doc = await database.lessonDocument.findFirst({
+    where: {
+      id: documentId,
+      lesson: {
+        chapter: {
+          term: {
+            course: {
+              tenantId,
+            },
+          },
+        },
+      },
+    },
+    select: {
+      id: true,
+      title: true,
+      r2Key: true,
+      allowDownload: true,
+      lesson: {
+        select: {
+          id: true,
+          isPublished: true,
+          chapter: {
+            select: {
+              id: true,
+              isPublished: true,
+              unlockLocked: true,
+              term: {
+                select: {
+                  id: true,
+                  isPublished: true,
+                  course: {
+                    select: {
+                      id: true,
+                      tenantId: true,
+                      isPublished: true,
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+  });
+
+  if (!doc || doc.lesson.chapter.term.course.tenantId !== tenantId) {
+    throw new CourseNotFoundError("Không tìm thấy tài liệu bài học.");
+  }
+
+  if (input.role !== UserRole.TEACHER) {
+    if (input.role !== UserRole.STUDENT) {
+      throw new CourseAccessError("Bạn không có quyền truy cập tài liệu này.");
+    }
+
+    const userId =
+      typeof input.userId === "string" ? input.userId.trim() : "";
+    if (!userId) {
+      throw new CourseAccessError("Bạn không có quyền truy cập tài liệu này.");
+    }
+
+    const lesson = doc.lesson;
+    const chapter = lesson.chapter;
+    const term = chapter.term;
+    const course = term.course;
+
+    const activeEnrollment = await database.enrollment.findFirst({
+      where: {
+        userId,
+        status: EnrollmentStatus.ACTIVE,
+        user: {
+          tenantId,
+          isActive: true,
+        },
+        classGroup: {
+          tenantId,
+          courseId: course.id,
+          isActive: true,
+        },
+      },
+      select: { id: true },
+    });
+
+    if (!activeEnrollment) {
+      throw new CourseAccessError(
+        "Bạn cần là học sinh đang theo học lớp của khóa học này để xem tài liệu."
+      );
+    }
+
+    if (
+      !course.isPublished ||
+      !term.isPublished ||
+      !chapter.isPublished ||
+      !lesson.isPublished
+    ) {
+      throw new CourseAccessError(
+        "Tài liệu này hiện chưa được mở cho học sinh."
+      );
+    }
+
+    if (chapter.unlockLocked) {
+      throw new CourseAccessError("Chương học này đang bị khóa.");
+    }
+  }
+
+  const safeKey = validateLessonR2Key(tenantId, doc.r2Key);
+  const url = await createPresignedDownloadUrlForTenant(tenantId, safeKey);
+  return {
+    url,
+    allowDownload: doc.allowDownload,
+    title: doc.title,
+  };
+}
