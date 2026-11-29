@@ -36,3 +36,4 @@ next-env.d.ts
 # local pglite & superpowers scratch
 /.pglite-data/
 /.superpowers/
+/.worktrees/
