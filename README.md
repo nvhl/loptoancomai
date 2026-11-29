@@ -30,17 +30,18 @@ Hệ thống Website **Dạy học, Chấm bài chuẩn GDPT 2018, Quản lý H�
 
 ---
 
-## 2. Lộ trình 6 Phase & Trạng thái hiện tại
+## 2. Lộ trình Triển khai & Trạng thái hiện tại
 
 | Phase | Nội dung chính | Trạng thái |
 |---|---|---|
 | **Phase 1** | Nền móng, Prisma Schema trọn gói (19 models, 9 enums), Auth SĐT + Google OAuth, giới hạn 2 thiết bị HS, R2 Presigned Storage | **Hoàn tất** (`main`) |
 | **Phase 1.5** | Multi-Tenant Isolation (3 tầng resolve, `CHECK` + partial index PostgreSQL, R2 namespace) & Cổng `/super-admin` | **Hoàn tất** (`main` — 14/14 test files, 112/112 tests pass) |
 | **Phase 2** | Khóa học (`Course`), Lớp/Ca (`ClassGroup`), Mã lớp, Duyệt HS, Import Excel, Reset MK & Cây Học liệu (`Term → Chapter → Lesson`) | **Hoàn tất** (`main` — 19/19 test files, 148/148 tests pass) |
-| **Phase 3** | Tạo đề nhanh từ PDF, Regex Parser đáp án & Bộ chấm điểm chuẩn GDPT 2018 (Phần I–III, khóa đáp án chéo giữa các ca) | **Đã có Plan** (sẵn sàng triển khai) |
-| **Phase 4** | Phòng thi 2 khung, Đồng hồ 2 pha (bù giờ tự luận), Miễn trừ Camera & Giao diện Cô chấm tự luận 3 cột | Chờ triển khai |
+| **Phase 3** | Tạo đề nhanh từ PDF, Regex Parser đáp án, Bộ chấm điểm GDPT 2018, Khóa đáp án chéo ca, Ngưỡng đạt `ON_PASS_OR_MAX_ATTEMPTS` & Đề thi thử Freemium | **Đã có Plan** (sẵn sàng triển khai) |
+| **Phase 4** | Phòng thi 2 khung, Đồng hồ 2 pha (bù giờ tự luận), Nút `±` Phần III, Thanh tiến độ dính đáy mobile, Miễn trừ Camera & Chấm tự luận 3 cột | Chờ triển khai |
 | **Phase 5** | Học phí VietQR đa tài khoản (`FIXED` / `ROTATE_BY_CAP` ghim 72h), duyệt bill 1-click & Paywall mở khóa học liệu | Chờ triển khai |
-| **Phase 6** | Trang chủ thương hiệu Cô giáo, Bảng vàng, Đề thi thử thu Leads, Phiếu điểm ảnh Zalo, Xuất Excel & Docker Compose VPS | Chờ triển khai |
+| **Phase 5.5** | Điểm danh Lớp Offline (`ClassSession` / `AttendanceRecord`), Lịch học tuần (`scheduleText`), Gắn bài học bù, Cảnh báo vắng & Copy báo vắng Zalo | Chờ triển khai |
+| **Phase 6** | Trang chủ thương hiệu (KPI, Lịch học, Bảng vàng che tên, Bảng tin ảnh lớp, QR Zalo/Map), Thi thử Freemium, Tiến bộ HS, Phiếu điểm Zalo, Excel & Docker VPS | Chờ triển khai |
 
 ---
 

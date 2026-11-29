@@ -2,9 +2,9 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Xây dựng trọn vẹn phân hệ Tạo đề thi nhanh bằng PDF/Ảnh trên Cloudflare R2, Công cụ dán nhanh đáp án bằng Regex cho 3 phần trắc nghiệm GDPT 2018 + khai báo câu tự luận Phần IV, Bộ chấm điểm tự động chuẩn GDPT 2018 (Phần I/II lũy tiến/III chuẩn hóa số), Lịch thi ghi đè theo từng ca (`ClassExamOverride`), Khóa đáp án/lời giải chống lộ chéo ca (`AFTER_ALL_GROUPS_CLOSE` + bù giờ tự luận), và Giao diện Cô giáo `/admin/exams/*` tách biệt 100% theo `tenantId`.
+**Goal:** Xây dựng trọn vẹn phân hệ Tạo đề thi nhanh bằng PDF/Ảnh trên Cloudflare R2, Công cụ dán nhanh đáp án bằng Regex cho 3 phần trắc nghiệm GDPT 2018 + khai báo câu tự luận Phần IV, Bộ chấm điểm tự động chuẩn GDPT 2018 (Phần I/II lũy tiến/III chuẩn hóa số), Lịch thi ghi đè theo từng ca (`ClassExamOverride`), Khóa đáp án/lời giải chống lộ chéo ca (`AFTER_ALL_GROUPS_CLOSE` + bù giờ tự luận), Chế độ luyện tập đạt điểm chuẩn mới mở lời giải (`passScore` + `ON_PASS_OR_MAX_ATTEMPTS`), cấu hình Đề thi thử Freemium (`isPublicTrial`) và Giao diện Cô giáo `/admin/exams/*` tách biệt 100% theo `tenantId`.
 
-**Architecture:** Toàn bộ nghiệp vụ đề thi và chấm điểm đặt trong `src/modules/exams/*` (`errors.ts`, `schema.ts`, `parser.ts`, `grading.ts`, `schedule.ts`, `service.ts`), tách rời hoàn toàn khỏi HTTP routes và UI để kiểm thử trực tiếp trên Vitest + PGlite PostgreSQL. Tệp PDF/ảnh đề gốc (`EXAM_PDF` -> `tenants/<tenantId>/exams/...`) và lời giải (`SOLUTION_PDF` -> `tenants/<tenantId>/solutions/...`) đi thẳng lên Cloudflare R2 qua `/api/storage/presign`, đồng thời tái sử dụng `extractYoutubeVideoId` / `buildYoutubeEmbedUrl` từ `@/modules/courses/youtube` và `requireTeacherApiSession` / `requireTenantApiSession` từ `@/modules/tenant/api-auth`. Mọi màn hình giao diện trong `src/app/(admin)/admin/exams/**` tuân thủ **Rule #9** trong `AGENTS.md` (`impeccable`, `ui-ux-pro-max`, `unslop` / `design-taste-frontend`) và nối mạch mượt với hệ thiết kế học thuật ấm (`#F8F7F4`, `#F2F0EA`, `#E4E3DD`, `#1D4ED8`) của Phase 2.
+**Architecture:** Toàn bộ nghiệp vụ đề thi và chấm điểm đặt trong `src/modules/exams/*` (`errors.ts`, `schema.ts`, `parser.ts`, `grading.ts`, `schedule.ts`, `service.ts`), tách rời hoàn toàn hoàn toàn khỏi HTTP routes và UI để kiểm thử trực tiếp trên Vitest + PGlite PostgreSQL. Bổ sung migration SQL tăng dần `0002_exam_pass_score_and_reveal_rule` cho `Exam.passScore` + `SolutionRevealRule.ON_PASS_OR_MAX_ATTEMPTS` và nâng cấp `scripts/dev-db.ts` + `tests/setup/global-db.ts` để chạy tuần tự mọi migration SQL. Tệp PDF/ảnh đề gốc (`EXAM_PDF` -> `tenants/<tenantId>/exams/...`) và lời giải (`SOLUTION_PDF` -> `tenants/<tenantId>/solutions/...`) đi thẳng lên Cloudflare R2 qua `/api/storage/presign`, đồng thời tái sử dụng `extractYoutubeVideoId` / `buildYoutubeEmbedUrl` từ `@/modules/courses/youtube` và `requireTeacherApiSession` / `requireTenantApiSession` từ `@/modules/tenant/api-auth`. Mọi màn hình giao diện trong `src/app/(admin)/admin/exams/**` tuân thủ **Rule #9** trong `AGENTS.md` (`impeccable`, `ui-ux-pro-max`, `unslop` / `design-taste-frontend`) và nối mạch mượt với hệ thiết kế học thuật ấm (`#F8F7F4`, `#F2F0EA`, `#E4E3DD`, `#1D4ED8`) của Phase 2.
 
 **Tech Stack:** Next.js 15 (`--turbopack`, App Router, TypeScript strict), React 19, Prisma 6 (`@prisma/client`), Zod 3, Tailwind CSS v4, `lucide-react`, Cloudflare R2 (`@aws-sdk/s3-request-presigner`), Vitest 3.
 
@@ -13,7 +13,7 @@
 ## Global Constraints
 
 - Mọi truy vấn và cập nhật dữ liệu (`Exam`, `ClassExamOverride`, `Course`, `Lesson`, `ClassGroup`) **bắt buộc khóa theo `tenantId`**.
-- Không sửa `prisma/schema.prisma` (toàn bộ model `Exam`, `ClassExamOverride` và enum `ExamMode`, `SolutionRevealRule`, `TrueFalseScoringMode` đã khóa sẵn từ Phase 1.5).
+- Chỉ bổ sung tối thiểu `SolutionRevealRule.ON_PASS_OR_MAX_ATTEMPTS` và `Exam.passScore` qua migration mới `prisma/migrations/0002_exam_pass_score_and_reveal_rule/migration.sql` (không sửa đè `0001_init_core_schema`); cập nhật `scripts/dev-db.ts` và `tests/setup/global-db.ts` để tự áp dụng tuần tự toàn bộ `prisma/migrations/*/migration.sql`.
 - Không parse `.docx` và không trộn/đảo câu hỏi hoặc đáp án; giữ nguyên PDF/ảnh đề gốc.
 - `examPdfKey` bắt buộc mang tiền tố `tenants/${tenantId}/exams/`; `solutionPdfKey` (nếu có) bắt buộc mang tiền tố `tenants/${tenantId}/solutions/`. Kiểm tra qua `createPresignedDownloadUrlForTenant(tenantId, key)` trước khi cấp URL xem.
 - Tuyệt đối không lộ `answerKeyJson`, `solutionPdfKey`/`solutionPdfUrl`, hoặc `solutionYoutubeUrl`/`embedUrl` về phía học sinh trước khi `evaluateSolutionRevealAccess` trả về `canReveal === true` (đã cộng `essayUploadGraceMinutes` khi đề có Phần IV).
@@ -33,6 +33,10 @@
 
 ## File Structure (Phase 3)
 
+- **Modify (Schema & Migration Runner):**
+  - `prisma/schema.prisma` — Thêm `ON_PASS_OR_MAX_ATTEMPTS` vào `SolutionRevealRule` và `passScore Float?` vào `Exam`
+  - `prisma/migrations/0002_exam_pass_score_and_reveal_rule/migration.sql` — Migration SQL cho enum & cột mới
+  - `scripts/dev-db.ts` & `tests/setup/global-db.ts` — Tự động chạy tuần tự các file `prisma/migrations/*/migration.sql` (đã sắp theo tên)
 - **Create (Modules & Tests):**
   - `src/modules/exams/errors.ts` — Lớp lỗi nghiệp vụ (`ExamError`, `ExamNotFoundError`, `ExamAccessError`, `ExamValidationError`, `examErrorResponse`)
   - `src/modules/exams/schema.ts` — Zod schemas & chuẩn hóa dữ liệu cho `questionsSchemaJson`, `answerKeyJson`, `StudentAnswersPayload`, `computeTotalMaxScore`, `hasPart4Questions`
@@ -60,9 +64,11 @@
 
 ---
 
-### Task 1: Lỗi nghiệp vụ, Lược đồ JSON Đề thi (`schema.ts`) & Regex Parser Đáp án (`parser.ts`)
+### Task 1: Migration `passScore` / `ON_PASS_OR_MAX_ATTEMPTS`, Lỗi nghiệp vụ, Lược đồ JSON Đề thi (`schema.ts`) & Regex Parser Đáp án (`parser.ts`)
 
 **Files:**
+- Modify: `prisma/schema.prisma`, `scripts/dev-db.ts`, `tests/setup/global-db.ts`
+- Create: `prisma/migrations/0002_exam_pass_score_and_reveal_rule/migration.sql`
 - Create: `src/modules/exams/errors.ts`
 - Create: `src/modules/exams/schema.ts`
 - Create: `src/modules/exams/parser.ts`
@@ -99,20 +105,20 @@ Viết test cases cho:
 Run: `npm test -- tests/modules/exams/parser.test.ts`
 Expected: FAIL do chưa có `src/modules/exams/*`.
 
-- [ ] **Step 3: Triển khai `src/modules/exams/errors.ts`, `src/modules/exams/schema.ts`, `src/modules/exams/parser.ts`**
+- [ ] **Step 3: Cập nhật `prisma/schema.prisma` + migration `0002` + migration runner và triển khai `src/modules/exams/{errors,schema,parser}.ts`**
 
-Xây dựng lớp lỗi chuẩn nhất quán với `courses/errors.ts`, Zod schemas kiểm tra chặt chẽ `questionsSchema` & `answerKey`, và 3 hàm regex parser xử lý sạch khoảng trắng/dấu câu tiếng Việt.
+Thêm `ON_PASS_OR_MAX_ATTEMPTS` vào `SolutionRevealRule`, thêm `passScore Float?` vào `Exam`, tạo `prisma/migrations/0002_exam_pass_score_and_reveal_rule/migration.sql`, cập nhật `scripts/dev-db.ts` & `tests/setup/global-db.ts` đọc tất cả thư mục con trong `prisma/migrations/` theo thứ tự (lưu ý `scripts/dev-db.ts` theo dõi migration đã chạy hoặc chạy `ALTER TYPE ... ADD VALUE IF NOT EXISTS` / `ADD COLUMN IF NOT EXISTS` an toàn khi restart PGlite local), chạy `npx prisma generate`. Xây dựng lớp lỗi chuẩn nhất quán với `courses/errors.ts`, Zod schemas kiểm tra chặt chẽ `questionsSchema` & `answerKey`, và 3 hàm regex parser xử lý sạch khoảng trắng/dấu câu tiếng Việt.
 
 - [ ] **Step 4: Chạy test xác nhận GREEN và `npx tsc --noEmit`**
 
-Run: `npm test -- tests/modules/exams/parser.test.ts && npx tsc --noEmit`
+Run: `npm test -- tests/modules/exams/parser.test.ts tests/db/schema.test.ts && npx tsc --noEmit`
 Expected: PASS toàn bộ.
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add src/modules/exams/errors.ts src/modules/exams/schema.ts src/modules/exams/parser.ts tests/modules/exams/parser.test.ts
-git commit -m "feat(exams): add exam schemas, error helpers, and 3-part regex answer key parser"
+git add prisma/ scripts/dev-db.ts tests/setup/global-db.ts src/modules/exams/errors.ts src/modules/exams/schema.ts src/modules/exams/parser.ts tests/modules/exams/parser.test.ts
+git commit -m "feat(exams): add passScore migration, exam schemas, error helpers, and 3-part regex parser"
 ```
 
 ---
@@ -179,11 +185,12 @@ git commit -m "feat(exams): implement GDPT 2018 objective grading engine (Parts 
   - `export interface ExamWindowInput { openAt: Date | null; closeAt: Date | null; essayUploadGraceMinutes: number; hasPart4: boolean; mode: ExamMode; }`
   - `export interface ClassGroupOverrideSnapshot { classGroupId: string; isActive: boolean; overrideOpenAt: Date | null; overrideCloseAt: Date | null; isHidden: boolean; }`
   - `export function resolveClassExamWindow(exam: { openAt: Date | null; closeAt: Date | null }, override?: { openAt: Date | null; closeAt: Date | null; isHidden: boolean } | null, now?: Date): { openAt: Date | null; closeAt: Date | null; isHidden: boolean; availability: "HIDDEN" | "BEFORE_OPEN" | "OPEN" | "CLOSED" }`
-  - `export function evaluateSolutionRevealAccess(input: { exam: ExamWindowInput & { isPublished: boolean; solutionRevealRule: SolutionRevealRule }; targetClassGroupId?: string | null; classGroupSnapshots: ClassGroupOverrideSnapshot[]; now?: Date }): { canReveal: boolean; revealAt: Date | null; reason: "UNPUBLISHED" | "MANUAL_LOCKED" | "IMMEDIATELY" | "BEFORE_CLOSE_WINDOW" | "MISSING_CLOSE_TIME" | "ALL_GROUPS_CLOSED" | "OWN_GROUP_CLOSED" }`
+  - `export function evaluateSolutionRevealAccess(input: { exam: ExamWindowInput & { isPublished: boolean; solutionRevealRule: SolutionRevealRule; passScore: number | null; maxAttempts: number }; targetClassGroupId?: string | null; classGroupSnapshots: ClassGroupOverrideSnapshot[]; attemptProgress?: { latestOrBestScore: number | null; attemptsUsed: number } | null; now?: Date }): { canReveal: boolean; revealAt: Date | null; reason: "UNPUBLISHED" | "MANUAL_LOCKED" | "IMMEDIATELY" | "BEFORE_CLOSE_WINDOW" | "MISSING_CLOSE_TIME" | "ALL_GROUPS_CLOSED" | "OWN_GROUP_CLOSED" | "PASS_SCORE_MET" | "MAX_ATTEMPTS_EXHAUSTED" | "PASS_OR_ATTEMPTS_REQUIRED" }`
     - Quy tắc bắt buộc:
       - Chưa phát hành (`!isPublished`) → `{ canReveal: false, revealAt: null, reason: "UNPUBLISHED" }`.
       - `MANUAL` → `{ canReveal: false, revealAt: null, reason: "MANUAL_LOCKED" }` (chỉ mở khi cô chuyển sang `IMMEDIATELY`).
       - `IMMEDIATELY` → `{ canReveal: true, revealAt: null, reason: "IMMEDIATELY" }`.
+      - `ON_PASS_OR_MAX_ATTEMPTS` (cho bài luyện tập `PRACTICE`): kiểm tra `attemptProgress`: nếu `(exam.passScore !== null && attemptProgress?.latestOrBestScore !== null && attemptProgress.latestOrBestScore >= exam.passScore)` → `{ canReveal: true, revealAt: null, reason: "PASS_SCORE_MET" }`; nếu `(attemptProgress && attemptProgress.attemptsUsed >= exam.maxAttempts)` → `{ canReveal: true, revealAt: null, reason: "MAX_ATTEMPTS_EXHAUSTED" }`; ngược lại trả `{ canReveal: false, revealAt: null, reason: "PASS_OR_ATTEMPTS_REQUIRED" }`.
       - Cộng thêm `graceMs = (exam.hasPart4 ? Math.max(0, exam.essayUploadGraceMinutes) : 0) * 60_000` vào mốc `closeAt`.
       - `AFTER_OWN_GROUP_CLOSE`: lấy `effectiveCloseAt` của `targetClassGroupId` (hoặc `exam.closeAt` nếu đề tự do); nếu `null` → `MISSING_CLOSE_TIME` (`canReveal: false`); ngược lại so sánh `now >= effectiveCloseAt + graceMs`.
       - `AFTER_ALL_GROUPS_CLOSE` (**Review Focus #3**): xét mọi `ClassGroup` đang `isActive` và không `isHidden` trong `classGroupSnapshots`; nếu danh sách khác rỗng và **bất kỳ** lớp nào có `effectiveCloseAt === null` → `MISSING_CLOSE_TIME` (`canReveal: false`, fail-closed!); ngược lại `latestCloseAt = max(effectiveCloseAt)`, `revealAt = latestCloseAt + graceMs`, chỉ `canReveal: true` khi `now >= revealAt`.
@@ -196,7 +203,8 @@ Kiểm thử:
    - Khóa có Ca A (`closeAt = 10:00`) và Ca B (`closeAt = 11:00`), đề có Phần IV + `essayUploadGraceMinutes = 5`: lúc `10:30` và `11:04` phải trả `canReveal: false`, `revealAt = 11:05`; lúc `11:05` trả `canReveal: true`.
    - Khóa có Ca A (`closeAt = 10:00`) và Ca B (`closeAt = null`, `isHidden = false`): phải fail-closed (`canReveal: false`, `reason: "MISSING_CLOSE_TIME"`).
    - Nếu Ca B bị đặt `isHidden = true`, Ca A (`10:00` + `5p`) được mở ở `10:05`.
-3. `AFTER_OWN_GROUP_CLOSE`, `MANUAL`, `IMMEDIATELY`, và `!isPublished`.
+3. `ON_PASS_OR_MAX_ATTEMPTS`: với `passScore = 8`, `maxAttempts = 3` → lượt 1 đạt `6.0` trả `canReveal: false` (`PASS_OR_ATTEMPTS_REQUIRED`); lượt 2 đạt `8.0` trả `canReveal: true` (`PASS_SCORE_MET`); hoặc lượt 3 đạt `5.5` trả `canReveal: true` (`MAX_ATTEMPTS_EXHAUSTED`).
+4. `AFTER_OWN_GROUP_CLOSE`, `MANUAL`, `IMMEDIATELY`, và `!isPublished`.
 
 - [ ] **Step 2: Chạy test xác nhận RED**
 
@@ -236,7 +244,7 @@ git commit -m "feat(exams): add class exam schedule overrides and cross-group so
 **Interfaces:**
 - Consumes: `db`, `requireTeacherApiSession`, `requireTenantApiSession`, `parseRequiredJson`, `extractYoutubeVideoId`, `buildYoutubeEmbedUrl`, `createPresignedDownloadUrlForTenant`, `validateExamQuestionsAndKey`, `resolveClassExamWindow`, `evaluateSolutionRevealAccess`.
 - Produces (`src/modules/exams/service.ts`):
-  - `export async function createExam(db, input)` (kiểm tra `tenantId`; kiểm tra `examPdfKey` bắt đầu bằng `tenants/${tenantId}/exams/` và `solutionPdfKey` bằng `tenants/${tenantId}/solutions/`; chuẩn hóa `solutionYoutubeUrl` qua `extractYoutubeVideoId` nếu có; xác thực `courseId`/`lessonId` thuộc đúng `tenantId` và khớp nhau; kiểm tra `openAt < closeAt`; tính `totalMaxScore` qua `validateExamQuestionsAndKey`).
+  - `export async function createExam(db, input)` (kiểm tra `tenantId`; kiểm tra `examPdfKey` bắt đầu bằng `tenants/${tenantId}/exams/` và `solutionPdfKey` bằng `tenants/${tenantId}/solutions/`; chuẩn hóa `solutionYoutubeUrl` qua `extractYoutubeVideoId` nếu có; xác thực `courseId`/`lessonId` thuộc đúng `tenantId` và khớp nhau; kiểm tra `openAt < closeAt`; tính `totalMaxScore` qua `validateExamQuestionsAndKey`; nếu `solutionRevealRule === "ON_PASS_OR_MAX_ATTEMPTS"` bắt buộc `mode === "PRACTICE"` và `0 < passScore <= totalMaxScore`).
   - `export async function listTeacherExams(db, tenantId, filters?)` & `export async function getTeacherExamDetail(db, { tenantId, examId })` (kèm `course`, `lesson`, danh sách `classOverrides` + tất cả `classGroups` của khóa để cô cấu hình lệch ca).
   - `export async function updateExam(db, input)` & `export async function deleteExam(db, { tenantId, examId })`.
   - `export async function upsertClassExamOverrides(db, { tenantId, examId, overrides })` (kiểm tra mọi `classGroupId` thuộc đúng `exam.courseId` & `tenantId`, `openAt < closeAt`, thực thi trong `$transaction`).
@@ -298,7 +306,7 @@ git commit -m "feat(exams): add tenant-scoped exam service, class overrides, and
   - `/admin/exams`: Danh sách đề thi, lọc theo Khóa học / Chế độ (`PRACTICE` / `TIMED_EXAM`) / Thi thử công khai / tìm kiếm, thẻ thống kê nhanh & nút tạo đề.
   - `/admin/exams/new` & `/admin/exams/[examId]`:
     - **Khung trái:** Upload PDF/ảnh đề gốc thẳng lên Cloudflare R2 + xem trước trực tiếp (PDF iframe / ảnh), kèm khu vực upload PDF lời giải & nhập link YouTube chữa đề.
-    - **Khung phải:** Cấu hình thông tin đề (gắn Khóa học → Bài học hoặc Đề thi thử độc lập), chế độ thời gian, bù giờ tự luận, chống gian lận & quy tắc mở lời giải; **Công cụ dán nhanh Regex đáp án 3 phần** + **Lưới đáp án tương tác** (Phần I A/B/C/D, Phần II 4 ý Đ/S, Phần III đáp án ngắn, Phần IV câu tự luận + điểm); và **Bảng ghi đè lịch mở/đóng theo Ca học (`ClassOverridesPanel`)** hiển thị rõ mốc mở đáp án chung khi chọn `AFTER_ALL_GROUPS_CLOSE`.
+    - **Khung phải:** Cấu hình thông tin đề (gắn Khóa học → Bài học hoặc Đề thi thử Freemium độc lập `isPublicTrial`), chế độ thời gian, bù giờ tự luận, chống gian lận, quy tắc mở lời giải & ô nhập `passScore` (khi chọn `ON_PASS_OR_MAX_ATTEMPTS`); **Công cụ dán nhanh Regex đáp án 3 phần** + **Lưới đáp án tương tác** (Phần I A/B/C/D, Phần II 4 ý Đ/S, Phần III đáp án ngắn, Phần IV câu tự luận + điểm); và **Bảng ghi đè lịch mở/đóng theo Ca học (`ClassOverridesPanel`)** hiển thị rõ mốc mở đáp án chung khi chọn `AFTER_ALL_GROUPS_CLOSE`.
 
 - [ ] **Step 1: Đọc & áp dụng các skill UI (`impeccable`, `ui-ux-pro-max`, `design-taste-frontend`)**
 

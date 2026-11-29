@@ -111,20 +111,27 @@ Trong khuôn khổ stack **Next.js (TypeScript) + PostgreSQL (Prisma) + Tailwind
   - Cô chỉ cần tải tài liệu lý thuyết, video và đề kiểm tra **1 lần duy nhất** vào `Course`.
   - Nếu một khối cô chỉ dạy 1 lớp duy nhất, khi tạo Khóa học hệ thống tự tạo sẵn 1 `ClassGroup` mặc định để cô không phải thao tác 2 lần.
 - **`ClassGroup` (Lớp / Ca học — VD: *"Toán 12 - Ca A (T2-T5)"*, *"Toán 12 - Ca B (T3-T6)"*):**
-  - Thuộc về 1 `Course`, quản lý riêng: danh sách học sinh (`Enrollment`), `joinCode`, chế độ thu học phí (`billingMode`), cấu hình tài khoản ngân hàng nhận phí, và lịch mở/đóng đề riêng cho từng ca (`ClassExamOverride`).
+  - Thuộc về 1 `Course`, quản lý riêng: danh sách học sinh (`Enrollment`), `joinCode`, lịch học cố định hàng tuần (`scheduleText`, VD *"Thứ 2 & Thứ 5 · 17:30–19:30 · Phòng 2"* để hiển thị lên trang chủ tuyển sinh và gắn điểm danh offline), chế độ thu học phí (`billingMode`), cấu hình tài khoản ngân hàng nhận phí, và lịch mở/đóng đề riêng cho từng ca (`ClassExamOverride`).
   - **Kế thừa & Ghi đè lịch làm đề (`ClassExamOverride`):** Mặc định mọi `ClassGroup` thuộc cùng `Course` dùng chung cấu hình của `Exam` gốc (tiện cho kỳ thi thử chung toàn khối 300–500 em cùng tối Chủ nhật). Khi các ca học lệch ngày (Ca A kiểm tra tối Thứ 2, Ca B kiểm tra tối Thứ 3), cô có thể đặt `openAt`, `closeAt` hoặc bật/tắt ẩn hiện riêng cho từng `ClassGroup` ngay trên màn hình cài đặt đề.
-  - **Chống lộ đáp án chéo giữa các ca:** Khi đề dùng chế độ mở đáp án sau giờ đóng (`AFTER_CLOSE`), cô chọn được phạm vi khóa:
+  - **Chống lộ đáp án chéo giữa các ca & chế độ đạt chuẩn mới mở lời giải:** Khi đề dùng chế độ mở đáp án sau giờ đóng (`AFTER_CLOSE`), hoặc khi dùng chế độ luyện tập theo ngưỡng đạt (`ON_PASS_OR_MAX_ATTEMPTS`), cô chọn được phạm vi khóa:
     - `AFTER_ALL_GROUPS_CLOSE` *(Mặc định an toàn khi các ca thi lệch giờ)*: Chỉ mở đáp án & lời giải sau khi ca thi muộn nhất của đề đó đã kết thúc (bao gồm cả thời gian bù giờ nộp ảnh tự luận).
     - `AFTER_OWN_GROUP_CLOSE`: Mở ngay khi ca học của học sinh đó đóng đề (dùng khi các ca thi đồng loạt cùng giờ).
+    - `ON_PASS_OR_MAX_ATTEMPTS` *(Cho bài `PRACTICE` / BTVN)*: Cô đặt điểm chuẩn Đạt (`passScore`, VD `8.0/10`) và số lượt tối đa (`maxAttempts`). Học sinh nộp bài thấy ngay điểm & câu đúng/sai, nhưng chỉ được mở đáp án đúng & lời giải chi tiết khi đạt `>= passScore` hoặc đã dùng hết `maxAttempts` (tránh bấm bừa 1 lượt để chép đáp án).
 
-### 5.3. Thương hiệu, Trang chủ công khai & Kho đề thi thử miễn phí
+### 5.3. Thương hiệu, Trang chủ công khai & Kho đề thi thử Freemium
 
-- **Cấu hình thương hiệu (`SiteSetting` — gắn 1-1 theo `tenantId`):** Tên thương hiệu/Lớp học, Logo, Ảnh chân dung & Tiểu sử cô giáo, Thông báo chiêu sinh, Số Zalo/Facebook liên hệ, Tông màu chủ đạo của riêng cô đó.
+- **Cấu hình thương hiệu (`SiteSetting` — gắn 1-1 theo `tenantId`):** Tên thương hiệu/Lớp học, Logo, Ảnh chân dung & Tiểu sử cô giáo, Thông báo chiêu sinh, Số Zalo/Facebook liên hệ, ảnh QR Zalo, link/tọa độ Google Map lớp offline, các chỉ số thành tích nổi bật (KPI), danh mục tài liệu miễn phí theo khối, và Tông màu chủ đạo của riêng cô đó.
 - **Trang chủ công khai (`/`):**
-  1. Hồ sơ cô giáo & thành tích giảng dạy.
-  2. Danh sách các Lớp/Khóa đang tuyển sinh (nút Đăng ký tham gia).
-  3. **Bảng vàng vinh danh:** Gồm Top N học sinh điểm cao từ các kỳ thi được cô chọn hiển thị công khai (gộp xuyên các ca học cùng khối hoặc từng lớp) và danh sách vinh danh thủ công (học sinh các khóa trước).
-  4. **Kho đề thi thử miễn phí:** `[Builder's Call]` Cho phép `Exam.lessonId` và `Exam.courseId` nhận giá trị `null` để cô tạo các đề thi thử tuyển sinh độc lập ngoài cây Khóa học trả phí (hoặc bật cờ `isPublicTrial = true` cho bất kỳ đề nào). Khách truy cập đăng ký/đăng nhập nhanh tài khoản miễn phí để thi thử; thông tin SĐT/Họ tên/Khối của các em tự động gom vào danh sách **"Học sinh thi thử (Tiềm năng)"** trong Admin.
+  1. Hồ sơ cô giáo, thành tích giảng dạy & khối **Con số nổi bật (KPI)** (năm kinh nghiệm, số HS đỗ trường chuyên/điểm cao, điểm trung bình...).
+  2. Danh sách các Lớp/Khóa đang tuyển sinh kèm **Bảng Lịch học cố định trong tuần** (lấy từ `ClassGroup.scheduleText`) và nút Đăng ký tham gia.
+  3. **Bảng vàng vinh danh (che tên bảo mật):** Gồm Top N học sinh điểm cao từ các kỳ thi được cô chọn hiển thị công khai (gộp xuyên các ca học cùng khối hoặc từng lớp) và danh sách vinh danh thủ công; công khai tên viết tắt/che nhẹ một phần họ tên để bảo vệ riêng tư học sinh.
+  4. **Bảng tin ảnh hoạt động lớp học:** Album ảnh lớp học, phát thưởng, ôn thi do cô đăng để tăng uy tín với phụ huynh.
+  5. **Kho Tài liệu miễn phí & Kho Đề thi thử Freemium:**
+     - Cho phép gắn danh mục tài liệu miễn phí theo khối (Google Drive hoặc file `isFreePreview`) ngay trên trang chủ.
+     - `[Builder's Call]` Cho phép `Exam.lessonId` và `Exam.courseId` nhận giá trị `null` để cô tạo các đề thi thử tuyển sinh độc lập ngoài cây Khóa học trả phí (hoặc bật cờ `isPublicTrial = true` cho bất kỳ đề nào).
+     - **Phễu Freemium cho đề thi thử:** Khách/học sinh ngoài làm thử xong được chấm điểm ngay (`X/10`) và xem trạng thái Đúng/Sai từng câu, nhưng **khóa đáp án đúng các câu sai, PDF lời giải chi tiết & video chữa đề** sau bước đăng ký tài khoản nhanh (Họ tên, SĐT, Trường/Khối) hoặc nút nhắn Zalo cô. Thông tin các em tự động gom vào danh sách **"Học sinh thi thử (Tiềm năng)"** trong Admin.
+  6. **Khối Liên hệ 1-chạm:** Hotline/Zalo, thẻ **QR Zalo** kết bạn nhanh, Facebook Fanpage và nhúng **Google Map** địa chỉ lớp học offline.
+- **Chủ động không làm ở Đợt 1:** Không làm Widget xem trước cổng phụ huynh (dữ liệu mẫu) và không làm hệ thống thi đua tích Sao / Huy hiệu / Thách đấu 1v1 để giữ tiến độ bàn giao đầu Học kỳ 2.
 
 ### 5.4. Học phí Bán tự động, Đa tài khoản Ngân hàng & Quy tắc Mở khóa Học liệu
 
@@ -169,7 +176,8 @@ Trong khuôn khổ stack **Next.js (TypeScript) + PostgreSQL (Prisma) + Tailwind
 
 - **Bố cục Phòng thi thích ứng thiết bị:**
   - **Máy tính / Tablet ngang:** Chia 2 cột kéo chỉnh độ rộng (Trái: Đề PDF sắc nét — Phải: Phiếu trả lời + Đồng hồ).
-  - **Điện thoại dọc:** Nửa trên xem đề PDF vuốt mượt, nửa dưới là ngăn Phiếu trả lời gọn nhẹ không phải cuộn trang dài.
+  - **Điện thoại dọc:** Nửa trên xem đề PDF vuốt mượt, nửa dưới là ngăn Phiếu trả lời gọn nhẹ không phải cuộn trang dài, kèm **thanh tiến độ & nút nộp bài dính đáy màn hình** (`Đã làm X/Y câu · Nộp bài`) luôn nằm trong tầm ngón tay cái.
+  - **Tiện ích nhập Trả lời ngắn Phần III trên di động:** Đặt nút **`±` (Đổi dấu âm/dương)** ngay cạnh ô nhập Phần III và gợi ý nhập thập phân bằng dấu `,` hoặc `.` để học sinh thao tác nhanh khi bàn phím số trên điện thoại ẩn dấu `-`.
 - **Lưu nháp 2 tầng chống mất bài:**
   1. Lưu tức thời 0ms vào `localStorage` trên thiết bị học sinh sau mỗi thao tác.
   2. Đồng bộ nháp nhẹ (`answersJson` ~1KB) lên PostgreSQL mỗi **45 giây** khi có thay đổi.
@@ -186,12 +194,19 @@ Trong khuôn khổ stack **Next.js (TypeScript) + PostgreSQL (Prisma) + Tailwind
   - **Miễn trừ Camera thông minh:** Tự động tạm ngưng đếm rời màn hình khi học sinh bấm nút chụp/chọn ảnh Phần IV (tối đa `90 giây` mỗi lần mở hộp thoại chọn ảnh) và trong suốt pha bù giờ `MCQ_LOCKED_UPLOADING_ESSAY`.
   - Tùy chọn trên từng đề: *Chỉ cảnh báo & báo số lần thoát tab cho cô* (mặc định) hoặc *Tự động khóa bài nếu vượt quá N lần*.
 
-### 5.7. Báo cáo Excel, Lọc học sinh chưa làm bài & Phiếu điểm Zalo
+### 5.7. Điểm danh Lớp Offline, Biểu đồ Tiến bộ, Báo cáo Excel & Phiếu điểm Zalo
 
-- Thống kê phổ điểm, điểm trung bình, tỷ lệ đúng từng câu trên đề để cô biết câu học sinh hay sai nhất.
-- Bộ lọc 1-click **"Học sinh chưa làm bài"** theo từng lớp/ca kèm nút **"Copy danh sách nhắc bài Zalo"**.
-- Xuất bảng điểm ra Excel (`.xlsx`) theo Đề, Chương hoặc Học kỳ.
-- **Xuất ảnh Phiếu báo điểm thương hiệu (`6C`):** Tạo thẻ điểm sắc nét ngay trên trình duyệt (`html-to-image`) gồm Logo & Tên thương hiệu cô, Họ tên học sinh, Lớp, Tên đề, Tổng điểm, Điểm từng phần (I–IV), Xếp hạng (nếu bật) và Lời phê của cô để lưu ảnh/gửi Zalo phụ huynh.
+- **Điểm danh Lớp học Offline (`ClassSession` & `AttendanceRecord` — gắn chặt `tenantId`):**
+  - **Mở buổi học & Điểm danh 1 chạm tại lớp:** Cô chọn `ClassGroup`, bấm **"Mở điểm danh"** cho ngày học (mặc định nạp toàn bộ học sinh `ACTIVE` ở trạng thái **Có mặt** `PRESENT`, cô chỉ cần chạm nhanh vài em **Vắng không phép** `ABSENT`, **Vắng có phép** `EXCUSED`, **Đi muộn** `LATE`, hoặc **Học bù ca khác** `MAKEUP` kèm ghi chú ngắn như xin phép, quên BTVN...).
+  - **Gắn bài học & hỗ trợ học bù:** Mỗi `ClassSession` có thể gắn tùy chọn tới 1 `Lesson` (hoặc ghi chú nội dung buổi dạy) để học sinh vắng tự động thấy link bài lý thuyết/video cần xem bù trong cổng học tập.
+  - **Báo vắng Zalo 1-click & Cảnh báo chuyên cần:** Sau khi lưu điểm danh, cô có nút **"Copy danh sách báo vắng/đi muộn Zalo"** để gửi phụ huynh/nhóm lớp; hệ thống gắn cờ cảnh báo học sinh **vắng không phép liên tiếp ≥ 2 buổi** và tổng hợp số buổi đi học theo tháng hỗ trợ đối chiếu lúc thu học phí `MONTHLY`.
+- **Biểu đồ Tiến bộ & Nhận xét trong Cổng Học sinh (`/student`):**
+  - Hiển thị biểu đồ đường tiến bộ điểm số qua các bài kiểm tra (`ExamAttempt.totalScore`), lịch sử nhận xét của cô (`teacherComment`), và bảng **Lịch sử chuyên cần** (tổng buổi có mặt, các ngày vắng/muộn và bài học cần xem bù) — phụ huynh có thể đăng nhập trên thiết bị thứ 2 của tài khoản con để theo dõi sát sao.
+- **Báo cáo & Xuất dữ liệu cho Cô giáo:**
+  - Thống kê phổ điểm, điểm trung bình, tỷ lệ đúng từng câu trên đề để cô biết câu học sinh hay sai nhất.
+  - Bộ lọc 1-click **"Học sinh chưa làm bài"** theo từng lớp/ca kèm nút **"Copy danh sách nhắc bài Zalo"**.
+  - Xuất bảng điểm ra Excel (`.xlsx`) theo Đề, Chương hoặc Học kỳ, kèm tùy chọn xuất sheet/cột **Chuyên cần điểm danh**.
+  - **Xuất ảnh Phiếu báo điểm thương hiệu (`6C`):** Tạo thẻ điểm sắc nét ngay trên trình duyệt (`html-to-image`) gồm Logo & Tên thương hiệu cô, Họ tên học sinh, Lớp, Tên đề, Tổng điểm, Điểm từng phần (I–IV), Xếp hạng (nếu bật) và Lời phê của cô để lưu ảnh/gửi Zalo phụ huynh.
 
 ### 5.8. Triển khai, Bảo mật & Sao lưu tự động
 
