@@ -1,7 +1,7 @@
 # Project Status
 
 - **Current Phase:** Phase 4B — Upload ảnh Tự luận WebP & Giao diện Cô Chấm 3 Cột (`Plan ready`)
-- **Status:** Phase 4A đã hoàn tất (`27/27` test files, `235/235` tests pass; `tsc` 0 errors; `next build --turbopack` exited 0); sẵn sàng triển khai Phase 4B
+- **Status:** Phase 4A đã merge hoàn tất vào `main` (`27/27` test files, `235/235` tests pass; `tsc` 0 errors; `next build --turbopack` exited 0); sẵn sàng triển khai Phase 4B
 - **Last Updated:** 2026-11-30
 
 ## Lộ trình Tổng quan

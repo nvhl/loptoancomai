@@ -34,7 +34,9 @@
 
 ## File Structure (Phase 4B)
 
-- **Create (Modules & Helpers & Tests):**
+- **Modify & Create (Modules & Helpers & Tests):**
+  - `src/modules/exams/service.ts` — Mở rộng `validateExamR2Key` nhận `folder: "exams" | "solutions" | "essays"`
+  - `src/modules/exams/attempts.ts` — Mở rộng `ATTEMPT_SESSION_SELECT`, `ATTEMPT_DETAIL_SELECT`, `ExamAttemptSessionDto`, `SubmittedAttemptResultDto` để trả thêm `essayPhotoKeys`, `essayPhotoUrls`, `essayScores` khi resume/xem lại bài
   - `src/modules/exams/essay-grading.ts` — Nghiệp vụ ảnh bài tự luận (`updateStudentAttemptEssayPhotos`, `getStudentAttemptEssayPhotoUrls`) & chấm tự luận 3 cột (`listTeacherExamSubmissions`, `getTeacherSubmissionDetail`, `gradeTeacherEssaySubmission`), tự động gọi `finalizeExpiredOrphanAttempts` trước khi liệt kê bài nộp
   - `src/lib/image-compress.ts` — Helper nén ảnh phía client (`compressEssayImageToWebP`: EXIF orientation + max dimension `1800px` + WebP quality tuning)
   - `tests/modules/exams/essay-grading.test.ts`
@@ -44,7 +46,8 @@
   - `src/app/api/admin/exams/[examId]/submissions/[attemptId]/grade/route.ts` (`GET` chi tiết bài nộp + signed URLs ảnh tự luận, `PATCH` lưu điểm từng câu Phần IV & lời phê)
   - `tests/app/api/phase4b-essay-routes.test.ts`
 - **Modify & Create (Student & Admin UI):**
-  - `src/app/(student)/student/exams/[examId]/_components/{EssayPhotoUploader,AnswerSheetPane,ExamRoomWorkspace,ExamResultSummary}.tsx` — Gắn uploader WebP + miễn trừ Camera `90s` vào Phòng thi (hiện trong cả `IN_PROGRESS` lẫn `MCQ_LOCKED_UPLOADING_ESSAY`) & hiển thị ảnh/điểm tự luận/lời phê trên màn hình Kết quả
+  - `src/app/(student)/student/exams/[examId]/{page.tsx,_components/types.ts}` — Nối dữ liệu `essayPhotoKeys`, `essayPhotoUrls`, `essayScores` qua server serialization & DTO
+  - `src/app/(student)/student/exams/[examId]/_components/{EssayPhotoUploader,AnswerSheetPane,ExamRoomWorkspace,ExamResultSummary}.tsx` — Truyền `EssayPhotoUploader` vào `part4Slot` của `AnswerSheetPane` + kết nối `beginCameraExemption(90_000)`/`endCameraExemption()` từ `useAntiCheatMonitor` (hiện trong cả `IN_PROGRESS` lẫn `MCQ_LOCKED_UPLOADING_ESSAY`) & hiển thị ảnh/điểm tự luận/lời phê trên màn hình Kết quả
   - `src/app/(admin)/admin/exams/_components/{ExamsListDashboard,ExamBuilderWorkspace}.tsx` — Thêm nút `"Chấm bài & Tự luận"` đi tới `/admin/exams/[examId]/grading`
   - `src/app/(admin)/admin/exams/[examId]/grading/page.tsx` & `_components/{types,EssayGradingWorkspace,EssayImageCanvas}.tsx` — Giao diện Cô giáo chấm bài 3 cột (Danh sách – Phóng to/Kéo/Xoay 90° – Nhập điểm & Lời phê + *"Lưu & Chuyển bài tiếp"*)
 - **Update on Completion:**
@@ -61,7 +64,7 @@
 - Test: `tests/modules/exams/essay-grading.test.ts`
 
 **Interfaces:**
-- Consumes: `db`, `AttemptStatus`, `UserRole`, `AUTO_SUBMIT_SERVER_GRACE_MS` (`@/modules/exams/attempts`), `validateExamR2Key` (`@/modules/exams/service`), `createPresignedDownloadUrlForTenant` (`@/modules/storage/r2`), `requireTenantApiSession`, `examErrorResponse`.
+- Consumes: `db`, `AttemptStatus`, `UserRole`, `AUTO_SUBMIT_SERVER_GRACE_MS` (`@/modules/exams/attempts`), `requireTenantId`, `requireEntityId`, `normalizeQuestionsSchemaFromDb` (`@/modules/exams/student-context`), `validateExamR2Key` (`@/modules/exams/service`), `createPresignedDownloadUrlForTenant` (`@/modules/storage/r2`), `requireTenantApiSession`, `examErrorResponse`.
 - Produces (`src/modules/exams/essay-grading.ts`):
   - `export const MAX_ESSAY_PHOTOS = 10;`
   - `export async function updateStudentAttemptEssayPhotos(db, input: { tenantId: string; userId: string; attemptId: string; photoKeys: string[]; now?: Date }): Promise<{ attemptId: string; essayPhotoKeys: string[]; photoUrls: Array<{ key: string; url: string }> }>`
@@ -94,7 +97,7 @@ Expected: PASS toàn bộ.
 - [ ] **Step 5: Commit**
 
 ```bash
-git add src/modules/exams/essay-grading.ts src/app/api/student/attempts/[attemptId]/essays/route.ts tests/modules/exams/essay-grading.test.ts
+git add src/modules/exams/service.ts src/modules/exams/essay-grading.ts src/app/api/student/attempts/[attemptId]/essays/route.ts tests/modules/exams/essay-grading.test.ts
 git commit -m "feat(exams): add student Part IV essay photo R2 management and deadline guards"
 ```
 
@@ -104,7 +107,8 @@ git commit -m "feat(exams): add student Part IV essay photo R2 management and de
 
 **Files:**
 - Modify: `src/modules/exams/essay-grading.ts`
-- Modify: `src/modules/exams/attempts.ts` (bổ sung trả `essayPhotoUrls`, `essayScoresJson`, `essayScore`, `teacherComment`, `totalScore` trong `getStudentExamAttemptDetail` / `submitExamAttempt` khi học sinh xem bài của mình)
+- Modify: `src/modules/exams/attempts.ts` (mở rộng `ATTEMPT_SESSION_SELECT`, `ATTEMPT_DETAIL_SELECT`, `ExamAttemptSessionDto`, `SubmittedAttemptResultDto` trả `essayPhotoKeys`, `essayPhotoUrls`, `essayScores` trong `startOrResumeExamAttempt`, `getStudentExamAttemptDetail` và `submitExamAttempt`)
+- Modify: `src/app/(student)/student/exams/[examId]/{page.tsx,_components/types.ts}` (cập nhật serialization & client DTO types cho `essayPhotoKeys`, `essayPhotoUrls`, `essayScores`)
 - Create: `src/app/api/admin/exams/[examId]/submissions/route.ts`
 - Create: `src/app/api/admin/exams/[examId]/submissions/[attemptId]/grade/route.ts`
 - Modify: `tests/modules/exams/essay-grading.test.ts`
@@ -144,7 +148,7 @@ Expected: PASS toàn bộ.
 - [ ] **Step 5: Commit**
 
 ```bash
-git add src/modules/exams/essay-grading.ts src/modules/exams/attempts.ts src/app/api/admin/exams/[examId]/submissions/ tests/modules/exams/essay-grading.test.ts tests/app/api/phase4b-essay-routes.test.ts
+git add src/modules/exams/essay-grading.ts src/modules/exams/attempts.ts src/app/\(student\)/student/exams/\[examId\]/ src/app/api/admin/exams/[examId]/submissions/ tests/modules/exams/essay-grading.test.ts tests/app/api/phase4b-essay-routes.test.ts
 git commit -m "feat(exams): add teacher Part IV essay grading service and admin submission APIs"
 ```
 
@@ -174,9 +178,9 @@ git commit -m "feat(exams): add teacher Part IV essay grading service and admin 
 
 Xử lý fallback an toàn nếu trình duyệt không hỗ trợ `imageOrientation` option trên `createImageBitmap` (fallback `<img />` + canvas).
 
-- [ ] **Step 3: Tích hợp vào `AnswerSheetPane`, `ExamRoomWorkspace` & `ExamResultSummary`**
+- [ ] **Step 3: Tích hợp vào `AnswerSheetPane` (`part4Slot`), `ExamRoomWorkspace` & `ExamResultSummary`**
 
-Kết nối `beginCameraExemption` với `useAntiCheatMonitor` để thao tác chụp ảnh trên Safari iOS / Chrome Android / Zalo Browser không bị tính lỗi chuyển tab.
+Truyền `<EssayPhotoUploader />` vào prop `part4Slot` của `AnswerSheetPane` (đã chừa sẵn từ Phase 4A) và nối `beginCameraExemption(90_000)` / `endCameraExemption()` từ `useAntiCheatMonitor` để thao tác chụp ảnh trên Safari iOS / Chrome Android / Zalo Browser không bị tính lỗi chuyển tab (và hủy miễn trừ ngay sau khi chọn xong file hoặc hủy chọn).
 
 - [ ] **Step 4: Chạy `npm test && npx tsc --noEmit && npm run build`**
 
