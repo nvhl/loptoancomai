@@ -1,0 +1,180 @@
+"use client";
+
+import { useState, type FormEvent } from "react";
+import { useRouter } from "next/navigation";
+import {
+  AlertCircle,
+  BookOpen,
+  Loader2,
+  Lock,
+  Phone,
+  User,
+} from "lucide-react";
+
+export function RegisterForm() {
+  const router = useRouter();
+  const [fullName, setFullName] = useState("");
+  const [phone, setPhone] = useState("");
+  const [schoolGrade, setSchoolGrade] = useState("");
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setError(null);
+
+    if (password.length < 6) {
+      setError("Mật khẩu phải có ít nhất 6 ký tự.");
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const response = await fetch("/api/auth/register", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          fullName,
+          phone,
+          schoolGrade: schoolGrade.trim() || undefined,
+          password,
+        }),
+      });
+      const data = (await response.json()) as {
+        error?: string;
+        redirectTo?: string;
+      };
+
+      if (!response.ok) {
+        setError(data.error ?? "Đăng ký không thành công.");
+        return;
+      }
+
+      router.push(data.redirectTo ?? "/student");
+      router.refresh();
+    } catch {
+      setError("Không thể kết nối máy chủ. Vui lòng thử lại.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <form onSubmit={handleSubmit} className="space-y-4">
+      {error ? (
+        <div
+          role="alert"
+          className="flex items-start gap-2.5 rounded-xl border border-red-200 bg-red-50 px-3.5 py-3 text-sm text-red-700"
+        >
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+          <span>{error}</span>
+        </div>
+      ) : null}
+
+      <div>
+        <label
+          htmlFor="register-fullname"
+          className="mb-1.5 block text-sm font-medium text-slate-700"
+        >
+          Họ và tên <span className="text-red-500">*</span>
+        </label>
+        <div className="relative">
+          <User className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+          <input
+            id="register-fullname"
+            name="fullName"
+            type="text"
+            autoComplete="name"
+            required
+            minLength={2}
+            value={fullName}
+            onChange={(e) => setFullName(e.target.value)}
+            placeholder="Nguyễn Văn An"
+            className="w-full rounded-xl border border-slate-300 bg-white py-2.5 pl-9 pr-3.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+          />
+        </div>
+      </div>
+
+      <div>
+        <label
+          htmlFor="register-phone"
+          className="mb-1.5 block text-sm font-medium text-slate-700"
+        >
+          Số điện thoại <span className="text-red-500">*</span>
+        </label>
+        <div className="relative">
+          <Phone className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+          <input
+            id="register-phone"
+            name="phone"
+            type="tel"
+            autoComplete="tel"
+            required
+            value={phone}
+            onChange={(e) => setPhone(e.target.value)}
+            placeholder="0912 345 678"
+            className="w-full rounded-xl border border-slate-300 bg-white py-2.5 pl-9 pr-3.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+          />
+        </div>
+      </div>
+
+      <div>
+        <label
+          htmlFor="register-grade"
+          className="mb-1.5 block text-sm font-medium text-slate-700"
+        >
+          Lớp / Trường{" "}
+          <span className="text-xs font-normal text-slate-400">
+            (không bắt buộc)
+          </span>
+        </label>
+        <div className="relative">
+          <BookOpen className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+          <input
+            id="register-grade"
+            name="schoolGrade"
+            type="text"
+            value={schoolGrade}
+            onChange={(e) => setSchoolGrade(e.target.value)}
+            placeholder="VD: 12A1 - THPT Chu Văn An"
+            className="w-full rounded-xl border border-slate-300 bg-white py-2.5 pl-9 pr-3.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+          />
+        </div>
+      </div>
+
+      <div>
+        <label
+          htmlFor="register-password"
+          className="mb-1.5 block text-sm font-medium text-slate-700"
+        >
+          Mật khẩu <span className="text-red-500">*</span>
+        </label>
+        <div className="relative">
+          <Lock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+          <input
+            id="register-password"
+            name="password"
+            type="password"
+            autoComplete="new-password"
+            required
+            minLength={6}
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            placeholder="Ít nhất 6 ký tự"
+            className="w-full rounded-xl border border-slate-300 bg-white py-2.5 pl-9 pr-3.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+          />
+        </div>
+      </div>
+
+      <button
+        type="submit"
+        disabled={loading}
+        className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
+      >
+        {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+        <span>{loading ? "Đang tạo tài khoản..." : "Đăng ký tài khoản"}</span>
+      </button>
+    </form>
+  );
+}

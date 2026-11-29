@@ -1,0 +1,391 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  TEACHER
+  ASSISTANT
+  STUDENT
+}
+
+enum EnrollmentStatus {
+  PENDING
+  ACTIVE
+  SUSPENDED
+}
+
+enum BillingMode {
+  FREE
+  ONE_TIME
+  MONTHLY
+}
+
+enum BankRoutingMode {
+  FIXED
+  ROTATE_BY_CAP
+}
+
+enum InvoiceStatus {
+  UNPAID
+  PENDING_REVIEW
+  APPROVED
+  PAID_OFFLINE
+  WAIVED
+  REJECTED
+}
+
+enum ExamMode {
+  PRACTICE
+  TIMED_EXAM
+}
+
+enum SolutionRevealRule {
+  IMMEDIATELY
+  AFTER_OWN_GROUP_CLOSE
+  AFTER_ALL_GROUPS_CLOSE
+  MANUAL
+}
+
+enum TrueFalseScoringMode {
+  PROGRESSIVE_2018
+  EQUAL_SPLIT
+}
+
+enum AttemptStatus {
+  IN_PROGRESS
+  MCQ_LOCKED_UPLOADING_ESSAY
+  SUBMITTED
+  WAITING_ESSAY
+  GRADED
+}
+
+model User {
+  id                 String   @id @default(cuid())
+  phone              String?  @unique
+  passwordHash       String?
+  googleId           String?  @unique
+  fullName           String
+  schoolGrade        String?
+  role               UserRole @default(STUDENT)
+  mustChangePassword Boolean  @default(false)
+  isActive           Boolean  @default(true)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  sessions        Session[]
+  enrollments     Enrollment[]
+  examAttempts    ExamAttempt[]
+  tuitionInvoices TuitionInvoice[]
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  userId       String
+  tokenHash    String   @unique
+  userAgent    String?
+  deviceLabel  String?
+  ipAddress    String?
+  lastActiveAt DateTime @default(now())
+  expiresAt    DateTime
+  createdAt    DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
+}
+
+model SiteSetting {
+  id               String   @id @default("default")
+  brandName        String
+  logoKey          String?
+  teacherName      String
+  teacherBio       String?
+  teacherAvatarKey String?
+  zaloPhone        String?
+  facebookUrl      String?
+  primaryColor     String   @default("#1d4ed8")
+  enrollmentBanner String?
+  updatedAt        DateTime @updatedAt
+}
+
+model Course {
+  id          String   @id @default(cuid())
+  title       String
+  slug        String   @unique
+  description String?
+  gradeLevel  String?
+  isPublished Boolean  @default(false)
+  sortOrder   Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  classGroups ClassGroup[]
+  terms       Term[]
+  exams       Exam[]
+}
+
+model ClassGroup {
+  id                 String          @id @default(cuid())
+  courseId           String
+  name               String
+  joinCode           String          @unique
+  autoApproveJoin    Boolean         @default(false)
+  billingMode        BillingMode     @default(FREE)
+  tuitionAmount      Int             @default(0)
+  bankRoutingMode    BankRoutingMode @default(FIXED)
+  fixedBankAccountId String?
+  isActive           Boolean         @default(true)
+  createdAt          DateTime        @default(now())
+  updatedAt          DateTime        @updatedAt
+
+  course           Course              @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  fixedBankAccount BankAccount?        @relation(fields: [fixedBankAccountId], references: [id], onDelete: SetNull)
+  enrollments      Enrollment[]
+  examOverrides    ClassExamOverride[]
+  examAttempts     ExamAttempt[]
+  billingCycles    BillingCycle[]
+  tuitionInvoices  TuitionInvoice[]
+}
+
+model Enrollment {
+  id                String           @id @default(cuid())
+  userId            String
+  classGroupId      String
+  status            EnrollmentStatus @default(PENDING)
+  manualAccessUntil DateTime?
+  joinedAt          DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
+
+  user       User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  classGroup ClassGroup @relation(fields: [classGroupId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, classGroupId])
+  @@index([classGroupId, status])
+}
+
+model Term {
+  id          String   @id @default(cuid())
+  courseId    String
+  title       String
+  sortOrder   Int      @default(0)
+  isPublished Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  course   Course    @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  chapters Chapter[]
+}
+
+model Chapter {
+  id            String   @id @default(cuid())
+  termId        String
+  title         String
+  sortOrder     Int      @default(0)
+  unlockLocked  Boolean  @default(false)
+  isFreePreview Boolean  @default(false)
+  isPublished   Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  term    Term     @relation(fields: [termId], references: [id], onDelete: Cascade)
+  lessons Lesson[]
+}
+
+model Lesson {
+  id            String   @id @default(cuid())
+  chapterId     String
+  title         String
+  contentNote   String?
+  isFreePreview Boolean  @default(false)
+  isPublished   Boolean  @default(true)
+  sortOrder     Int      @default(0)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  chapter   Chapter          @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+  documents LessonDocument[]
+  videos    LessonVideo[]
+  exams     Exam[]
+}
+
+model LessonDocument {
+  id            String   @id @default(cuid())
+  lessonId      String
+  title         String
+  r2Key         String
+  allowDownload Boolean  @default(true)
+  sortOrder     Int      @default(0)
+  createdAt     DateTime @default(now())
+
+  lesson Lesson @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+}
+
+model LessonVideo {
+  id         String   @id @default(cuid())
+  lessonId   String
+  title      String
+  youtubeUrl String
+  sortOrder  Int      @default(0)
+  createdAt  DateTime @default(now())
+
+  lesson Lesson @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+}
+
+model Exam {
+  id                      String               @id @default(cuid())
+  courseId                String?
+  lessonId                String?
+  title                   String
+  mode                    ExamMode             @default(PRACTICE)
+  isPublicTrial           Boolean              @default(false)
+  isFreePreview           Boolean              @default(false)
+  examPdfKey              String
+  solutionPdfKey          String?
+  solutionYoutubeUrl      String?
+  solutionRevealRule      SolutionRevealRule   @default(IMMEDIATELY)
+  openAt                  DateTime?
+  closeAt                 DateTime?
+  durationMinutes         Int                  @default(60)
+  hardCutoffAtClose       Boolean              @default(true)
+  essayUploadGraceMinutes Int                  @default(5)
+  maxAttempts             Int                  @default(1)
+  maxTabSwitches          Int                  @default(5)
+  autoSubmitOnMaxTab      Boolean              @default(false)
+  trueFalseScoringMode    TrueFalseScoringMode @default(PROGRESSIVE_2018)
+  questionsSchemaJson     Json
+  answerKeyJson           Json
+  totalMaxScore           Float                @default(10)
+  isPublished             Boolean              @default(false)
+  createdAt               DateTime             @default(now())
+  updatedAt               DateTime             @updatedAt
+
+  course         Course?             @relation(fields: [courseId], references: [id], onDelete: SetNull)
+  lesson         Lesson?             @relation(fields: [lessonId], references: [id], onDelete: SetNull)
+  classOverrides ClassExamOverride[]
+  attempts       ExamAttempt[]
+  honorEntries   HonorEntry[]
+}
+
+model ClassExamOverride {
+  id           String    @id @default(cuid())
+  examId       String
+  classGroupId String
+  openAt       DateTime?
+  closeAt      DateTime?
+  isHidden     Boolean   @default(false)
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  exam       Exam       @relation(fields: [examId], references: [id], onDelete: Cascade)
+  classGroup ClassGroup @relation(fields: [classGroupId], references: [id], onDelete: Cascade)
+
+  @@unique([examId, classGroupId])
+}
+
+model ExamAttempt {
+  id                 String        @id @default(cuid())
+  examId             String
+  userId             String
+  classGroupId       String?
+  status             AttemptStatus @default(IN_PROGRESS)
+  startedAt          DateTime      @default(now())
+  mcqDeadlineAt      DateTime?
+  essayDeadlineAt    DateTime?
+  mcqLockedAt        DateTime?
+  submittedAt        DateTime?
+  answersJson        Json?
+  essayPhotoKeysJson Json?
+  essayScoresJson    Json?
+  teacherComment     String?
+  autoScore          Float?
+  essayScore         Float?
+  totalScore         Float?
+  tabSwitchCount     Int           @default(0)
+  tabSwitchLogsJson  Json?
+  createdAt          DateTime      @default(now())
+  updatedAt          DateTime      @updatedAt
+
+  exam       Exam        @relation(fields: [examId], references: [id], onDelete: Cascade)
+  user       User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  classGroup ClassGroup? @relation(fields: [classGroupId], references: [id], onDelete: SetNull)
+
+  @@index([examId, userId])
+}
+
+model BankAccount {
+  id               String   @id @default(cuid())
+  bankBin          String
+  bankShortName    String
+  accountNumber    String
+  accountHolder    String
+  monthlyTargetCap Int?
+  priorityOrder    Int      @default(0)
+  isActive         Boolean  @default(true)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  fixedForClasses ClassGroup[]
+  tuitionInvoices TuitionInvoice[]
+}
+
+model BillingCycle {
+  id           String   @id @default(cuid())
+  classGroupId String
+  title        String
+  amount       Int
+  dueDate      DateTime
+  graceDays    Int      @default(5)
+  periodMonth  String
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  classGroup ClassGroup       @relation(fields: [classGroupId], references: [id], onDelete: Cascade)
+  invoices   TuitionInvoice[]
+
+  @@index([classGroupId, periodMonth])
+}
+
+model TuitionInvoice {
+  id                String        @id @default(cuid())
+  userId            String
+  classGroupId      String
+  billingCycleId    String?
+  transferCode      String        @unique
+  amount            Int
+  status            InvoiceStatus @default(UNPAID)
+  bankAccountId     String?
+  qrPinnedAt        DateTime?
+  pinnedHistoryJson Json?
+  receiptImageKey   String?
+  rejectReason      String?
+  approvedAt        DateTime?
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  classGroup   ClassGroup    @relation(fields: [classGroupId], references: [id], onDelete: Cascade)
+  billingCycle BillingCycle? @relation(fields: [billingCycleId], references: [id], onDelete: SetNull)
+  bankAccount  BankAccount?  @relation(fields: [bankAccountId], references: [id], onDelete: SetNull)
+
+  @@index([bankAccountId, status, approvedAt])
+  @@index([userId, classGroupId])
+}
+
+model HonorEntry {
+  id          String   @id @default(cuid())
+  studentName String
+  achievement String
+  scoreLabel  String
+  avatarKey   String?
+  examId      String?
+  sortOrder   Int      @default(0)
+  isPublished Boolean  @default(true)
+  createdAt   DateTime @default(now())
+
+  exam Exam? @relation(fields: [examId], references: [id], onDelete: SetNull)
+}
