@@ -1,0 +1,37 @@
+import { NextResponse } from "next/server";
+import { z } from "zod";
+import { db } from "@/lib/db";
+import { parseRequiredJson } from "@/modules/courses/admin-http";
+import { updateClassGroup } from "@/modules/courses/service";
+import {
+  courseErrorResponse,
+  requireTeacherApiSession,
+} from "@/modules/tenant/api-auth";
+
+const updateClassGroupSchema = z.object({
+  name: z.string().optional(),
+  joinCode: z.string().optional(),
+  autoApproveJoin: z.boolean().optional(),
+  isActive: z.boolean().optional(),
+});
+
+export async function PATCH(
+  request: Request,
+  context: { params: Promise<{ classGroupId: string }> }
+) {
+  const auth = await requireTeacherApiSession(request);
+  if (auth instanceof NextResponse) return auth;
+
+  try {
+    const { classGroupId } = await context.params;
+    const body = await parseRequiredJson(request, updateClassGroupSchema);
+    const classGroup = await updateClassGroup(db, {
+      tenantId: auth.tenant.id,
+      classGroupId,
+      ...body,
+    });
+    return NextResponse.json({ classGroup });
+  } catch (error) {
+    return courseErrorResponse(error);
+  }
+}
