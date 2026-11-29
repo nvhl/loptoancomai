@@ -1,8 +1,8 @@
 # Project Status
 
-- **Current Phase:** Phase 3: Tạo đề PDF, Regex đáp án và Bộ chấm điểm GDPT 2018 (`Completed`) → Sẵn sàng lập kế hoạch **Phase 4**
-- **Status:** Phase 3 đã hoàn tất (`24/24` test files, `197/197` tests pass, `tsc` 0 errors, `next build --turbopack` exit 0); đã sẵn sàng lập Plan Phase 4
-- **Last Updated:** 2026-11-29
+- **Current Phase:** Phase 4A — Phòng thi 2 khung, Lưu nháp 2 tầng & Máy trạng thái 2 pha (`Plan ready`)
+- **Status:** Phase 3 đã merge hoàn tất vào `main` (`24/24` test files, `197/197` tests pass); đã sẵn sàng Plan Phase 4A & 4B
+- **Last Updated:** 2026-11-30
 
 ## Lộ trình Tổng quan
 - [x] **Phase 1:** Foundation, Core Schema, Auth (SĐT + Google OAuth, tối đa 2 thiết bị HS), R2 Presigned Storage, Seed và Protected Shells (`/admin`, `/student`)
@@ -49,7 +49,7 @@ npm test           # Chạy toàn bộ Vitest suite
 npm run build      # Build production standalone (--turbopack)
 ```
 
-## Prompt bắt đầu Phase 4 trong session chat mới
+## Prompt bắt đầu Phase 4A trong session chat mới
 ```text
-Đọc AGENTS.md, docs/STATUS.md, docs/superpowers/plans/2026-11-29-master-roadmap-and-session-guide.md và Mục 5.0, 5.5 (Phần IV Tự luận), 5.6 (Phòng làm bài 2 khung, lưu nháp 2 tầng, đồng hồ 2 pha bù giờ tự luận, nút ± Phần III, thanh tiến độ dính đáy mobile, miễn trừ Camera khi đếm chuyển tab, tự chốt bài mồ côi) trong docs/superpowers/specs/2026-11-29-web-cham-bai-design.md. Hãy dùng skill writing-plans để lập kế hoạch chi tiết cho Phase 4 (chia 4A: Phòng thi & 2 pha nộp bài và 4B: Upload ảnh WebP & Chấm tự luận 3 cột) khớp với codebase hiện tại và tuân thủ Rule #9 cho toàn bộ UI mới.
+Đọc AGENTS.md, docs/STATUS.md, docs/superpowers/plans/2026-11-30-phase-4a-exam-room-and-two-phase-submission.md và Mục 5.0, 5.2, 5.3, 5.5, 5.6 trong docs/superpowers/specs/2026-11-29-web-cham-bai-design.md. Hãy dùng skill subagent-driven-development để thực thi lần lượt từng Task của Phase 4A (Máy trạng thái 2 pha, Lưu nháp 2 tầng, Chống gian lận miễn trừ Camera, API phiên thi, Nối đề vào cây học liệu & Phòng thi 2 khung kèm nút ± Phần III và thanh tiến độ dính đáy mobile), đảm bảo mọi dữ liệu khóa chặt theo tenantId và tuân thủ Rule #9 (impeccable, ui-ux-pro-max, design-taste-frontend) cho toàn bộ giao diện /student/exams/*.
 ```
