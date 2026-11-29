@@ -19,7 +19,7 @@ async function main() {
 
   await server.start();
   console.log(
-    `PGlite local PostgreSQL server listening on postgresql://postgres:postgres@${host}:${port}/postgres?sslmode=disable&connection_limit=1`
+    `PGlite local PostgreSQL server listening on postgresql://postgres:postgres@${host}:${port}/postgres?sslmode=disable&connection_limit=1&pgbouncer=true`
   );
 
   const shutdown = async () => {
