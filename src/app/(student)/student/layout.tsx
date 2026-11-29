@@ -1,10 +1,8 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
-import { redirect } from "next/navigation";
 import { BookOpen, ClipboardList, GraduationCap, Wallet } from "lucide-react";
 import { LogoutButton } from "@/app/(auth)/_components/LogoutButton";
-import { getCurrentSession } from "@/modules/auth/cookies";
-import { resolveAccessRedirect } from "@/modules/auth/guards";
+import { requireActiveTenantShell } from "@/modules/tenant/context";
 
 export const dynamic = "force-dynamic";
 
@@ -19,14 +17,7 @@ export default async function StudentLayout({
 }: {
   children: ReactNode;
 }) {
-  const session = await getCurrentSession();
-  const redirectPath = resolveAccessRedirect({
-    user: session?.user ?? null,
-    pathname: "/student",
-  });
-  if (redirectPath || !session) {
-    redirect(redirectPath ?? "/login");
-  }
+  const { session, brandName } = await requireActiveTenantShell("/student");
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900">
@@ -39,7 +30,7 @@ export default async function StudentLayout({
               </div>
               <div>
                 <p className="text-sm font-bold leading-tight text-slate-900">
-                  Web Chấm Bài
+                  {brandName}
                 </p>
                 <p className="text-xs text-slate-500">Góc học tập</p>
               </div>
@@ -81,7 +72,7 @@ export default async function StudentLayout({
             <span className="hidden text-sm font-semibold text-slate-700 sm:inline">
               {session.user.fullName}
             </span>
-            <LogoutButton />
+            <LogoutButton scope="tenant" />
           </div>
         </div>
       </header>

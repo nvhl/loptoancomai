@@ -1,0 +1,565 @@
+import { Prisma, PrismaClient, UserRole } from "@prisma/client";
+import { hashPassword } from "@/modules/auth/password";
+import { normalizeVnPhone } from "@/modules/auth/phone";
+
+export class SuperAdminError extends Error {
+  readonly code: string;
+  readonly status: number;
+
+  constructor(message: string, code: string, status: number) {
+    super(message);
+    this.name = new.target.name;
+    this.code = code;
+    this.status = status;
+    Object.setPrototypeOf(this, new.target.prototype);
+  }
+}
+
+const SLUG_REGEX = /^[a-z0-9](?:[a-z0-9-]{0,48}[a-z0-9])?$/;
+const DOMAIN_REGEX =
+  /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/;
+
+const RESERVED_SLUGS = new Set([
+  "www",
+  "super-admin",
+  "api",
+  "t",
+  "login",
+  "register",
+  "change-password",
+  "complete-profile",
+  "admin",
+  "student",
+]);
+
+const DEFAULT_RESET_PASSWORD = "123456";
+const MIN_PASSWORD_LENGTH = 6;
+const MIN_TEXT_LENGTH = 2;
+
+export interface TenantTeacherInfo {
+  id: string;
+  fullName: string;
+  phone: string | null;
+  mustChangePassword: boolean;
+  isActive: boolean;
+  createdAt: Date;
+}
+
+export interface TenantSiteSettingInfo {
+  id: string;
+  tenantId: string;
+  brandName: string;
+  teacherName: string;
+  primaryColor: string;
+  enrollmentBanner: string | null;
+}
+
+export interface TenantSummary {
+  id: string;
+  slug: string;
+  name: string;
+  customDomain: string | null;
+  isActive: boolean;
+  createdAt: Date;
+  updatedAt: Date;
+  siteSetting: TenantSiteSettingInfo | null;
+  teachers: TenantTeacherInfo[];
+  _count: {
+    teachers: number;
+    students: number;
+  };
+}
+
+export interface CreateTeacherTenantInput {
+  slug: string;
+  name: string;
+  brandName?: string;
+  customDomain?: string | null;
+  teacherFullName: string;
+  teacherPhone: string;
+  teacherPassword?: string;
+  mustChangePassword?: boolean;
+}
+
+export interface CreateTeacherTenantResult {
+  tenant: {
+    id: string;
+    slug: string;
+    name: string;
+    customDomain: string | null;
+    isActive: boolean;
+    createdAt: Date;
+    updatedAt: Date;
+  };
+  siteSetting: TenantSiteSettingInfo;
+  teacher: TenantTeacherInfo & {
+    tenantId: string;
+    role: UserRole;
+  };
+}
+
+export interface UpdateTenantConfigInput {
+  slug?: string;
+  name?: string;
+  brandName?: string;
+  customDomain?: string | null;
+  isActive?: boolean;
+}
+
+export interface ResetTenantTeacherPasswordInput {
+  tenantId: string;
+  teacherUserId: string;
+  newPassword?: string;
+}
+
+function normalizeAndValidateSlug(rawSlug: string): string {
+  const normalized = rawSlug.trim().toLowerCase();
+  if (!SLUG_REGEX.test(normalized)) {
+    throw new SuperAdminError(
+      "Mã đường dẫn (slug) chỉ được gồm chữ thường, số và dấu gạch ngang ở giữa (2–50 ký tự hoặc 1 ký tự chữ/số).",
+      "INVALID_SLUG",
+      400
+    );
+  }
+  if (RESERVED_SLUGS.has(normalized)) {
+    throw new SuperAdminError(
+      `Mã đường dẫn "${normalized}" được hệ thống dành riêng. Vui lòng chọn mã khác.`,
+      "RESERVED_SLUG",
+      400
+    );
+  }
+  return normalized;
+}
+
+function normalizeAndValidateCustomDomain(
+  rawDomain: string | null | undefined
+): string | null {
+  if (rawDomain === undefined || rawDomain === null) {
+    return null;
+  }
+
+  const normalized = rawDomain.trim().toLowerCase().replace(/\.+$/, "");
+  if (!normalized) {
+    return null;
+  }
+
+  if (
+    normalized.length > 253 ||
+    normalized.includes("://") ||
+    /[\/\s:?#@\\]/.test(normalized) ||
+    normalized === "localhost" ||
+    normalized.endsWith(".localhost") ||
+    !DOMAIN_REGEX.test(normalized)
+  ) {
+    throw new SuperAdminError(
+      "Tên miền riêng không hợp lệ (ví dụ hợp lệ: luyenthicohuong.vn, không kèm http:// hoặc cổng).",
+      "INVALID_CUSTOM_DOMAIN",
+      400
+    );
+  }
+
+  return normalized;
+}
+
+function validateNonEmptyLabel(
+  rawValue: string,
+  code: string,
+  message: string
+): string {
+  const trimmed = rawValue.trim();
+  if (trimmed.length < MIN_TEXT_LENGTH) {
+    throw new SuperAdminError(message, code, 400);
+  }
+  return trimmed;
+}
+
+function mapUniqueConstraintError(error: unknown): never {
+  if (
+    error instanceof Prisma.PrismaClientKnownRequestError &&
+    error.code === "P2002"
+  ) {
+    const rawTarget = error.meta?.target;
+    const targetText = Array.isArray(rawTarget)
+      ? rawTarget.join(",")
+      : String(rawTarget ?? "");
+
+    if (targetText.toLowerCase().includes("customdomain")) {
+      throw new SuperAdminError(
+        "Tên miền riêng này đã được gán cho một không gian khác.",
+        "CUSTOM_DOMAIN_CONFLICT",
+        409
+      );
+    }
+
+    throw new SuperAdminError(
+      "Mã đường dẫn (slug) này đã tồn tại.",
+      "SLUG_CONFLICT",
+      409
+    );
+  }
+
+  throw error;
+}
+
+export async function listTenants(
+  database: PrismaClient
+): Promise<TenantSummary[]> {
+  const tenants = await database.tenant.findMany({
+    orderBy: { createdAt: "asc" },
+    select: {
+      id: true,
+      slug: true,
+      name: true,
+      customDomain: true,
+      isActive: true,
+      createdAt: true,
+      updatedAt: true,
+      siteSetting: {
+        select: {
+          id: true,
+          tenantId: true,
+          brandName: true,
+          teacherName: true,
+          primaryColor: true,
+          enrollmentBanner: true,
+        },
+      },
+      users: {
+        where: { role: UserRole.TEACHER },
+        orderBy: { createdAt: "asc" },
+        select: {
+          id: true,
+          fullName: true,
+          phone: true,
+          mustChangePassword: true,
+          isActive: true,
+          createdAt: true,
+        },
+      },
+    },
+  });
+
+  if (tenants.length === 0) {
+    return [];
+  }
+
+  const tenantIds = tenants.map((t) => t.id);
+  const roleCounts = await database.user.groupBy({
+    by: ["tenantId", "role"],
+    where: {
+      tenantId: { in: tenantIds },
+      role: { in: [UserRole.TEACHER, UserRole.STUDENT] },
+    },
+    _count: { _all: true },
+  });
+
+  const countMap = new Map<string, { teachers: number; students: number }>();
+  for (const row of roleCounts) {
+    if (!row.tenantId) continue;
+    const entry = countMap.get(row.tenantId) ?? { teachers: 0, students: 0 };
+    if (row.role === UserRole.TEACHER) {
+      entry.teachers = row._count._all;
+    } else if (row.role === UserRole.STUDENT) {
+      entry.students = row._count._all;
+    }
+    countMap.set(row.tenantId, entry);
+  }
+
+  return tenants.map((tenant) => ({
+    id: tenant.id,
+    slug: tenant.slug,
+    name: tenant.name,
+    customDomain: tenant.customDomain,
+    isActive: tenant.isActive,
+    createdAt: tenant.createdAt,
+    updatedAt: tenant.updatedAt,
+    siteSetting: tenant.siteSetting,
+    teachers: tenant.users,
+    _count: countMap.get(tenant.id) ?? {
+      teachers: tenant.users.length,
+      students: 0,
+    },
+  }));
+}
+
+export async function createTeacherTenant(
+  database: PrismaClient,
+  input: CreateTeacherTenantInput
+): Promise<CreateTeacherTenantResult> {
+  const slug = normalizeAndValidateSlug(input.slug);
+  const name = validateNonEmptyLabel(
+    input.name,
+    "INVALID_NAME",
+    "Tên không gian phải có ít nhất 2 ký tự."
+  );
+  const brandName = input.brandName?.trim()
+    ? validateNonEmptyLabel(
+        input.brandName,
+        "INVALID_BRAND_NAME",
+        "Tên thương hiệu phải có ít nhất 2 ký tự."
+      )
+    : name;
+  const customDomain = normalizeAndValidateCustomDomain(input.customDomain);
+  const teacherFullName = validateNonEmptyLabel(
+    input.teacherFullName,
+    "INVALID_TEACHER_NAME",
+    "Họ tên giáo viên phải có ít nhất 2 ký tự."
+  );
+  const teacherPhone = normalizeVnPhone(input.teacherPhone);
+
+  const rawPassword =
+    input.teacherPassword === undefined
+      ? DEFAULT_RESET_PASSWORD
+      : input.teacherPassword;
+  if (rawPassword.length < MIN_PASSWORD_LENGTH) {
+    throw new SuperAdminError(
+      "Mật khẩu giáo viên phải có ít nhất 6 ký tự.",
+      "WEAK_PASSWORD",
+      400
+    );
+  }
+
+  const mustChangePassword = input.mustChangePassword ?? true;
+  const passwordHash = await hashPassword(rawPassword);
+
+  try {
+    return await database.$transaction(async (tx) => {
+      const tenant = await tx.tenant.create({
+        data: {
+          slug,
+          name,
+          customDomain,
+          isActive: true,
+        },
+        select: {
+          id: true,
+          slug: true,
+          name: true,
+          customDomain: true,
+          isActive: true,
+          createdAt: true,
+          updatedAt: true,
+        },
+      });
+
+      const siteSetting = await tx.siteSetting.create({
+        data: {
+          tenantId: tenant.id,
+          brandName,
+          teacherName: teacherFullName,
+        },
+        select: {
+          id: true,
+          tenantId: true,
+          brandName: true,
+          teacherName: true,
+          primaryColor: true,
+          enrollmentBanner: true,
+        },
+      });
+
+      const teacher = await tx.user.create({
+        data: {
+          tenantId: tenant.id,
+          role: UserRole.TEACHER,
+          phone: teacherPhone,
+          passwordHash,
+          fullName: teacherFullName,
+          mustChangePassword,
+          isActive: true,
+        },
+        select: {
+          id: true,
+          tenantId: true,
+          role: true,
+          fullName: true,
+          phone: true,
+          mustChangePassword: true,
+          isActive: true,
+          createdAt: true,
+        },
+      });
+
+      return {
+        tenant,
+        siteSetting,
+        teacher: {
+          ...teacher,
+          tenantId: teacher.tenantId ?? tenant.id,
+        },
+      };
+    });
+  } catch (error) {
+    mapUniqueConstraintError(error);
+  }
+}
+
+export async function updateTenantConfig(
+  database: PrismaClient,
+  tenantId: string,
+  input: UpdateTenantConfigInput
+) {
+  const existing = await database.tenant.findUnique({
+    where: { id: tenantId },
+    select: {
+      id: true,
+      name: true,
+      siteSetting: {
+        select: { id: true, brandName: true, teacherName: true },
+      },
+    },
+  });
+
+  if (!existing) {
+    throw new SuperAdminError(
+      "Không tìm thấy không gian giáo viên.",
+      "TENANT_NOT_FOUND",
+      404
+    );
+  }
+
+  const tenantUpdates: Prisma.TenantUpdateInput = {};
+  if (input.slug !== undefined) {
+    tenantUpdates.slug = normalizeAndValidateSlug(input.slug);
+  }
+  if (input.name !== undefined) {
+    tenantUpdates.name = validateNonEmptyLabel(
+      input.name,
+      "INVALID_NAME",
+      "Tên không gian phải có ít nhất 2 ký tự."
+    );
+  }
+  if (input.customDomain !== undefined) {
+    tenantUpdates.customDomain = normalizeAndValidateCustomDomain(
+      input.customDomain
+    );
+  }
+  if (input.isActive !== undefined) {
+    tenantUpdates.isActive = input.isActive;
+  }
+
+  let nextBrandName: string | undefined;
+  if (input.brandName !== undefined) {
+    nextBrandName = validateNonEmptyLabel(
+      input.brandName,
+      "INVALID_BRAND_NAME",
+      "Tên thương hiệu phải có ít nhất 2 ký tự."
+    );
+  }
+
+  try {
+    return await database.$transaction(async (tx) => {
+      if (Object.keys(tenantUpdates).length > 0) {
+        await tx.tenant.update({
+          where: { id: tenantId },
+          data: tenantUpdates,
+        });
+      }
+
+      if (nextBrandName !== undefined) {
+        await tx.siteSetting.upsert({
+          where: { tenantId },
+          create: {
+            tenantId,
+            brandName: nextBrandName,
+            teacherName:
+              existing.siteSetting?.teacherName ??
+              (typeof tenantUpdates.name === "string"
+                ? tenantUpdates.name
+                : existing.name),
+          },
+          update: {
+            brandName: nextBrandName,
+          },
+        });
+      }
+
+      const refreshed = await tx.tenant.findUniqueOrThrow({
+        where: { id: tenantId },
+        select: {
+          id: true,
+          slug: true,
+          name: true,
+          customDomain: true,
+          isActive: true,
+          createdAt: true,
+          updatedAt: true,
+          siteSetting: {
+            select: {
+              id: true,
+              tenantId: true,
+              brandName: true,
+              teacherName: true,
+              primaryColor: true,
+              enrollmentBanner: true,
+            },
+          },
+        },
+      });
+
+      return refreshed;
+    });
+  } catch (error) {
+    mapUniqueConstraintError(error);
+  }
+}
+
+export async function resetTenantTeacherPassword(
+  database: PrismaClient,
+  input: ResetTenantTeacherPasswordInput
+): Promise<TenantTeacherInfo> {
+  const rawPassword =
+    input.newPassword === undefined
+      ? DEFAULT_RESET_PASSWORD
+      : input.newPassword;
+  if (rawPassword.length < MIN_PASSWORD_LENGTH) {
+    throw new SuperAdminError(
+      "Mật khẩu mới phải có ít nhất 6 ký tự.",
+      "WEAK_PASSWORD",
+      400
+    );
+  }
+
+  const targetUser = await database.user.findUnique({
+    where: { id: input.teacherUserId },
+    select: {
+      id: true,
+      tenantId: true,
+      role: true,
+    },
+  });
+
+  if (!targetUser || targetUser.tenantId !== input.tenantId) {
+    throw new SuperAdminError(
+      "Không tìm thấy tài khoản giáo viên trong không gian này.",
+      "TEACHER_NOT_FOUND",
+      404
+    );
+  }
+
+  if (targetUser.role !== UserRole.TEACHER) {
+    throw new SuperAdminError(
+      "Chỉ có thể đặt lại mật khẩu cho tài khoản Giáo viên.",
+      "INVALID_TARGET_ROLE",
+      400
+    );
+  }
+
+  const passwordHash = await hashPassword(rawPassword);
+
+  return database.user.update({
+    where: { id: targetUser.id },
+    data: {
+      passwordHash,
+      mustChangePassword: true,
+    },
+    select: {
+      id: true,
+      fullName: true,
+      phone: true,
+      mustChangePassword: true,
+      isActive: true,
+      createdAt: true,
+    },
+  });
+}

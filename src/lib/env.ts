@@ -29,9 +29,15 @@ const envSchema = z.object({
   BASE_DOMAIN: optionalNormalizedDomain,
   GOOGLE_CLIENT_ID: optionalNonEmptyString,
   GOOGLE_CLIENT_SECRET: optionalNonEmptyString,
+  SUPER_ADMIN_PHONE: optionalNonEmptyString,
+  SUPER_ADMIN_PASSWORD: optionalNonEmptyString,
+  SUPER_ADMIN_NAME: optionalNonEmptyString,
+  INITIAL_TENANT_SLUG: optionalNonEmptyString,
+  INITIAL_TENANT_NAME: optionalNonEmptyString,
   INITIAL_TEACHER_PHONE: optionalNonEmptyString,
   INITIAL_TEACHER_PASSWORD: optionalNonEmptyString,
   INITIAL_TEACHER_NAME: optionalNonEmptyString,
+  INITIAL_BRAND_NAME: optionalNonEmptyString,
 });
 
 export type AppEnv = z.infer<typeof envSchema>;
