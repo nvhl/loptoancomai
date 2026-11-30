@@ -540,6 +540,29 @@ describe("phase 5 tuition VietQR, approval & paywall HTTP API routes", () => {
     );
     expect(bulkRes.status).toBe(200);
 
+    // Invalid query filters must return 400 VALIDATION_ERROR via Zod schema
+    const invalidStatusRes = await adminTuitionInvoicesGet(
+      makeTenantRequest(
+        tenantA.slug,
+        "/api/admin/tuition/invoices?status=INVALID",
+        { cookieHeader: teacherA.cookieHeader }
+      )
+    );
+    expect(invalidStatusRes.status).toBe(400);
+    const invalidStatusJson = (await invalidStatusRes.json()) as { code: string };
+    expect(invalidStatusJson.code).toBe("VALIDATION_ERROR");
+
+    const invalidModeRes = await adminTuitionInvoicesGet(
+      makeTenantRequest(
+        tenantA.slug,
+        "/api/admin/tuition/invoices?billingMode=INVALID",
+        { cookieHeader: teacherA.cookieHeader }
+      )
+    );
+    expect(invalidModeRes.status).toBe(400);
+    const invalidModeJson = (await invalidModeRes.json()) as { code: string };
+    expect(invalidModeJson.code).toBe("VALIDATION_ERROR");
+
     // Manual access endpoint
     const manualRes = await adminManualAccessPatch(
       makeTenantRequest(

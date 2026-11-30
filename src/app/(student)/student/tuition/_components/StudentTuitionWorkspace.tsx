@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { InvoiceStatus } from "@prisma/client";
 import {
@@ -44,6 +44,15 @@ export function StudentTuitionWorkspace({
     useState<StudentInvoiceDto | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [feedbackMessage, setFeedbackMessage] = useState<string | null>(null);
+  const refreshSeqRef = useRef(0);
+  const refreshAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    return () => {
+      refreshSeqRef.current += 1;
+      refreshAbortRef.current?.abort();
+    };
+  }, []);
 
   const stats = useMemo(() => {
     let unpaidOrRejected = 0;
@@ -58,21 +67,37 @@ export function StudentTuitionWorkspace({
   }, [invoices]);
 
   const refreshInvoices = useCallback(async (showSuccessBanner = false) => {
+    const seq = ++refreshSeqRef.current;
+    refreshAbortRef.current?.abort();
+    const controller = new AbortController();
+    refreshAbortRef.current = controller;
+
     setRefreshing(true);
     try {
       const res = await fetch("/api/student/tuition/invoices", {
         cache: "no-store",
+        signal: controller.signal,
       });
-      if (!res.ok) return;
+      if (seq !== refreshSeqRef.current || !res.ok) return;
       const data = (await res.json()) as { invoices: StudentInvoiceDto[] };
+      if (seq !== refreshSeqRef.current) return;
       setInvoices(data.invoices ?? []);
       if (showSuccessBanner) {
         setFeedbackMessage(
           "Đã gửi ảnh minh chứng thành công! Khoản học phí chuyển sang trạng thái chờ giáo viên xác nhận."
         );
       }
+    } catch (err) {
+      if (err instanceof Error && err.name === "AbortError") {
+        return;
+      }
     } finally {
-      setRefreshing(false);
+      if (refreshAbortRef.current === controller) {
+        refreshAbortRef.current = null;
+      }
+      if (seq === refreshSeqRef.current) {
+        setRefreshing(false);
+      }
     }
   }, []);
 
@@ -82,7 +107,7 @@ export function StudentTuitionWorkspace({
         <div>
           <Link
             href="/student"
-            className="inline-flex min-h-[36px] items-center gap-1.5 text-xs font-medium text-[#52525B] hover:text-[#18181B]"
+            className="inline-flex min-h-[44px] items-center gap-1.5 text-xs font-medium text-[#52525B] hover:text-[#18181B] sm:min-h-[36px]"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
             <span>Quay lại lớp học của tôi</span>
@@ -265,7 +290,7 @@ export function StudentTuitionWorkspace({
                         href={inv.receiptImageUrl}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex min-h-[36px] items-center justify-center gap-1.5 rounded-lg border border-black/10 bg-white px-3 py-1.5 text-xs font-medium text-[#1D4ED8] hover:bg-[#EFF6FF]"
+                        className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-black/10 bg-white px-3 py-1.5 text-xs font-medium text-[#1D4ED8] hover:bg-[#EFF6FF] sm:min-h-[36px]"
                       >
                         <ExternalLink className="h-3.5 w-3.5" />
                         <span>Xem ảnh minh chứng đã gửi</span>

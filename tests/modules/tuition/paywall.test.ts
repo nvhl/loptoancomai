@@ -135,6 +135,36 @@ describe("tuition/paywall (pure rules + curriculum, document & exam enforcement)
       })
     ).toMatchObject({ unlocked: true, reason: "SETTLED_ALL" });
 
+    // Switching from MONTHLY to ONE_TIME must NOT treat old cycle invoices as settling the ONE_TIME fee
+    expect(
+      evaluateClassPaywallFromRecords({
+        billingMode: BillingMode.ONE_TIME,
+        manualAccessUntil: null,
+        hasAnyBillingCycles: true,
+        invoices: [
+          {
+            id: "inv-old-monthly",
+            status: InvoiceStatus.APPROVED,
+            billingCycleId: "cycle-old",
+            dueDate: new Date("2026-10-10T10:00:00.000Z"),
+            graceDays: 5,
+          },
+          {
+            id: "inv-onetime-unpaid",
+            status: InvoiceStatus.UNPAID,
+            billingCycleId: null,
+            dueDate: null,
+            graceDays: 5,
+          },
+        ],
+        now,
+      })
+    ).toMatchObject({
+      unlocked: false,
+      reason: "ONE_TIME_UNPAID",
+      overdueInvoiceId: "inv-onetime-unpaid",
+    });
+
     // 4a. MONTHLY first payment required: NO graceDays even when dueDate is 10 days in the future!
     const dueDateFuture = new Date("2026-12-20T10:00:00.000Z");
     expect(
@@ -267,6 +297,23 @@ describe("tuition/paywall (pure rules + curriculum, document & exam enforcement)
       },
     });
 
+    const unattemptedPaidExam = await db.exam.create({
+      data: {
+        tenantId: tenant.id,
+        courseId: course.id,
+        lessonId: paidLesson.id,
+        title: "Đề kiểm tra chưa từng làm (ẩn khi khóa)",
+        mode: ExamMode.PRACTICE,
+        isPublished: true,
+        isFreePreview: false,
+        isPublicTrial: false,
+        examPdfKey: `tenants/${tenant.id}/exams/2026/12/unattempted-paid-exam.pdf`,
+        questionsSchemaJson: { part1: [{ number: 1, maxScore: 10 }], part2: [], part3: [], part4: [] },
+        answerKeyJson: { part1: { "1": "A" }, part2: {}, part3: {} },
+        totalMaxScore: 10,
+      },
+    });
+
     const previewExam = await db.exam.create({
       data: {
         tenantId: tenant.id,
@@ -366,8 +413,18 @@ describe("tuition/paywall (pure rules + curriculum, document & exam enforcement)
     expect(ch2.lessons[0]!.paywallLocked).toBe(true);
     expect(ch2.lessons[0]!.contentNote).toBeNull();
     expect(ch2.lessons[0]!.documents).toHaveLength(0);
-    // Only the isFreePreview exam remains accessible inside the locked lesson
-    expect(ch2.lessons[0]!.exams.map((e) => e.id)).toEqual([previewExam.id]);
+    // Keep already-attempted exam (for reviewing old scores, paywallLocked: true) + isFreePreview exam; hide unattempted paid exams
+    expect(ch2.lessons[0]!.exams.map((e) => e.id)).toEqual([
+      paidExam.id,
+      previewExam.id,
+    ]);
+    expect(ch2.lessons[0]!.exams.map((e) => e.paywallLocked)).toEqual([
+      true,
+      false,
+    ]);
+    expect(
+      ch2.lessons[0]!.exams.some((e) => e.id === unattemptedPaidExam.id)
+    ).toBe(false);
 
     // 3. Direct document URL: paid doc blocked 403 TUITION_PAYMENT_REQUIRED; preview doc allowed
     await expect(
@@ -450,5 +507,115 @@ describe("tuition/paywall (pure rules + curriculum, document & exam enforcement)
     expect(unlockedCurriculum.paywall.unlocked).toBe(true);
     expect(unlockedCurriculum.terms[0]!.chapters[1]!.lessons[0]!.paywallLocked).toBe(false);
     expect(unlockedCurriculum.terms[0]!.chapters[1]!.lessons[0]!.documents).toHaveLength(1);
+    expect(
+      unlockedCurriculum.terms[0]!.chapters[1]!.lessons[0]!.exams.map((e) => e.id)
+    ).toEqual([paidExam.id, unattemptedPaidExam.id, previewExam.id]);
+    expect(
+      unlockedCurriculum.terms[0]!.chapters[1]!.lessons[0]!.exams.every(
+        (e) => e.paywallLocked === false
+      )
+    ).toBe(true);
+  });
+
+  it("allows exam access without classGroupId when student has another unlocked ACTIVE class in the same course", async () => {
+    const slug = uniqueSlug("paywall-multi-class");
+    const tenant = await db.tenant.create({
+      data: { slug, name: `Tenant ${slug}`, isActive: true },
+    });
+    createdTenantIds.push(tenant.id);
+
+    const { course, defaultClassGroup: lockedGroup } = await createCourse(db, {
+      tenantId: tenant.id,
+      title: "Lý 12 Tổng hợp",
+      isPublished: true,
+    });
+
+    await db.classGroup.update({
+      where: { id: lockedGroup.id },
+      data: { billingMode: BillingMode.MONTHLY, tuitionAmount: 500_000 },
+    });
+
+    const freeGroup = await db.classGroup.create({
+      data: {
+        tenantId: tenant.id,
+        courseId: course.id,
+        name: "Ca B Học bổng FREE",
+        joinCode: `FB${Date.now().toString().slice(-6)}`,
+        billingMode: BillingMode.FREE,
+      },
+    });
+
+    const exam = await db.exam.create({
+      data: {
+        tenantId: tenant.id,
+        courseId: course.id,
+        title: "Đề kiểm tra chung",
+        mode: ExamMode.PRACTICE,
+        isPublished: true,
+        isFreePreview: false,
+        isPublicTrial: false,
+        examPdfKey: `tenants/${tenant.id}/exams/2026/12/shared.pdf`,
+        questionsSchemaJson: { part1: [{ number: 1, maxScore: 10 }], part2: [], part3: [], part4: [] },
+        answerKeyJson: { part1: { "1": "A" }, part2: {}, part3: {} },
+        totalMaxScore: 10,
+      },
+    });
+
+    const student = await db.user.create({
+      data: {
+        tenantId: tenant.id,
+        role: UserRole.STUDENT,
+        phone: `09${Math.floor(10_000_000 + Math.random() * 89_999_999)}`,
+        fullName: "Học sinh học 2 ca",
+      },
+    });
+
+    // Enrolled first in unpaid MONTHLY class, second in FREE class
+    await db.enrollment.create({
+      data: {
+        userId: student.id,
+        classGroupId: lockedGroup.id,
+        status: EnrollmentStatus.ACTIVE,
+        joinedAt: new Date("2026-12-01T00:00:00.000Z"),
+      },
+    });
+    await db.enrollment.create({
+      data: {
+        userId: student.id,
+        classGroupId: freeGroup.id,
+        status: EnrollmentStatus.ACTIVE,
+        joinedAt: new Date("2026-12-02T00:00:00.000Z"),
+      },
+    });
+
+    const cycle = await db.billingCycle.create({
+      data: {
+        classGroupId: lockedGroup.id,
+        title: "Tháng 12",
+        amount: 500_000,
+        dueDate: new Date("2026-12-15T10:00:00.000Z"),
+        graceDays: 5,
+        periodMonth: "2026-12",
+      },
+    });
+    await db.tuitionInvoice.create({
+      data: {
+        tenantId: tenant.id,
+        userId: student.id,
+        classGroupId: lockedGroup.id,
+        billingCycleId: cycle.id,
+        transferCode: `HP MC${Date.now().toString().slice(-4)}`,
+        amount: 500_000,
+        status: InvoiceStatus.UNPAID,
+      },
+    });
+
+    const ctx = await resolveStudentExamContext(db, {
+      tenantId: tenant.id,
+      userId: student.id,
+      examId: exam.id,
+      now: new Date("2026-12-10T10:00:00.000Z"),
+    });
+    expect(ctx.targetClassGroupId).toBe(freeGroup.id);
   });
 });

@@ -257,6 +257,16 @@ export function getVnCalendarMonthRange(now: Date = new Date()): {
 }
 
 /**
+ * Format a UTC Date into the Vietnam (+07:00) calendar month string (`YYYY-MM`).
+ */
+export function getVnPeriodMonth(now: Date = new Date()): string {
+  const vnShifted = new Date(now.getTime() + VN_UTC_OFFSET_MS);
+  const year = vnShifted.getUTCFullYear();
+  const month = String(vnShifted.getUTCMonth() + 1).padStart(2, "0");
+  return `${year}-${month}`;
+}
+
+/**
  * Compute per-bank-account tracked load for the current VN calendar month:
  *   approvedAmount (APPROVED in month)
  * + pendingAmount (PENDING_REVIEW in month)

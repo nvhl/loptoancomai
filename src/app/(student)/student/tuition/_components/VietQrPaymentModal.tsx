@@ -313,7 +313,7 @@ export function VietQrPaymentModal({
                           qrData.bankAccount.accountNumber
                         )
                       }
-                      className="inline-flex min-h-[40px] shrink-0 cursor-pointer items-center gap-1 rounded-md border border-[#E4E3DD] bg-white px-2.5 py-1.5 text-xs font-medium text-[#18181B] hover:bg-[#F2F0EA]"
+                      className="inline-flex min-h-[44px] shrink-0 cursor-pointer items-center gap-1 rounded-md border border-[#E4E3DD] bg-white px-2.5 py-1.5 text-xs font-medium text-[#18181B] hover:bg-[#F2F0EA] sm:min-h-[40px]"
                     >
                       {copiedField === "accountNumber" ? (
                         <>
@@ -341,7 +341,7 @@ export function VietQrPaymentModal({
                       onClick={() =>
                         void handleCopy("amount", String(qrData.invoice.amount))
                       }
-                      className="inline-flex min-h-[40px] shrink-0 cursor-pointer items-center gap-1 rounded-md border border-[#E4E3DD] bg-white px-2.5 py-1.5 text-xs font-medium text-[#18181B] hover:bg-[#F2F0EA]"
+                      className="inline-flex min-h-[44px] shrink-0 cursor-pointer items-center gap-1 rounded-md border border-[#E4E3DD] bg-white px-2.5 py-1.5 text-xs font-medium text-[#18181B] hover:bg-[#F2F0EA] sm:min-h-[40px]"
                     >
                       {copiedField === "amount" ? (
                         <>
@@ -374,7 +374,7 @@ export function VietQrPaymentModal({
                           qrData.invoice.transferCode
                         )
                       }
-                      className="inline-flex min-h-[40px] shrink-0 cursor-pointer items-center gap-1 rounded-md bg-[#1D4ED8] px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-[#1E40AF]"
+                      className="inline-flex min-h-[44px] shrink-0 cursor-pointer items-center gap-1 rounded-md bg-[#1D4ED8] px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-[#1E40AF] sm:min-h-[40px]"
                     >
                       {copiedField === "transferCode" ? (
                         <>

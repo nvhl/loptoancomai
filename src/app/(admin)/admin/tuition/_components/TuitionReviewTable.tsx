@@ -444,10 +444,10 @@ export function TuitionReviewTable({
               }
               className="min-h-[44px] w-full rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm text-[#18181B]"
             >
-              <option value="ALL">Tất cả trạng thái</option>
               <option value={InvoiceStatus.PENDING_REVIEW}>
                 Chờ duyệt minh chứng (Vàng)
               </option>
+              <option value="ALL">Tất cả trạng thái</option>
               <option value={InvoiceStatus.UNPAID}>
                 Chưa thanh toán (Trắng)
               </option>
@@ -479,7 +479,7 @@ export function TuitionReviewTable({
                 onClick={() =>
                   onFiltersChange({ ...filters, billingMode: opt.value })
                 }
-                className={`min-h-[36px] cursor-pointer rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
+                className={`min-h-[44px] cursor-pointer rounded-md px-2.5 py-1 text-xs font-medium transition-colors sm:min-h-[36px] ${
                   filters.billingMode === opt.value
                     ? "bg-[#EFF6FF] text-[#1D4ED8] ring-1 ring-[#BFDBFE]"
                     : "bg-[#F8F7F4] text-[#52525B] hover:bg-[#F2F0EA]"
@@ -511,7 +511,7 @@ export function TuitionReviewTable({
               <button
                 type="button"
                 onClick={() => setViewMode("cards")}
-                className={`inline-flex min-h-[36px] cursor-pointer items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium ${
+                className={`inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium sm:min-h-[36px] ${
                   viewMode === "cards"
                     ? "bg-white text-[#18181B] shadow-xs"
                     : "text-[#52525B] hover:text-[#18181B]"
@@ -523,7 +523,7 @@ export function TuitionReviewTable({
               <button
                 type="button"
                 onClick={() => setViewMode("table")}
-                className={`inline-flex min-h-[36px] cursor-pointer items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium ${
+                className={`inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium sm:min-h-[36px] ${
                   viewMode === "table"
                     ? "bg-white text-[#18181B] shadow-xs"
                     : "text-[#52525B] hover:text-[#18181B]"
@@ -546,11 +546,24 @@ export function TuitionReviewTable({
       ) : invoices.length === 0 ? (
         <div className="rounded-xl border border-dashed border-[#E4E3DD] bg-white px-6 py-12 text-center">
           <p className="text-sm font-medium text-[#18181B]">
-            Không có khoản học phí nào khớp bộ lọc hiện tại.
+            {filters.status === InvoiceStatus.PENDING_REVIEW && summary.total > 0
+              ? "Hiện không có minh chứng nào đang chờ duyệt."
+              : "Không có khoản học phí nào khớp bộ lọc hiện tại."}
           </p>
           <p className="mt-1 text-xs text-[#52525B]">
             Thử đổi bộ lọc trạng thái sang &ldquo;Tất cả trạng thái&rdquo; hoặc phát hành đợt thu tháng mới.
           </p>
+          {filters.status === InvoiceStatus.PENDING_REVIEW && summary.total > 0 && (
+            <div className="mt-4">
+              <button
+                type="button"
+                onClick={() => onFiltersChange({ ...filters, status: "ALL" })}
+                className="inline-flex min-h-[44px] cursor-pointer items-center justify-center rounded-lg border border-[#E4E3DD] bg-white px-4 py-2 text-xs font-semibold text-[#1D4ED8] hover:bg-[#EFF6FF] sm:min-h-[36px]"
+              >
+                Xem tất cả hóa đơn ({summary.total})
+              </button>
+            </div>
+          )}
         </div>
       ) : viewMode === "cards" ? (
         <div className="grid gap-3.5 sm:grid-cols-2 xl:grid-cols-3">
@@ -685,7 +698,7 @@ export function TuitionReviewTable({
                           void handleInvoiceAction(inv.id, { action: "APPROVE" })
                         }
                         title="Xác nhận thanh toán nhanh"
-                        className="inline-flex min-h-[36px] cursor-pointer items-center gap-1 rounded-md bg-[#047857] px-2.5 py-1 text-xs font-semibold text-white hover:bg-[#065F46] disabled:opacity-60"
+                        className="inline-flex min-h-[44px] cursor-pointer items-center gap-1 rounded-md bg-[#047857] px-2.5 py-1 text-xs font-semibold text-white hover:bg-[#065F46] disabled:opacity-60 sm:min-h-[36px]"
                       >
                         {rowBusy ? (
                           <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -699,7 +712,7 @@ export function TuitionReviewTable({
                     <button
                       type="button"
                       onClick={() => openDetailModal(inv)}
-                      className="inline-flex min-h-[36px] cursor-pointer items-center rounded-md border border-[#E4E3DD] bg-white px-2.5 py-1 text-xs font-medium text-[#18181B] hover:bg-[#F2F0EA]"
+                      className="inline-flex min-h-[44px] cursor-pointer items-center rounded-md border border-[#E4E3DD] bg-white px-2.5 py-1 text-xs font-medium text-[#18181B] hover:bg-[#F2F0EA] sm:min-h-[36px]"
                     >
                       Chi tiết
                     </button>
@@ -827,7 +840,7 @@ export function TuitionReviewTable({
                                 action: "APPROVE",
                               })
                             }
-                            className="inline-flex min-h-[36px] cursor-pointer items-center gap-1 rounded-md bg-[#047857] px-2.5 py-1 text-xs font-semibold text-white hover:bg-[#065F46] disabled:opacity-60"
+                            className="inline-flex min-h-[44px] cursor-pointer items-center gap-1 rounded-md bg-[#047857] px-2.5 py-1 text-xs font-semibold text-white hover:bg-[#065F46] disabled:opacity-60 sm:min-h-[36px]"
                           >
                             <Check className="h-3.5 w-3.5" />
                             <span>Duyệt</span>
@@ -836,7 +849,7 @@ export function TuitionReviewTable({
                         <button
                           type="button"
                           onClick={() => openDetailModal(inv)}
-                          className="inline-flex min-h-[36px] cursor-pointer items-center rounded-md border border-[#E4E3DD] bg-white px-2.5 py-1 text-xs font-medium text-[#18181B] hover:bg-[#F2F0EA]"
+                          className="inline-flex min-h-[44px] cursor-pointer items-center rounded-md border border-[#E4E3DD] bg-white px-2.5 py-1 text-xs font-medium text-[#18181B] hover:bg-[#F2F0EA] sm:min-h-[36px]"
                         >
                           {inv.receiptImageUrl ? "Xem bill" : "Chi tiết"}
                         </button>
@@ -906,7 +919,7 @@ export function TuitionReviewTable({
                           setZoomScale((z) => Math.max(0.75, +(z - 0.25).toFixed(2)))
                         }
                         aria-label="Thu nhỏ ảnh"
-                        className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded border border-[#E4E3DD] text-[#18181B] hover:bg-[#F2F0EA]"
+                        className="inline-flex h-11 w-11 cursor-pointer items-center justify-center rounded border border-[#E4E3DD] text-[#18181B] hover:bg-[#F2F0EA] sm:h-9 sm:w-9"
                       >
                         <ZoomOut className="h-4 w-4" />
                       </button>
@@ -919,7 +932,7 @@ export function TuitionReviewTable({
                           setZoomScale((z) => Math.min(3, +(z + 0.25).toFixed(2)))
                         }
                         aria-label="Phóng to ảnh"
-                        className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded border border-[#E4E3DD] text-[#18181B] hover:bg-[#F2F0EA]"
+                        className="inline-flex h-11 w-11 cursor-pointer items-center justify-center rounded border border-[#E4E3DD] text-[#18181B] hover:bg-[#F2F0EA] sm:h-9 sm:w-9"
                       >
                         <ZoomIn className="h-4 w-4" />
                       </button>
@@ -927,7 +940,7 @@ export function TuitionReviewTable({
                         type="button"
                         onClick={() => setRotationDeg((d) => (d + 90) % 360)}
                         aria-label="Xoay ảnh 90 độ"
-                        className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded border border-[#E4E3DD] text-[#18181B] hover:bg-[#F2F0EA]"
+                        className="inline-flex h-11 w-11 cursor-pointer items-center justify-center rounded border border-[#E4E3DD] text-[#18181B] hover:bg-[#F2F0EA] sm:h-9 sm:w-9"
                       >
                         <RotateCw className="h-4 w-4" />
                       </button>
@@ -936,7 +949,7 @@ export function TuitionReviewTable({
                         target="_blank"
                         rel="noopener noreferrer"
                         aria-label="Mở ảnh gốc trong tab mới"
-                        className="inline-flex h-8 w-8 items-center justify-center rounded border border-[#E4E3DD] text-[#1D4ED8] hover:bg-[#EFF6FF]"
+                        className="inline-flex h-11 w-11 items-center justify-center rounded border border-[#E4E3DD] text-[#1D4ED8] hover:bg-[#EFF6FF] sm:h-9 sm:w-9"
                       >
                         <ExternalLink className="h-4 w-4" />
                       </a>
@@ -1150,7 +1163,7 @@ export function TuitionReviewTable({
                         <button
                           type="button"
                           onClick={() => setShowRejectBox(false)}
-                          className="min-h-[36px] cursor-pointer rounded-md px-3 py-1 text-xs font-medium text-[#52525B]"
+                          className="min-h-[44px] cursor-pointer rounded-md px-3 py-1 text-xs font-medium text-[#52525B] sm:min-h-[36px]"
                         >
                           Hủy
                         </button>
@@ -1165,7 +1178,7 @@ export function TuitionReviewTable({
                               rejectReason: rejectReason.trim(),
                             })
                           }
-                          className="min-h-[36px] cursor-pointer rounded-md bg-[#B91C1C] px-3.5 py-1 text-xs font-semibold text-white hover:bg-[#991B1B] disabled:opacity-50"
+                          className="min-h-[44px] cursor-pointer rounded-md bg-[#B91C1C] px-3.5 py-1 text-xs font-semibold text-white hover:bg-[#991B1B] disabled:opacity-50 sm:min-h-[36px]"
                         >
                           Gửi từ chối
                         </button>
@@ -1184,7 +1197,7 @@ export function TuitionReviewTable({
                               action: "PAID_OFFLINE",
                             })
                           }
-                          className="inline-flex min-h-[40px] cursor-pointer items-center gap-1.5 rounded-lg border border-[#E4E3DD] bg-white px-3 py-1.5 text-xs font-medium text-[#18181B] hover:bg-[#F2F0EA]"
+                          className="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-lg border border-[#E4E3DD] bg-white px-3 py-1.5 text-xs font-medium text-[#18181B] hover:bg-[#F2F0EA] sm:min-h-[40px]"
                         >
                           <Banknote className="h-3.5 w-3.5 text-[#047857]" />
                           <span>Thu tiền mặt / ngoài</span>
@@ -1197,7 +1210,7 @@ export function TuitionReviewTable({
                               action: "WAIVED",
                             })
                           }
-                          className="inline-flex min-h-[40px] cursor-pointer items-center gap-1.5 rounded-lg border border-[#E4E3DD] bg-white px-3 py-1.5 text-xs font-medium text-[#18181B] hover:bg-[#F2F0EA]"
+                          className="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-lg border border-[#E4E3DD] bg-white px-3 py-1.5 text-xs font-medium text-[#18181B] hover:bg-[#F2F0EA] sm:min-h-[40px]"
                         >
                           <Gift className="h-3.5 w-3.5 text-[#1D4ED8]" />
                           <span>Miễn học phí</span>
@@ -1213,7 +1226,7 @@ export function TuitionReviewTable({
                           setShowReopenBox((prev) => !prev);
                           setShowRejectBox(false);
                         }}
-                        className="inline-flex min-h-[40px] cursor-pointer items-center gap-1.5 rounded-lg border border-[#FDE68A] bg-[#FFFBEB] px-3 py-1.5 text-xs font-medium text-[#B45309] hover:bg-[#FEF3C7]"
+                        className="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-lg border border-[#FDE68A] bg-[#FFFBEB] px-3 py-1.5 text-xs font-medium text-[#B45309] hover:bg-[#FEF3C7] sm:min-h-[40px]"
                       >
                         <RotateCcw className="h-3.5 w-3.5" />
                         <span>Điều chỉnh trạng thái (xác nhận nhầm)</span>
@@ -1223,7 +1236,7 @@ export function TuitionReviewTable({
                     <button
                       type="button"
                       onClick={closeDetailModal}
-                      className="ml-auto inline-flex min-h-[40px] cursor-pointer items-center rounded-lg border border-[#E4E3DD] bg-[#F8F7F4] px-3.5 py-1.5 text-xs font-medium text-[#18181B] hover:bg-[#F2F0EA]"
+                      className="ml-auto inline-flex min-h-[44px] cursor-pointer items-center rounded-lg border border-[#E4E3DD] bg-[#F8F7F4] px-3.5 py-1.5 text-xs font-medium text-[#18181B] hover:bg-[#F2F0EA] sm:min-h-[40px]"
                     >
                       Đóng cửa sổ
                     </button>
@@ -1249,7 +1262,7 @@ export function TuitionReviewTable({
                         <button
                           type="button"
                           onClick={() => setShowReopenBox(false)}
-                          className="min-h-[36px] cursor-pointer rounded-md px-3 py-1 text-xs font-medium text-[#52525B]"
+                          className="min-h-[44px] cursor-pointer rounded-md px-3 py-1 text-xs font-medium text-[#52525B] sm:min-h-[36px]"
                         >
                           Hủy
                         </button>
@@ -1264,7 +1277,7 @@ export function TuitionReviewTable({
                               reason: reopenReason.trim(),
                             })
                           }
-                          className="min-h-[36px] cursor-pointer rounded-md bg-[#B45309] px-3.5 py-1 text-xs font-semibold text-white hover:bg-[#92400E] disabled:opacity-50"
+                          className="min-h-[44px] cursor-pointer rounded-md bg-[#B45309] px-3.5 py-1 text-xs font-semibold text-white hover:bg-[#92400E] disabled:opacity-50 sm:min-h-[36px]"
                         >
                           Xác nhận điều chỉnh
                         </button>

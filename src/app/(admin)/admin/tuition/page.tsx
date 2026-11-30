@@ -1,3 +1,4 @@
+import { InvoiceStatus } from "@prisma/client";
 import { db } from "@/lib/db";
 import { listTeacherCourses } from "@/modules/courses/service";
 import { requireActiveTenantShell } from "@/modules/tenant/context";
@@ -23,7 +24,10 @@ export default async function AdminTuitionPage() {
     listTeacherCourses(db, tenant.id),
     listBankAccounts(db, tenant.id),
     listBillingCycles(db, { tenantId: tenant.id }),
-    listTeacherTuitionInvoices(db, { tenantId: tenant.id }),
+    listTeacherTuitionInvoices(db, {
+      tenantId: tenant.id,
+      status: InvoiceStatus.PENDING_REVIEW,
+    }),
   ]);
 
   const initialClassGroups: TuitionClassOptionDto[] = courses.flatMap((course) =>

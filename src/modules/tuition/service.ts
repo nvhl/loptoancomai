@@ -12,6 +12,7 @@ import {
   type BankAccountRecord,
   type PinnedBankHistoryEntry,
   type TuitionDbClient,
+  getVnPeriodMonth,
   normalizePinnedHistoryFromDb,
   pinBankAccountForInvoice,
 } from "./bank-routing";
@@ -213,7 +214,7 @@ export function deriveTuitionStatusBreakdown(
       };
     case InvoiceStatus.REJECTED:
       return {
-        paymentStatus: "PAID",
+        paymentStatus: "UNPAID",
         reviewStatus: "REJECTED",
         cardColor: "WHITE",
       };
@@ -691,6 +692,7 @@ export async function ensureStudentTuitionInvoices(
               take: 1,
               select: {
                 id: true,
+                periodMonth: true,
                 amount: true,
                 dueDate: true,
                 createdAt: true,
@@ -758,8 +760,9 @@ export async function ensureStudentTuitionInvoices(
           continue;
         }
 
+        const joinedVnPeriodMonth = getVnPeriodMonth(enrollment.joinedAt);
         const cycleIsRelevantToStudent =
-          classInvoices.length === 0 ||
+          latestCycle.periodMonth >= joinedVnPeriodMonth ||
           latestCycle.createdAt.getTime() >= enrollment.joinedAt.getTime() ||
           latestCycle.dueDate.getTime() >= enrollment.joinedAt.getTime();
 
@@ -1011,83 +1014,90 @@ export async function submitTuitionReceipt(
     "Không tìm thấy hóa đơn học phí."
   );
   const safeKey = validateReceiptR2Key(tenantId, input.receiptImageKey);
+  const lockKey = `tuition-receipt:${tenantId}:${safeKey}`;
 
-  const invoice = await database.tuitionInvoice.findFirst({
-    where: { id: invoiceId, tenantId },
-    select: {
-      id: true,
-      userId: true,
-      status: true,
-    },
+  const updated = await database.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey})::bigint)`;
+
+    const invoice = await tx.tuitionInvoice.findFirst({
+      where: { id: invoiceId, tenantId },
+      select: {
+        id: true,
+        userId: true,
+        status: true,
+      },
+    });
+
+    if (!invoice) {
+      throw new TuitionNotFoundError("Không tìm thấy hóa đơn học phí.");
+    }
+
+    if (invoice.userId !== student.id) {
+      throw new TuitionAccessError(
+        "Bạn không có quyền gửi minh chứng cho hóa đơn của học sinh khác."
+      );
+    }
+
+    if (
+      invoice.status !== InvoiceStatus.UNPAID &&
+      invoice.status !== InvoiceStatus.REJECTED
+    ) {
+      throw new TuitionValidationError(
+        "Chỉ có thể gửi ảnh minh chứng cho hóa đơn chưa thanh toán hoặc bị từ chối.",
+        "INVALID_INVOICE_STATUS"
+      );
+    }
+
+    const duplicateUsage = await tx.tuitionInvoice.findFirst({
+      where: {
+        tenantId,
+        receiptImageKey: safeKey,
+        id: { not: invoiceId },
+      },
+      select: { id: true },
+    });
+
+    if (duplicateUsage) {
+      throw new TuitionValidationError(
+        "Ảnh minh chứng này đã được sử dụng cho một khoản học phí khác.",
+        "DUPLICATE_RECEIPT_IMAGE",
+        409
+      );
+    }
+
+    const [row] = await tx.tuitionInvoice.updateManyAndReturn({
+      where: {
+        id: invoiceId,
+        tenantId,
+        userId: student.id,
+        status: { in: [InvoiceStatus.UNPAID, InvoiceStatus.REJECTED] },
+      },
+      data: {
+        receiptImageKey: safeKey,
+        status: InvoiceStatus.PENDING_REVIEW,
+        rejectReason: null,
+      },
+      select: {
+        id: true,
+        transferCode: true,
+        amount: true,
+        status: true,
+        receiptImageKey: true,
+        rejectReason: true,
+        updatedAt: true,
+      },
+    });
+
+    if (!row) {
+      throw new TuitionValidationError(
+        "Trạng thái hóa đơn đã thay đổi, vui lòng tải lại trang.",
+        "INVOICE_STATUS_CONFLICT",
+        409
+      );
+    }
+
+    return row;
   });
-
-  if (!invoice) {
-    throw new TuitionNotFoundError("Không tìm thấy hóa đơn học phí.");
-  }
-
-  if (invoice.userId !== student.id) {
-    throw new TuitionAccessError(
-      "Bạn không có quyền gửi minh chứng cho hóa đơn của học sinh khác."
-    );
-  }
-
-  if (
-    invoice.status !== InvoiceStatus.UNPAID &&
-    invoice.status !== InvoiceStatus.REJECTED
-  ) {
-    throw new TuitionValidationError(
-      "Chỉ có thể gửi ảnh minh chứng cho hóa đơn chưa thanh toán hoặc bị từ chối.",
-      "INVALID_INVOICE_STATUS"
-    );
-  }
-
-  const duplicateUsage = await database.tuitionInvoice.findFirst({
-    where: {
-      tenantId,
-      receiptImageKey: safeKey,
-      id: { not: invoiceId },
-    },
-    select: { id: true },
-  });
-
-  if (duplicateUsage) {
-    throw new TuitionValidationError(
-      "Ảnh minh chứng này đã được sử dụng cho một khoản học phí khác.",
-      "DUPLICATE_RECEIPT_IMAGE",
-      409
-    );
-  }
-
-  const [updated] = await database.tuitionInvoice.updateManyAndReturn({
-    where: {
-      id: invoiceId,
-      tenantId,
-      userId: student.id,
-      status: { in: [InvoiceStatus.UNPAID, InvoiceStatus.REJECTED] },
-    },
-    data: {
-      receiptImageKey: safeKey,
-      status: InvoiceStatus.PENDING_REVIEW,
-      rejectReason: null,
-    },
-    select: {
-      id: true,
-      transferCode: true,
-      amount: true,
-      status: true,
-      receiptImageKey: true,
-      rejectReason: true,
-      updatedAt: true,
-    },
-  });
-
-  if (!updated) {
-    throw new TuitionValidationError(
-      "Trạng thái hóa đơn đã thay đổi, vui lòng tải lại trang.",
-      "INVOICE_STATUS_CONFLICT",
-      409
-    );
-  }
 
   return {
     ...updated,
@@ -1594,51 +1604,61 @@ export async function reopenTuitionInvoice(
     );
   }
 
-  const existing = await database.tuitionInvoice.findFirst({
-    where: { id: invoiceId, tenantId },
-    select: { id: true, status: true, receiptImageKey: true },
+  const updated = await database.$transaction(async (tx) => {
+    const existing = await tx.tuitionInvoice.findFirst({
+      where: { id: invoiceId, tenantId },
+      select: { id: true, status: true, receiptImageKey: true },
+    });
+
+    if (!existing) {
+      throw new TuitionNotFoundError(
+        "Không tìm thấy hóa đơn học phí trong không gian của bạn."
+      );
+    }
+
+    if (!SETTLED_INVOICE_STATUSES.has(existing.status)) {
+      throw new TuitionValidationError(
+        "Chỉ có thể điều chỉnh lại các hóa đơn đã được xác nhận thanh toán.",
+        "INVALID_INVOICE_TRANSITION"
+      );
+    }
+
+    const nextStatus = existing.receiptImageKey
+      ? InvoiceStatus.REJECTED
+      : InvoiceStatus.UNPAID;
+
+    const [row] = await tx.tuitionInvoice.updateManyAndReturn({
+      where: {
+        id: invoiceId,
+        tenantId,
+        status: { in: Array.from(SETTLED_INVOICE_STATUSES) },
+      },
+      data: {
+        status: nextStatus,
+        approvedAt: null,
+        rejectReason: `[Điều chỉnh bởi giáo viên] ${reason}`,
+      },
+      select: {
+        id: true,
+        transferCode: true,
+        amount: true,
+        status: true,
+        rejectReason: true,
+        approvedAt: true,
+        updatedAt: true,
+      },
+    });
+
+    if (!row) {
+      throw new TuitionValidationError(
+        "Trạng thái hóa đơn đã thay đổi, vui lòng tải lại.",
+        "INVOICE_STATUS_CONFLICT",
+        409
+      );
+    }
+
+    return row;
   });
-
-  if (!existing) {
-    throw new TuitionNotFoundError(
-      "Không tìm thấy hóa đơn học phí trong không gian của bạn."
-    );
-  }
-
-  if (!SETTLED_INVOICE_STATUSES.has(existing.status)) {
-    throw new TuitionValidationError(
-      "Chỉ có thể điều chỉnh lại các hóa đơn đã được xác nhận thanh toán.",
-      "INVALID_INVOICE_TRANSITION"
-    );
-  }
-
-  const nextStatus = existing.receiptImageKey
-    ? InvoiceStatus.REJECTED
-    : InvoiceStatus.UNPAID;
-
-  const [updated] = await database.tuitionInvoice.updateManyAndReturn({
-    where: { id: invoiceId, tenantId },
-    data: {
-      status: nextStatus,
-      approvedAt: null,
-      rejectReason: `[Điều chỉnh bởi giáo viên] ${reason}`,
-    },
-    select: {
-      id: true,
-      transferCode: true,
-      amount: true,
-      status: true,
-      rejectReason: true,
-      approvedAt: true,
-      updatedAt: true,
-    },
-  });
-
-  if (!updated) {
-    throw new TuitionNotFoundError(
-      "Không tìm thấy hóa đơn học phí trong không gian của bạn."
-    );
-  }
 
   return {
     ...updated,

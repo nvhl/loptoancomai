@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { InvoiceStatus } from "@prisma/client";
 import { Building2, CalendarDays, ClipboardCheck } from "lucide-react";
 import { BankAccountsPanel } from "./BankAccountsPanel";
 import { BillingCyclesPanel } from "./BillingCyclesPanel";
@@ -47,13 +48,17 @@ export function TuitionAdminWorkspace({
     classGroupId: "",
     billingCycleId: "",
     billingMode: "",
-    status: "ALL",
+    status: InvoiceStatus.PENDING_REVIEW,
     search: "",
   });
 
   const [loadingInvoices, setLoadingInvoices] = useState(false);
   const invoiceSeqRef = useRef(0);
   const invoiceAbortRef = useRef<AbortController | null>(null);
+  const bankSeqRef = useRef(0);
+  const bankAbortRef = useRef<AbortController | null>(null);
+  const cycleSeqRef = useRef(0);
+  const cycleAbortRef = useRef<AbortController | null>(null);
   const isFirstRenderRef = useRef(true);
 
   const fetchInvoices = useCallback(async (activeFilters: TuitionFilterState) => {
@@ -111,40 +116,86 @@ export function TuitionAdminWorkspace({
   }, []);
 
   const refreshBankAccounts = useCallback(async () => {
-    const res = await fetch("/api/admin/bank-accounts", { cache: "no-store" });
-    if (!res.ok) return;
-    const data = (await res.json()) as { bankAccounts: BankAccountDto[] };
-    setBankAccounts(data.bankAccounts ?? []);
+    const seq = ++bankSeqRef.current;
+    bankAbortRef.current?.abort();
+    const controller = new AbortController();
+    bankAbortRef.current = controller;
+
+    try {
+      const res = await fetch("/api/admin/bank-accounts", {
+        cache: "no-store",
+        signal: controller.signal,
+      });
+      if (seq !== bankSeqRef.current || !res.ok) return;
+      const data = (await res.json()) as { bankAccounts: BankAccountDto[] };
+      if (seq !== bankSeqRef.current) return;
+      setBankAccounts(data.bankAccounts ?? []);
+    } catch (err) {
+      if (err instanceof Error && err.name === "AbortError") {
+        return;
+      }
+    } finally {
+      if (bankAbortRef.current === controller) {
+        bankAbortRef.current = null;
+      }
+    }
   }, []);
+
+  const refreshBillingCycles = useCallback(async () => {
+    const seq = ++cycleSeqRef.current;
+    cycleAbortRef.current?.abort();
+    const controller = new AbortController();
+    cycleAbortRef.current = controller;
+
+    try {
+      const monthlyClasses = initialClassGroups.filter(
+        (g) => g.billingMode === "MONTHLY"
+      );
+      const results = await Promise.all(
+        monthlyClasses.map(async (group) => {
+          const res = await fetch(
+            `/api/admin/class-groups/${group.id}/billing-cycles`,
+            { cache: "no-store", signal: controller.signal }
+          );
+          if (!res.ok) return [] as BillingCycleDto[];
+          const data = (await res.json()) as {
+            billingCycles: BillingCycleDto[];
+          };
+          return data.billingCycles ?? [];
+        })
+      );
+      if (seq !== cycleSeqRef.current) return;
+      const merged = results
+        .flat()
+        .sort((a, b) => b.periodMonth.localeCompare(a.periodMonth));
+      setBillingCycles(merged);
+    } catch (err) {
+      if (err instanceof Error && err.name === "AbortError") {
+        return;
+      }
+    } finally {
+      if (cycleAbortRef.current === controller) {
+        cycleAbortRef.current = null;
+      }
+    }
+  }, [initialClassGroups]);
 
   const refreshAllData = useCallback(async () => {
     await Promise.all([
       fetchInvoices(filters),
       refreshBankAccounts(),
-      (async () => {
-        const monthlyClasses = initialClassGroups.filter(
-          (g) => g.billingMode === "MONTHLY"
-        );
-        const results = await Promise.all(
-          monthlyClasses.map(async (group) => {
-            const res = await fetch(
-              `/api/admin/class-groups/${group.id}/billing-cycles`,
-              { cache: "no-store" }
-            );
-            if (!res.ok) return [] as BillingCycleDto[];
-            const data = (await res.json()) as {
-              billingCycles: BillingCycleDto[];
-            };
-            return data.billingCycles ?? [];
-          })
-        );
-        const merged = results
-          .flat()
-          .sort((a, b) => b.periodMonth.localeCompare(a.periodMonth));
-        setBillingCycles(merged);
-      })(),
+      refreshBillingCycles(),
     ]);
-  }, [fetchInvoices, filters, initialClassGroups, refreshBankAccounts]);
+  }, [fetchInvoices, filters, refreshBankAccounts, refreshBillingCycles]);
+
+  useEffect(() => {
+    return () => {
+      bankSeqRef.current += 1;
+      bankAbortRef.current?.abort();
+      cycleSeqRef.current += 1;
+      cycleAbortRef.current?.abort();
+    };
+  }, []);
 
   useEffect(() => {
     if (isFirstRenderRef.current) {

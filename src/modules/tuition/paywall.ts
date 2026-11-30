@@ -1,5 +1,5 @@
 import { BillingMode, InvoiceStatus } from "@prisma/client";
-import type { TuitionDbClient } from "./bank-routing";
+import { getVnPeriodMonth, type TuitionDbClient } from "./bank-routing";
 import { TuitionNotFoundError, TuitionValidationError } from "./domain-errors";
 
 const MS_PER_DAY = 86_400_000;
@@ -30,6 +30,7 @@ export interface PaywallEvaluationResult {
 export interface PaywallInvoiceSnapshot {
   id: string;
   status: InvoiceStatus;
+  billingCycleId?: string | null;
   dueDate: Date | null;
   graceDays: number;
 }
@@ -85,7 +86,17 @@ export function evaluateClassPaywallFromRecords(input: {
   );
 
   if (input.billingMode === BillingMode.ONE_TIME) {
-    if (settledInvoices.length > 0) {
+    const oneTimeInvoices = input.invoices.filter(
+      (inv) => inv.billingCycleId === undefined || inv.billingCycleId === null
+    );
+    const settledOneTime = oneTimeInvoices.filter((inv) =>
+      SETTLED_INVOICE_STATUSES.has(inv.status)
+    );
+    const unsettledOneTime = oneTimeInvoices.filter(
+      (inv) => !SETTLED_INVOICE_STATUSES.has(inv.status)
+    );
+
+    if (settledOneTime.length > 0) {
       return {
         unlocked: true,
         reason: "SETTLED_ALL",
@@ -97,7 +108,7 @@ export function evaluateClassPaywallFromRecords(input: {
     return {
       unlocked: false,
       reason: "ONE_TIME_UNPAID",
-      overdueInvoiceId: unsettledInvoices[0]?.id ?? null,
+      overdueInvoiceId: unsettledOneTime[0]?.id ?? null,
       graceEndsAt: null,
     };
   }
@@ -212,12 +223,17 @@ export async function getStudentClassPaywallState(
       classGroup: { tenantId },
     },
     select: {
+      joinedAt: true,
       manualAccessUntil: true,
       classGroup: {
         select: {
           billingMode: true,
-          _count: {
-            select: { billingCycles: true },
+          billingCycles: {
+            select: {
+              periodMonth: true,
+              createdAt: true,
+              dueDate: true,
+            },
           },
         },
       },
@@ -239,6 +255,14 @@ export async function getStudentClassPaywallState(
     };
   }
 
+  const joinedVnPeriodMonth = getVnPeriodMonth(enrollment.joinedAt);
+  const hasRelevantBillingCycles = enrollment.classGroup.billingCycles.some(
+    (cycle) =>
+      cycle.periodMonth >= joinedVnPeriodMonth ||
+      cycle.createdAt.getTime() >= enrollment.joinedAt.getTime() ||
+      cycle.dueDate.getTime() >= enrollment.joinedAt.getTime()
+  );
+
   const invoices = await database.tuitionInvoice.findMany({
     where: {
       tenantId,
@@ -249,6 +273,7 @@ export async function getStudentClassPaywallState(
     select: {
       id: true,
       status: true,
+      billingCycleId: true,
       billingCycle: {
         select: {
           dueDate: true,
@@ -261,10 +286,11 @@ export async function getStudentClassPaywallState(
   return evaluateClassPaywallFromRecords({
     billingMode: enrollment.classGroup.billingMode,
     manualAccessUntil: enrollment.manualAccessUntil,
-    hasAnyBillingCycles: enrollment.classGroup._count.billingCycles > 0,
+    hasAnyBillingCycles: hasRelevantBillingCycles,
     invoices: invoices.map((inv) => ({
       id: inv.id,
       status: inv.status,
+      billingCycleId: inv.billingCycleId,
       dueDate: inv.billingCycle?.dueDate ?? null,
       graceDays: inv.billingCycle?.graceDays ?? 5,
     })),
