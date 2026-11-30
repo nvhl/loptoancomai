@@ -1,7 +1,7 @@
 # Project Status
 
 - **Current Phase:** Phase 5.5 — Điểm danh Lớp Offline (`ClassSession` / `AttendanceRecord`), Lịch học tuần & Quản lý Chuyên cần (`Sẵn sàng lập kế hoạch`)
-- **Status:** Phase 5 hoàn tất trên nhánh `feat/phase-5-tuition-vietqr` (`36/36` test files, `295/295` tests pass; `tsc` 0 errors; `next build --turbopack` exited 0); sẵn sàng review PR vào `main` và chuyển sang Phase 5.5
+- **Status:** Phase 5 hoàn tất, đã rà soát PR #1 & hardening trên `main` (`36/36` test files, `297/297` tests pass; `tsc` 0 errors; `next build --turbopack` exited 0); sẵn sàng triển khai Phase 5.5
 - **Last Updated:** 2026-11-30
 
 ## Lộ trình Tổng quan
@@ -10,14 +10,15 @@
 - [x] **Phase 2:** Khóa học (`Course`), Lớp/Ca (`ClassGroup`), Mã lớp, Import Excel, Cây Học liệu (`Term -> Chapter -> Lesson`) và cổng học tập (`/admin/courses`, `/student`)
 - [x] **Phase 3:** Tạo đề PDF, Regex đáp án, Bộ chấm điểm GDPT 2018, Ngưỡng đạt `ON_PASS_OR_MAX_ATTEMPTS` & Đề thi thử Freemium
 - [x] **Phase 4:** Phòng thi 2 khung, Đồng hồ 2 pha, Nút `±` Phần III, Thanh tiến độ dính đáy mobile, Chống gian lận, Upload ảnh Tự luận WebP & Giao diện Cô chấm 3 cột *(Phase 4A + Phase 4B hoàn tất)*
-- [x] **Phase 5:** Học phí VietQR đa tài khoản và Khóa/Mở học liệu *(Hoàn tất trên `feat/phase-5-tuition-vietqr`)*
+- [x] **Phase 5:** Học phí VietQR đa tài khoản và Khóa/Mở học liệu *(Hoàn tất & hardening trên `main`)*
 - [ ] **Phase 5.5:** Điểm danh Lớp Offline (`ClassSession` / `AttendanceRecord`), Lịch học tuần & Quản lý Chuyên cần
 - [ ] **Phase 6:** Thương hiệu Cô giáo (KPI, Lịch học, Bảng vàng che tên, Bảng tin, QR Zalo/Map), Đề thi thử Freemium, Tiến bộ HS, Phiếu điểm Zalo, Excel & Docker VPS
 
-## Kết quả Kiểm thử hiện tại (Phase 5 hoàn tất)
-- `npm test`: **36/36 files, 295/295 tests passed** (PGlite socket PostgreSQL)
+## Kết quả Kiểm thử hiện tại (Phase 5 hoàn tất trên `main`)
+- `npm test`: **36/36 files, 297/297 tests passed** (PGlite socket PostgreSQL)
 - `npx tsc --noEmit`: **0 errors**
 - `npm run build`: **`next build --turbopack` exited 0** (`.next/standalone` generated; routes mới Phase 5: `/admin/tuition`, `/student/tuition`, `/api/admin/bank-accounts`, `/api/admin/bank-accounts/[bankAccountId]`, `/api/admin/class-groups/[classGroupId]/billing-cycles`, `/api/admin/tuition/invoices`, `/api/admin/tuition/invoices/[invoiceId]`, `/api/admin/enrollments/[enrollmentId]/manual-access`, `/api/student/tuition/invoices`, `/api/student/tuition/invoices/[invoiceId]/qr`, `/api/student/tuition/invoices/[invoiceId]/receipt`)
+- **Hardening sau rà soát PR #1:** Xử lý sạch `TuitionPaymentRequiredError` ở `/student/exams/[examId]` để hiện lịch sử bài đã nộp + link `/student/tuition` (không 500, không lộ PDF/đáp án), giữ đề đã có lượt nộp trong `getStudentCourseCurriculum` kèm cờ `paywallLocked`, sửa `REJECTED` → `paymentStatus: "UNPAID"`, chặn truy thu đợt hết hạn trước `joinedAt`, lọc hóa đơn `ONE_TIME` theo `billingCycleId = null`, kiểm tra toàn bộ lớp `ACTIVE` của khóa khi mở đề không truyền `classGroupId`, bọc `$transaction` + advisory lock ở `submitTuitionReceipt` & `reopenTuitionInvoice`, chuẩn hóa Zod query, ưu tiên mặc định `PENDING_REVIEW` ở `/admin/tuition`, guard `AbortController` + vùng chạm `>= 44px` trên mobile.
 
 ## Key Module Exports (Phase 5)
 - `src/modules/tuition/domain-errors.ts` & `src/modules/tuition/errors.ts`: `TuitionError`, `TuitionNotFoundError`, `TuitionAccessError`, `TuitionValidationError`, `TuitionPaymentRequiredError` (HTTP `403`, `TUITION_PAYMENT_REQUIRED`), `tuitionErrorResponse` (đã tích hợp vào `courseErrorResponse` & `examErrorResponse`)
