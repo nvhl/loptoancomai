@@ -1,0 +1,302 @@
+"use client";
+
+import { useState } from "react";
+import { Award, ImageDown, MessageSquareText, TrendingUp } from "lucide-react";
+import {
+  BrandedScoreCardModal,
+  type ScoreCardPayload,
+} from "@/components/reports/BrandedScoreCardModal";
+
+export interface StudentProgressItemClientDto {
+  attemptId: string;
+  examId: string;
+  examTitle: string;
+  classGroupName: string | null;
+  status: string;
+  autoScore: number | null;
+  essayScore: number | null;
+  totalScore: number | null;
+  totalMaxScore: number;
+  normalizedScore10: number | null;
+  teacherComment: string | null;
+  submittedAt: string;
+}
+
+export interface StudentProgressReportClientDto {
+  student: {
+    id: string;
+    fullName: string;
+    schoolGrade: string | null;
+  };
+  brand: {
+    brandName: string;
+    teacherName: string;
+    primaryColor: string;
+  };
+  summary: {
+    attemptCount: number;
+    averageScore10: number | null;
+    highestScore10: number | null;
+    trendDelta10: number | null;
+  };
+  attempts: StudentProgressItemClientDto[];
+}
+
+export function StudentProgressPanel({
+  report,
+}: {
+  report: StudentProgressReportClientDto;
+}) {
+  const [selectedCard, setSelectedCard] = useState<ScoreCardPayload | null>(null);
+
+  const chartPoints = report.attempts.filter(
+    (a): a is StudentProgressItemClientDto & { normalizedScore10: number } =>
+      a.normalizedScore10 !== null
+  );
+
+  // Build responsive SVG polyline coordinates (viewBox 560 x 180)
+  const width = 560;
+  const height = 180;
+  const padX = 36;
+  const padY = 20;
+  const innerW = width - padX * 2;
+  const innerH = height - padY * 2;
+
+  const svgCoords = chartPoints.map((pt, idx) => {
+    const x =
+      chartPoints.length === 1
+        ? padX + innerW / 2
+        : padX + (idx / (chartPoints.length - 1)) * innerW;
+    const clamped = Math.max(0, Math.min(10, pt.normalizedScore10));
+    const y = padY + innerH - (clamped / 10) * innerH;
+    return { x, y, pt };
+  });
+
+  const polylinePoints = svgCoords
+    .map((c) => `${c.x.toFixed(1)},${c.y.toFixed(1)}`)
+    .join(" ");
+
+  return (
+    <section
+      aria-labelledby="student-progress-heading"
+      className="overflow-hidden rounded-xl border border-[#E4E3DD] bg-white"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E4E3DD] px-5 py-3.5">
+        <div className="flex items-center gap-2">
+          <TrendingUp className="h-4 w-4 text-[#1D4ED8]" />
+          <h2
+            id="student-progress-heading"
+            className="text-base font-semibold tracking-[-0.01em] text-[#18181B]"
+          >
+            Biểu đồ Tiến bộ &amp; Nhận xét của Giáo viên
+          </h2>
+        </div>
+        <span className="tabular-nums text-xs font-medium text-[#52525B]">
+          {report.summary.attemptCount} bài đã nộp
+        </span>
+      </div>
+
+      {report.attempts.length === 0 ? (
+        <div className="px-5 py-8 text-center">
+          <Award className="mx-auto h-8 w-8 text-[#52525B]" />
+          <p className="mt-2.5 text-sm font-medium text-[#18181B]">
+            Chưa có bài kiểm tra nào được chấm điểm.
+          </p>
+          <p className="mt-1 text-xs text-[#52525B]">
+            Sau khi hoàn thành bài thi, biểu đồ điểm số và nhận xét của giáo viên sẽ hiển thị tại đây.
+          </p>
+        </div>
+      ) : (
+        <div className="space-y-5 p-5">
+          {/* Summary KPI strip */}
+          <div className="grid grid-cols-3 gap-3">
+            <div className="rounded-xl border border-[#E4E3DD] bg-[#F8F7F4] p-3">
+              <p className="text-xs text-[#52525B]">Điểm TB (hệ 10)</p>
+              <p className="mt-1 text-xl font-bold text-[#18181B] tabular-nums">
+                {report.summary.averageScore10 ?? "—"}
+              </p>
+            </div>
+            <div className="rounded-xl border border-[#E4E3DD] bg-[#F8F7F4] p-3">
+              <p className="text-xs text-[#52525B]">Cao nhất</p>
+              <p className="mt-1 text-xl font-bold text-[#047857] tabular-nums">
+                {report.summary.highestScore10 ?? "—"}
+              </p>
+            </div>
+            <div className="rounded-xl border border-[#E4E3DD] bg-[#F8F7F4] p-3">
+              <p className="text-xs text-[#52525B]">Xu hướng</p>
+              <p
+                className={`mt-1 text-xl font-bold tabular-nums ${
+                  (report.summary.trendDelta10 ?? 0) >= 0
+                    ? "text-[#047857]"
+                    : "text-[#B45309]"
+                }`}
+              >
+                {report.summary.trendDelta10 === null
+                  ? "—"
+                  : `${report.summary.trendDelta10 >= 0 ? "+" : ""}${report.summary.trendDelta10}`}
+              </p>
+            </div>
+          </div>
+
+          {/* Responsive SVG Progress Line Chart */}
+          {svgCoords.length > 0 && (
+            <div className="rounded-xl border border-[#E4E3DD] bg-[#F8F7F4] p-3">
+              <svg
+                viewBox={`0 0 ${width} ${height}`}
+                className="h-44 w-full"
+                role="img"
+                aria-label="Biểu đồ điểm số qua các bài kiểm tra"
+              >
+                {[0, 2.5, 5, 7.5, 10].map((tick) => {
+                  const y = padY + innerH - (tick / 10) * innerH;
+                  return (
+                    <g key={tick}>
+                      <line
+                        x1={padX}
+                        y1={y}
+                        x2={width - padX}
+                        y2={y}
+                        stroke="#E4E3DD"
+                        strokeDasharray="3 3"
+                      />
+                      <text
+                        x={padX - 8}
+                        y={y + 4}
+                        textAnchor="end"
+                        fontSize="10"
+                        fill="#52525B"
+                      >
+                        {tick}
+                      </text>
+                    </g>
+                  );
+                })}
+
+                {svgCoords.length > 1 && (
+                  <polyline
+                    fill="none"
+                    stroke={report.brand.primaryColor || "#1D4ED8"}
+                    strokeWidth="2.5"
+                    strokeLinejoin="round"
+                    strokeLinecap="round"
+                    points={polylinePoints}
+                  />
+                )}
+
+                {svgCoords.map((c, idx) => (
+                  <g key={c.pt.attemptId}>
+                    <circle
+                      cx={c.x}
+                      cy={c.y}
+                      r="5"
+                      fill="#FFFFFF"
+                      stroke={report.brand.primaryColor || "#1D4ED8"}
+                      strokeWidth="2.5"
+                    />
+                    <text
+                      x={c.x}
+                      y={c.y - 10}
+                      textAnchor="middle"
+                      fontSize="10"
+                      fontWeight="700"
+                      fill="#18181B"
+                    >
+                      {c.pt.normalizedScore10}
+                    </text>
+                    <text
+                      x={c.x}
+                      y={height - 4}
+                      textAnchor="middle"
+                      fontSize="9"
+                      fill="#52525B"
+                    >
+                      #{idx + 1}
+                    </text>
+                  </g>
+                ))}
+              </svg>
+            </div>
+          )}
+
+          {/* Exam history & Teacher comments */}
+          <div className="divide-y divide-[#E4E3DD] rounded-xl border border-[#E4E3DD]">
+            {[...report.attempts].reverse().map((attempt) => {
+              const scoreVal = attempt.totalScore ?? attempt.autoScore;
+              const dateLabel = new Intl.DateTimeFormat("vi-VN", {
+                day: "2-digit",
+                month: "2-digit",
+                year: "numeric",
+                timeZone: "Asia/Ho_Chi_Minh",
+              }).format(new Date(attempt.submittedAt));
+
+              return (
+                <div
+                  key={attempt.attemptId}
+                  className="flex flex-col gap-3 p-4 sm:flex-row sm:items-start sm:justify-between"
+                >
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3 className="text-sm font-semibold text-[#18181B]">
+                        {attempt.examTitle}
+                      </h3>
+                      <span className="text-xs text-[#52525B] tabular-nums">
+                        · {dateLabel}
+                      </span>
+                    </div>
+                    {attempt.teacherComment && (
+                      <div className="flex items-start gap-2 rounded-lg bg-[#F8F7F4] px-3 py-2 text-xs text-[#18181B]">
+                        <MessageSquareText className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#1D4ED8]" />
+                        <p className="whitespace-pre-line">
+                          {attempt.teacherComment}
+                        </p>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-3">
+                    <div className="text-right">
+                      <span className="text-lg font-bold text-[#1D4ED8] tabular-nums">
+                        {scoreVal !== null ? scoreVal : "—"}
+                      </span>
+                      <span className="text-xs text-[#52525B] tabular-nums">
+                        /{attempt.totalMaxScore}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setSelectedCard({
+                          brandName: report.brand.brandName,
+                          teacherName: report.brand.teacherName,
+                          primaryColor: report.brand.primaryColor,
+                          studentName: report.student.fullName,
+                          classGroupName: attempt.classGroupName,
+                          examTitle: attempt.examTitle,
+                          totalScore: attempt.totalScore,
+                          autoScore: attempt.autoScore,
+                          essayScore: attempt.essayScore,
+                          totalMaxScore: attempt.totalMaxScore,
+                          teacherComment: attempt.teacherComment,
+                          submittedAt: attempt.submittedAt,
+                        })
+                      }
+                      className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[#E4E3DD] bg-[#F8F7F4] px-3 text-xs font-semibold text-[#18181B] hover:bg-[#F2F0EA]"
+                    >
+                      <ImageDown className="h-3.5 w-3.5 text-[#1D4ED8]" />
+                      Phiếu điểm
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      <BrandedScoreCardModal
+        payload={selectedCard}
+        onClose={() => setSelectedCard(null)}
+      />
+    </section>
+  );
+}
