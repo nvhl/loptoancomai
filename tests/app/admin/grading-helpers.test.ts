@@ -1,10 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
+  applyOptimisticGradingCounts,
+  applyOptimisticSubmissionGrade,
   buildInitialPart4Inputs,
   findNextWaitingAttemptId,
   formatExamScore,
   shouldIgnoreViewerShortcut,
   validatePart4ScoreInputs,
+  type TeacherSubmissionDetailClientDto,
+  type TeacherSubmissionSummaryClientDto,
 } from "@/app/(admin)/admin/exams/[examId]/grading/_components/types";
 import type { ExamPart4Question } from "@/modules/exams/schema";
 
@@ -193,6 +197,99 @@ describe("teacher essay grading pure helpers", () => {
         shouldIgnoreViewerShortcut({ tagName: "BUTTON", isContentEditable: false })
       ).toBe(false);
       expect(shouldIgnoreViewerShortcut(null)).toBe(false);
+    });
+  });
+
+  describe("optimistic grading list and counts fallback helpers", () => {
+    it("updates the saved row status, scores, and comment flag while keeping other rows intact", () => {
+      const list: TeacherSubmissionSummaryClientDto[] = [
+        {
+          attemptId: "a1",
+          examId: "exam1",
+          status: "WAITING_ESSAY",
+          student: { id: "s1", fullName: "Nguyễn An", phone: "0901234567", schoolGrade: "12" },
+          classGroup: { id: "c1", name: "12A1" },
+          startedAt: "2026-11-30T01:00:00.000Z",
+          submittedAt: "2026-11-30T01:30:00.000Z",
+          autoScore: 6.5,
+          essayScore: null,
+          totalScore: 6.5,
+          essayPhotoCount: 2,
+          tabSwitchCount: 0,
+          hasTeacherComment: false,
+        },
+        {
+          attemptId: "a2",
+          examId: "exam1",
+          status: "WAITING_ESSAY",
+          student: { id: "s2", fullName: "Trần Bình", phone: null, schoolGrade: "12" },
+          classGroup: null,
+          startedAt: "2026-11-30T01:00:00.000Z",
+          submittedAt: "2026-11-30T01:35:00.000Z",
+          autoScore: 7,
+          essayScore: null,
+          totalScore: 7,
+          essayPhotoCount: 1,
+          tabSwitchCount: 1,
+          hasTeacherComment: false,
+        },
+      ];
+
+      const updated: TeacherSubmissionDetailClientDto = {
+        attemptId: "a1",
+        examId: "exam1",
+        examTitle: "Đề kiểm tra",
+        status: "GRADED",
+        student: list[0]!.student,
+        classGroup: list[0]!.classGroup,
+        startedAt: list[0]!.startedAt,
+        submittedAt: list[0]!.submittedAt,
+        mcqLockedAt: null,
+        autoScore: 6.5,
+        maxAutoScore: 7,
+        essayScore: 2.5,
+        maxEssayScore: 3,
+        totalScore: 9,
+        totalMaxScore: 10,
+        tabSwitchCount: 0,
+        hasPart4: true,
+        part4Questions: [{ questionNumber: 1, maxScore: 3 }],
+        essayScores: { "1": 2.5 },
+        teacherComment: "  Làm tốt  ",
+        essayPhotoKeys: [],
+        essayPhotoUrls: [],
+      };
+
+      const next = applyOptimisticSubmissionGrade(list, updated);
+      expect(next[0]!.status).toBe("GRADED");
+      expect(next[0]!.essayScore).toBe(2.5);
+      expect(next[0]!.totalScore).toBe(9);
+      expect(next[0]!.hasTeacherComment).toBe(true);
+      expect(next[1]).toEqual(list[1]);
+      expect(findNextWaitingAttemptId(next, "a1")).toBe("a2");
+    });
+
+    it("updates waitingEssay and graded counts accurately based on previous status", () => {
+      expect(
+        applyOptimisticGradingCounts(
+          { waitingEssay: 2, graded: 1, total: 3 },
+          "WAITING_ESSAY"
+        )
+      ).toEqual({ waitingEssay: 1, graded: 2, total: 3 });
+
+      expect(
+        applyOptimisticGradingCounts(
+          { waitingEssay: 0, graded: 3, total: 3 },
+          "GRADED"
+        )
+      ).toEqual({ waitingEssay: 0, graded: 3, total: 3 });
+
+      expect(
+        applyOptimisticGradingCounts(
+          { waitingEssay: 0, graded: 1, total: 2 },
+          "SUBMITTED"
+        )
+      ).toEqual({ waitingEssay: 0, graded: 2, total: 2 });
     });
   });
 });

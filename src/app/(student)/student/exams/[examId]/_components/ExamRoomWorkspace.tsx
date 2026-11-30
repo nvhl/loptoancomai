@@ -1180,7 +1180,11 @@ export function ExamRoomWorkspace({
           <span>{submitError}</span>
           <button
             type="button"
-            disabled={isSubmitting || isAutoTransitioning}
+            disabled={
+              isSubmitting ||
+              isAutoTransitioning ||
+              (!shouldRetryLockMcq && isUploadingEssay)
+            }
             onClick={() => {
               if (shouldRetryLockMcq) {
                 void executeDeadlineTransition(activeAttempt, "IN_PROGRESS");
@@ -1194,9 +1198,11 @@ export function ExamRoomWorkspace({
               ? isAutoTransitioning
                 ? "Đang chuyển pha..."
                 : "Thử khóa trắc nghiệm lại"
-              : isSubmitting
-                ? "Đang nộp..."
-                : "Thử nộp lại"}
+              : isUploadingEssay
+                ? "Đang tải ảnh..."
+                : isSubmitting
+                  ? "Đang nộp..."
+                  : "Thử nộp lại"}
           </button>
         </div>
       ) : null}

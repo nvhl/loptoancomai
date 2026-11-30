@@ -181,7 +181,7 @@ async function encodeCanvasWithSteps(
 
   for (const quality of qualitySteps) {
     const blob = await canvasToBlob(canvas, mimeType, quality);
-    if (!blob) {
+    if (!blob || blob.size <= 0) {
       if (mimeType === "image/webp") {
         return { bestBlob, matchedBudget: false, unsupportedMime: true };
       }
@@ -296,9 +296,15 @@ export async function compressEssayImageToWebP(
       false
     );
 
-    if (firstPass.blob && firstPass.blob.size <= maxBytes) {
+    if (
+      firstPass.blob &&
+      firstPass.blob.size > 0 &&
+      firstPass.blob.size <= maxBytes
+    ) {
       return firstPass.blob;
     }
+
+    let hasNonEmptyBlob = Boolean(firstPass.blob && firstPass.blob.size > 0);
 
     const retryWidth = Math.max(
       1,
@@ -318,9 +324,22 @@ export async function compressEssayImageToWebP(
         firstPass.webpUnsupported
       );
 
-      if (secondPass.blob && secondPass.blob.size <= maxBytes) {
+      if (
+        secondPass.blob &&
+        secondPass.blob.size > 0 &&
+        secondPass.blob.size <= maxBytes
+      ) {
         return secondPass.blob;
       }
+
+      hasNonEmptyBlob =
+        hasNonEmptyBlob || Boolean(secondPass.blob && secondPass.blob.size > 0);
+    }
+
+    if (!hasNonEmptyBlob) {
+      throw new Error(
+        "Không thể nén tệp ảnh thành định dạng hợp lệ. Vui lòng chụp hoặc chọn ảnh khác."
+      );
     }
 
     const maxMbLabel = (maxBytes / (1024 * 1024)).toFixed(1).replace(/\.0$/, "");

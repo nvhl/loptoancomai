@@ -286,6 +286,46 @@ export function findNextWaitingAttemptId(
 }
 
 /**
+ * Optimistically update a submission summary row after a successful grade save.
+ */
+export function applyOptimisticSubmissionGrade(
+  submissions: ReadonlyArray<TeacherSubmissionSummaryClientDto>,
+  updated: TeacherSubmissionDetailClientDto
+): TeacherSubmissionSummaryClientDto[] {
+  return submissions.map((item) =>
+    item.attemptId === updated.attemptId
+      ? {
+          ...item,
+          status: updated.status,
+          autoScore: updated.autoScore,
+          essayScore: updated.essayScore,
+          totalScore: updated.totalScore,
+          hasTeacherComment:
+            typeof updated.teacherComment === "string" &&
+            updated.teacherComment.trim().length > 0,
+        }
+      : item
+  );
+}
+
+/**
+ * Optimistically adjust waiting/graded queue counts after a successful grade save.
+ */
+export function applyOptimisticGradingCounts(
+  counts: TeacherExamSubmissionsListClientDto["counts"],
+  previousStatus: AttemptStatus
+): TeacherExamSubmissionsListClientDto["counts"] {
+  return {
+    ...counts,
+    waitingEssay:
+      previousStatus === "WAITING_ESSAY"
+        ? Math.max(0, counts.waitingEssay - 1)
+        : counts.waitingEssay,
+    graded: previousStatus !== "GRADED" ? counts.graded + 1 : counts.graded,
+  };
+}
+
+/**
  * Guard viewer keyboard shortcuts so typing scores or teacher comments inside
  * inputs, textareas, selects, or contentEditable regions is never hijacked.
  */

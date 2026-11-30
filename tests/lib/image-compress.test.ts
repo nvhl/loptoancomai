@@ -417,4 +417,54 @@ describe("image-compress helpers & WebP pipeline", () => {
     expect(closeSpy).toHaveBeenCalledTimes(1);
     expect(revokeObjectUrlSpy).toHaveBeenCalledWith("blob:broken-img");
   });
+
+  it("treats 0-byte WebP toBlob output as unsupported, falls back to JPEG, and throws a distinct error if JPEG also produces 0 bytes", async () => {
+    const closeSpy = vi.fn();
+    vi.stubGlobal(
+      "createImageBitmap",
+      vi.fn().mockResolvedValue({
+        width: 1600,
+        height: 1200,
+        close: closeSpy,
+      })
+    );
+
+    const { canvases } = installMockCanvasDocument({
+      onToBlob: (mimeType, quality) => {
+        if (mimeType === "image/webp") {
+          return makeBlobWithExactSize(0, "image/webp");
+        }
+        if (mimeType === "image/jpeg" && quality === 0.82) {
+          return makeBlobWithExactSize(0, "image/jpeg");
+        }
+        return makeBlobWithExactSize(650_000, "image/jpeg");
+      },
+    });
+
+    const fallbackResult = await compressEssayImageToWebP(
+      createFakeImageFile(2_500_000)
+    );
+    expect(fallbackResult.type).toBe("image/jpeg");
+    expect(fallbackResult.size).toBe(650_000);
+    expect(canvases[0]!.toBlobCalls).toEqual([
+      { mimeType: "image/webp", quality: 0.82 },
+      { mimeType: "image/jpeg", quality: 0.82 },
+      { mimeType: "image/jpeg", quality: 0.72 },
+    ]);
+
+    installMockCanvasDocument({
+      onToBlob: (mimeType) => makeBlobWithExactSize(0, mimeType),
+    });
+
+    let zeroByteError: unknown = null;
+    try {
+      await compressEssayImageToWebP(createFakeImageFile(2_500_000));
+    } catch (err) {
+      zeroByteError = err;
+    }
+    expect(zeroByteError).toBeInstanceOf(Error);
+    expect((zeroByteError as Error).message).toMatch(/Không thể nén tệp ảnh/i);
+    expect((zeroByteError as Error).message).not.toMatch(/dung lượng tối đa/i);
+    expect(closeSpy).toHaveBeenCalledTimes(2);
+  });
 });

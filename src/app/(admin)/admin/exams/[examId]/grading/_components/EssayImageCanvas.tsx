@@ -138,9 +138,12 @@ export function EssayImageCanvas({
 
   // Keyboard shortcuts for fast multi-page grading without hijacking score/comment typing.
   useEffect(() => {
-    if (photos.length === 0) return;
+    if (loading || Boolean(loadError) || photos.length === 0) return;
 
     function onKeyDown(event: KeyboardEvent) {
+      if (loading || Boolean(loadError) || photos.length === 0) {
+        return;
+      }
       if (event.ctrlKey || event.metaKey || event.altKey) {
         return;
       }
@@ -189,6 +192,8 @@ export function EssayImageCanvas({
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [
+    loading,
+    loadError,
     photos.length,
     safeIndex,
     selectPhotoIndex,
@@ -242,7 +247,7 @@ export function EssayImageCanvas({
   return (
     <section
       aria-label="Khung xem ảnh bài làm tự luận"
-      className="flex h-full min-h-[460px] flex-col overflow-hidden rounded-xl border border-[#E4E3DD] bg-white lg:h-[calc(100vh-11.25rem)] lg:min-h-[580px]"
+      className="flex h-[65vh] min-h-[460px] flex-col overflow-hidden rounded-xl border border-[#E4E3DD] bg-white lg:h-[calc(100vh-11.25rem)] lg:min-h-[580px]"
     >
       {/* Top Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E4E3DD] bg-[#F2F0EA] px-3 py-2">
@@ -360,16 +365,16 @@ export function EssayImageCanvas({
       </div>
 
       {/* Pan & Zoom Viewport */}
-      <div className="relative flex-1 min-h-[320px] overflow-hidden bg-[#F8F7F4]">
+      <div className="relative flex-1 min-h-[240px] overflow-hidden bg-[#F8F7F4]">
         {loading ? (
-          <div className="flex h-full min-h-[320px] flex-col items-center justify-center gap-2 px-6 text-center">
+          <div className="flex h-full min-h-[240px] flex-col items-center justify-center gap-2 px-6 text-center">
             <Loader2 className="h-6 w-6 animate-spin text-[#1D4ED8]" />
             <p className="text-sm font-medium text-[#52525B]">
               Đang tải ảnh bài làm...
             </p>
           </div>
         ) : loadError ? (
-          <div className="flex h-full min-h-[320px] flex-col items-center justify-center gap-2 px-6 text-center">
+          <div className="flex h-full min-h-[240px] flex-col items-center justify-center gap-2 px-6 text-center">
             <ImageOff className="h-7 w-7 text-[#B91C1C]" />
             <p className="text-sm font-medium text-[#18181B]">
               Không thể tải dữ liệu ảnh bài làm
@@ -377,7 +382,7 @@ export function EssayImageCanvas({
             <p className="max-w-[46ch] text-xs text-[#52525B]">{loadError}</p>
           </div>
         ) : !activePhoto ? (
-          <div className="flex h-full min-h-[320px] flex-col items-center justify-center gap-2 px-6 text-center">
+          <div className="flex h-full min-h-[240px] flex-col items-center justify-center gap-2 px-6 text-center">
             <ImageOff className="h-8 w-8 text-[#52525B]" />
             <p className="text-sm font-semibold text-[#18181B]">
               {hasPart4
@@ -391,7 +396,7 @@ export function EssayImageCanvas({
             </p>
           </div>
         ) : isImageErrored ? (
-          <div className="flex h-full min-h-[320px] flex-col items-center justify-center gap-3 px-6 text-center">
+          <div className="flex h-full min-h-[240px] flex-col items-center justify-center gap-3 px-6 text-center">
             <ImageOff className="h-8 w-8 text-[#B91C1C]" />
             <div>
               <p className="text-sm font-semibold text-[#18181B]">

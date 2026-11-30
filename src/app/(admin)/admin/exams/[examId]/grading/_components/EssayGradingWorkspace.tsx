@@ -26,6 +26,8 @@ import {
   type TeacherSubmissionDetailClientDto,
   type TeacherSubmissionStatusFilter,
   type TeacherSubmissionSummaryClientDto,
+  applyOptimisticGradingCounts,
+  applyOptimisticSubmissionGrade,
   buildInitialPart4Inputs,
   extractApiError,
   findNextWaitingAttemptId,
@@ -402,30 +404,9 @@ export function EssayGradingWorkspace({
       if (!advanceToNext) {
         applyLoadedDetail(updatedDetail);
         setSubmissions((prev) =>
-          prev.map((item) =>
-            item.attemptId === updatedDetail.attemptId
-              ? {
-                  ...item,
-                  status: updatedDetail.status,
-                  autoScore: updatedDetail.autoScore,
-                  essayScore: updatedDetail.essayScore,
-                  totalScore: updatedDetail.totalScore,
-                  hasTeacherComment:
-                    typeof updatedDetail.teacherComment === "string" &&
-                    updatedDetail.teacherComment.trim().length > 0,
-                }
-              : item
-          )
+          applyOptimisticSubmissionGrade(prev, updatedDetail)
         );
-        setCounts((prev) => ({
-          ...prev,
-          waitingEssay:
-            previousStatus === "WAITING_ESSAY"
-              ? Math.max(0, prev.waitingEssay - 1)
-              : prev.waitingEssay,
-          graded:
-            previousStatus !== "GRADED" ? prev.graded + 1 : prev.graded,
-        }));
+        setCounts((prev) => applyOptimisticGradingCounts(prev, previousStatus));
         setSaveStatus(
           `Đã lưu điểm cho ${updatedDetail.student.fullName} (${formatExamScore(
             updatedDetail.totalScore
@@ -438,7 +419,14 @@ export function EssayGradingWorkspace({
         statusFilter,
         classGroupFilter
       );
-      const nextList = refreshed?.submissions ?? submissions;
+      let nextList: TeacherSubmissionSummaryClientDto[];
+      if (refreshed) {
+        nextList = refreshed.submissions;
+      } else {
+        nextList = applyOptimisticSubmissionGrade(submissions, updatedDetail);
+        setSubmissions(nextList);
+        setCounts((prev) => applyOptimisticGradingCounts(prev, previousStatus));
+      }
 
       const canUsePreferred =
         preferredNextId !== null &&
@@ -883,6 +871,15 @@ export function EssayGradingWorkspace({
                     : "Hãy chuyển bộ lọc lớp học hoặc trạng thái ở cột trái để tiếp tục xem bài làm."}
               </p>
 
+              {saveStatus && (
+                <div
+                  role="status"
+                  className="mt-4 w-full max-w-[46ch] rounded-lg border border-[#A7F3D0] bg-[#ECFDF5] px-3.5 py-2 text-xs font-medium text-[#047857]"
+                >
+                  {saveStatus}
+                </div>
+              )}
+
               {isCompletedWaitingQueue && (
                 <div className="mt-5 flex flex-wrap justify-center gap-2.5">
                   <button
@@ -931,17 +928,31 @@ export function EssayGradingWorkspace({
               </p>
             </div>
           ) : !detail ? (
-            <div className="flex flex-1 flex-col items-center justify-center gap-2 p-6 text-center">
-              <UserCheck className="h-7 w-7 text-[#52525B]" />
-              <p className="text-sm font-semibold text-[#18181B]">
-                {detailError
-                  ? "Không thể mở bài làm này"
-                  : "Chọn một bài nộp để chấm điểm"}
-              </p>
-              <p className="text-xs text-[#52525B]">
-                {detailError ??
-                  "Danh sách bài làm ở cột trái cho phép lọc theo trạng thái và lớp học."}
-              </p>
+            <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
+              {saveStatus && (
+                <div
+                  role="status"
+                  className="w-full rounded-lg border border-[#A7F3D0] bg-[#ECFDF5] px-3 py-2 text-xs font-medium text-[#047857]"
+                >
+                  {saveStatus}
+                </div>
+              )}
+              <div className="flex flex-col items-center gap-2">
+                <UserCheck className="h-7 w-7 text-[#52525B]" />
+                <p className="text-sm font-semibold text-[#18181B]">
+                  {detailError
+                    ? "Không thể mở bài làm này"
+                    : isCompletedWaitingQueue
+                      ? "Đã hoàn tất hàng đợi chấm"
+                      : "Chọn một bài nộp để chấm điểm"}
+                </p>
+                <p className="text-xs text-[#52525B]">
+                  {detailError ??
+                    (isCompletedWaitingQueue
+                      ? "Chuyển sang mục Đã chấm hoặc Tất cả ở cột trái để xem lại bài làm."
+                      : "Danh sách bài làm ở cột trái cho phép lọc theo trạng thái và lớp học.")}
+                </p>
+              </div>
             </div>
           ) : (
             <>

@@ -817,7 +817,7 @@ export function EssayPhotoUploader({
                     disabled={deleteDisabled}
                     onClick={() => handleDeletePhoto(photo.key)}
                     aria-label={`Xóa ảnh bài làm ${index + 1}`}
-                    className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center gap-1 rounded-md px-2 text-xs font-medium text-[#B91C1C] transition-colors hover:bg-[#FEF2F2] disabled:cursor-not-allowed disabled:opacity-45"
+                    className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1 rounded-md px-2 text-xs font-medium text-[#B91C1C] transition-colors hover:bg-[#FEF2F2] disabled:cursor-not-allowed disabled:opacity-45 sm:min-h-[36px] sm:min-w-[36px]"
                   >
                     {isDeletingThis ? (
                       <Loader2 className="h-3.5 w-3.5 animate-spin" />

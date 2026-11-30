@@ -1,7 +1,7 @@
 # Project Status
 
 - **Current Phase:** Phase 4 — Phòng thi 2 khung, Upload ảnh Tự luận & Cô chấm 3 cột (`Hoàn tất`) · Sẵn sàng lập kế hoạch Phase 5
-- **Status:** Phase 4 (4A + 4B) đã hoàn tất đầy đủ (`31/31` test files, `272/272` tests pass; `tsc` 0 errors; `next build --turbopack` exited 0); sẵn sàng lập kế hoạch & triển khai Phase 5
+- **Status:** Phase 4 (4A + 4B) đã hoàn tất đầy đủ (`31/31` test files, `275/275` tests pass; `tsc` 0 errors; `next build --turbopack` exited 0); sẵn sàng lập kế hoạch & triển khai Phase 5
 - **Last Updated:** 2026-11-30
 
 ## Lộ trình Tổng quan
@@ -15,7 +15,7 @@
 - [ ] **Phase 6:** Thương hiệu Cô giáo (KPI, Lịch học, Bảng vàng che tên, Bảng tin, QR Zalo/Map), Đề thi thử Freemium, Tiến bộ HS, Phiếu điểm Zalo, Excel & Docker VPS
 
 ## Kết quả Kiểm thử hiện tại (Phase 4 hoàn tất — 4A + 4B)
-- `npm test`: **31/31 files, 272/272 tests passed** (PGlite socket PostgreSQL)
+- `npm test`: **31/31 files, 275/275 tests passed** (PGlite socket PostgreSQL)
 - `npx tsc --noEmit`: **0 errors**
 - `npm run build`: **`next build --turbopack` exited 0** (`.next/standalone` generated; routes mới Phase 4B: `/admin/exams/[examId]/grading`, `/api/student/attempts/[attemptId]/essays`, `/api/admin/exams/[examId]/submissions`, `/api/admin/exams/[examId]/submissions/[attemptId]/grade`)
 
@@ -25,7 +25,7 @@
 - `src/modules/exams/service.ts` *(cập nhật Phase 4B)*: `signEssayPhotoUrlsForTenant`, cùng `waitingEssayCount` trên `TeacherExamSummary` (`listTeacherExams`) và `TeacherExamDetail` (`getTeacherExamDetail`)
 - `src/lib/image-compress.ts`: `DEFAULT_ESSAY_MAX_DIMENSION` (1800px), `DEFAULT_ESSAY_MAX_BYTES` (2MB), `CompressEssayImageOptions`, `computeScaledDimensions`, `compressEssayImageToWebP` (EXIF-safe orientation + WebP/JPEG adaptive compression)
 - Phase 4B API & UI:
-  - `/api/student/attempts/[attemptId]/essays` (`GET`, `PUT`)
+  - `/api/student/attempts/[attemptId]/essays` (`PUT`)
   - `/api/admin/exams/[examId]/submissions` (`GET`)
   - `/api/admin/exams/[examId]/submissions/[attemptId]/grade` (`GET`, `PATCH`)
   - `/student/exams/[examId]`: `EssayPhotoUploader` (gắn qua `part4Slot`, kích hoạt `beginCameraExemption` / `endCameraExemption`), `ExamResultSummary` (hiển thị bảng điểm chi tiết từng câu Phần IV, ảnh bài làm đã nộp & lời phê cô giáo)
