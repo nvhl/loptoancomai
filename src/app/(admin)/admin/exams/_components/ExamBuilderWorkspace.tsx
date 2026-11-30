@@ -11,6 +11,7 @@ import type {
 import {
   ArrowLeft,
   CheckCircle2,
+  ClipboardCheck,
   ExternalLink,
   FileText,
   Film,
@@ -767,6 +768,32 @@ export function ExamBuilderWorkspace({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {savedExam && (
+            <Link
+              href={`/admin/exams/${savedExam.id}/grading`}
+              className={`inline-flex min-h-[44px] sm:min-h-[36px] items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors duration-150 ${
+                savedExam.waitingEssayCount > 0
+                  ? "border-[#BFDBFE] bg-[#EFF6FF] text-[#1D4ED8] hover:bg-[#DBEAFE]"
+                  : "border-[#E4E3DD] bg-white text-[#18181B] hover:bg-[#F2F0EA]"
+              }`}
+            >
+              <ClipboardCheck
+                className={`h-3.5 w-3.5 ${
+                  savedExam.waitingEssayCount > 0
+                    ? "text-[#1D4ED8]"
+                    : "text-[#52525B]"
+                }`}
+              />
+              <span>Chấm bài & Tự luận</span>
+              {savedExam.waitingEssayCount > 0 && (
+                <span
+                  className={`tabular-nums rounded border px-1.5 py-0.5 text-[11px] font-semibold ${BADGE_CLASSES.pending}`}
+                >
+                  {savedExam.waitingEssayCount} chờ
+                </span>
+              )}
+            </Link>
+          )}
           {savedExam && (
             <span
               className={`rounded-md border px-2.5 py-1 text-xs font-medium ${

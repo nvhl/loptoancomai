@@ -86,6 +86,7 @@ export interface ExamSummaryDto {
   lesson: ExamLessonSummaryDto | null;
   overrideCount: number;
   attemptCount: number;
+  waitingEssayCount: number;
 }
 
 export interface ClassExamOverrideDto {
@@ -141,6 +142,7 @@ export interface ExamDetailDto {
   lesson: ExamLessonSummaryDto | null;
   classOverrides: ClassExamOverrideDto[];
   courseClassGroups: CourseClassGroupOptionDto[];
+  waitingEssayCount: number;
 }
 
 export interface ExamAssetUrlsDto {

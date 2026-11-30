@@ -41,6 +41,7 @@ export default async function AdminExamsPage() {
     lesson: exam.lesson,
     overrideCount: exam.overrideCount,
     attemptCount: exam.attemptCount,
+    waitingEssayCount: exam.waitingEssayCount,
   }));
 
   const courses = coursePicker.map((course) => ({
