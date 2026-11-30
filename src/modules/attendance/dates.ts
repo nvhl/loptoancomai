@@ -1,4 +1,4 @@
-import { AttendanceValidationError } from "./errors";
+import { AttendanceValidationError } from "./domain-errors";
 
 export const VN_TIMEZONE = "Asia/Ho_Chi_Minh";
 const VN_UTC_OFFSET_MS = 7 * 60 * 60 * 1000;
