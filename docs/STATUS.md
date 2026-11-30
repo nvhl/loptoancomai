@@ -1,7 +1,7 @@
 # Project Status
 
-- **Current Phase:** Phase 4 — Phòng thi 2 khung, Upload ảnh Tự luận & Cô chấm 3 cột (`Hoàn tất`) · Sẵn sàng lập kế hoạch Phase 5
-- **Status:** Phase 4 (4A + 4B) đã hoàn tất đầy đủ (`31/31` test files, `275/275` tests pass; `tsc` 0 errors; `next build --turbopack` exited 0); sẵn sàng lập kế hoạch & triển khai Phase 5
+- **Current Phase:** Phase 5 — Học phí VietQR đa tài khoản & Khóa/Mở Học liệu (`Plan ready` · giao Collaborator thực thi)
+- **Status:** Phase 4 (4A + 4B) đã merge hoàn tất vào `main` (`31/31` test files, `275/275` tests pass; `tsc` 0 errors; `next build --turbopack` exited 0); đã có Plan chi tiết Phase 5 & Hướng dẫn phối hợp `docs/COLLABORATOR_GUIDE.md`
 - **Last Updated:** 2026-11-30
 
 ## Lộ trình Tổng quan
@@ -76,7 +76,7 @@ npm test           # Chạy toàn bộ Vitest suite
 npm run build      # Build production standalone (--turbopack)
 ```
 
-## Prompt bắt đầu Phase 5 trong session chat mới
+## Prompt bắt đầu Phase 5 trong session chat mới (dành cho Collaborator / Agent)
 ```text
-Đọc AGENTS.md, docs/STATUS.md và Mục 5.0, 5.2, 5.4 trong docs/superpowers/specs/2026-11-29-web-cham-bai-design.md. Hãy dùng skill writing-plans để lập kế hoạch triển khai chi tiết Phase 5: Học phí Bán tự động VietQR đa tài khoản Ngân hàng (`BankAccount` với `FIXED` / `ROTATE_BY_CAP` và `monthlyTargetCap` + ghim `bankAccountId`/`qrPinnedAt`), Chu kỳ thu & Hóa đơn (`BillingCycle`, `TuitionInvoice` cho `FREE` / `ONE_TIME` / `MONTHLY` kèm `graceDays`), Upload ảnh bill WebP lên R2 (`tenants/<tenantId>/bills/`), bảng Duyệt học phí 1-click/hàng loạt & đánh dấu `PAID_OFFLINE`/`WAIVED`, cùng quy tắc Khóa/Mở học liệu & đặc cách `manualAccessUntil` / `isFreePreview` (Paywall cho cả Bài học, Tài liệu và Đề thi). Mọi dữ liệu khóa chặt theo `tenantId` và mọi UI mới phải tuân thủ Rule #9 (impeccable, ui-ux-pro-max, design-taste-frontend).
+Đọc AGENTS.md, docs/COLLABORATOR_GUIDE.md, docs/STATUS.md, docs/superpowers/plans/2026-11-30-phase-5-tuition-vietqr-and-paywall.md và Mục 5.0, 5.2, 5.4 trong docs/superpowers/specs/2026-11-29-web-cham-bai-design.md. Hãy thực thi lần lượt từng Task (Task 1 → Task 6) của Phase 5 trên nhánh feature mới tách từ `main`: Học phí VietQR đa tài khoản (`BankAccount` `FIXED`/`ROTATE_BY_CAP`, ghim QR 72h & `pinnedHistoryJson`), Chu kỳ thu & Hóa đơn (`BillingCycle`, `TuitionInvoice`), Upload ảnh bill WebP lên R2 (`tenants/<tenantId>/receipts/...`), bảng Duyệt học phí 1-click/hàng loạt & `PAID_OFFLINE`/`WAIVED`, và Paywall khóa/mở học liệu (`LessonDocument`, `Exam`, `manualAccessUntil`, `isFreePreview`, rule học sinh mới vs kỳ 2 `graceDays` vs vào giữa kỳ). Tuân thủ TDD, khóa chặt mọi truy vấn theo `tenantId`, giữ TypeScript strict, áp dụng Rule #9 cho toàn bộ UI mới và chạy pass `npm test`, `npx tsc --noEmit`, `npm run build` trước khi mở PR về `main`.
 ```

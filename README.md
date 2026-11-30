@@ -2,7 +2,8 @@
 
 Hệ thống Website **Dạy học, Chấm bài chuẩn GDPT 2018, Quản lý Học phí VietQR & Xây dựng Thương hiệu Cá nhân Giáo viên** theo kiến trúc **Multi-Tenant** tách biệt hoàn toàn giữa các không gian giáo viên trên cùng một VPS.
 
-> **Tài liệu dành cho thành viên mới tham gia dự án:**
+> **Tài liệu dành cho thành viên mới & AI Agent tham gia dự án:**
+> - **Hướng dẫn Phối hợp Git, TDD & Chuẩn Chất lượng Code:** [`docs/COLLABORATOR_GUIDE.md`](./docs/COLLABORATOR_GUIDE.md)
 > - Bản tóm tắt định hướng & các điểm đã chốt (PDF): [`docs/tong-quan-du-an-webchambai.pdf`](./docs/tong-quan-du-an-webchambai.pdf)
 > - Đặc tả thiết kế gốc (Spec): [`docs/superpowers/specs/2026-11-29-web-cham-bai-design.md`](./docs/superpowers/specs/2026-11-29-web-cham-bai-design.md)
 > - Sổ bàn giao tiến độ hiện tại: [`docs/STATUS.md`](./docs/STATUS.md)
@@ -38,8 +39,8 @@ Hệ thống Website **Dạy học, Chấm bài chuẩn GDPT 2018, Quản lý H�
 | **Phase 1.5** | Multi-Tenant Isolation (3 tầng resolve, `CHECK` + partial index PostgreSQL, R2 namespace) & Cổng `/super-admin` | **Hoàn tất** (`main` — 14/14 test files, 112/112 tests pass) |
 | **Phase 2** | Khóa học (`Course`), Lớp/Ca (`ClassGroup`), Mã lớp, Duyệt HS, Import Excel, Reset MK & Cây Học liệu (`Term → Chapter → Lesson`) | **Hoàn tất** (`main` — 19/19 test files, 148/148 tests pass) |
 | **Phase 3** | Tạo đề nhanh từ PDF, Regex Parser đáp án, Bộ chấm điểm GDPT 2018, Khóa đáp án chéo ca, Ngưỡng đạt `ON_PASS_OR_MAX_ATTEMPTS` & Đề thi thử Freemium | **Hoàn tất** (`main` — 24/24 test files, 197/197 tests pass) |
-| **Phase 4** | Phòng thi 2 khung, Đồng hồ 2 pha (bù giờ tự luận), Nút `±` Phần III, Thanh tiến độ dính đáy mobile, Miễn trừ Camera & Chấm tự luận 3 cột | **Đã xong 4A (`main` — 27/27 files, 235/235 tests pass)**; Plan **4B** sẵn sàng |
-| **Phase 5** | Học phí VietQR đa tài khoản (`FIXED` / `ROTATE_BY_CAP` ghim 72h), duyệt bill 1-click & Paywall mở khóa học liệu | Chờ triển khai |
+| **Phase 4** | Phòng thi 2 khung, Đồng hồ 2 pha (bù giờ tự luận), Nút `±` Phần III, Thanh tiến độ dính đáy mobile, Miễn trừ Camera & Chấm tự luận 3 cột | **Hoàn tất** (`main` — 31/31 test files, 275/275 tests pass) |
+| **Phase 5** | Học phí VietQR đa tài khoản (`FIXED` / `ROTATE_BY_CAP` ghim 72h), duyệt bill 1-click & Paywall mở khóa học liệu | **Đã có Plan** (giao Collaborator — xem [`docs/COLLABORATOR_GUIDE.md`](./docs/COLLABORATOR_GUIDE.md)) |
 | **Phase 5.5** | Điểm danh Lớp Offline (`ClassSession` / `AttendanceRecord`), Lịch học tuần (`scheduleText`), Gắn bài học bù, Cảnh báo vắng & Copy báo vắng Zalo | Chờ triển khai |
 | **Phase 6** | Trang chủ thương hiệu (KPI, Lịch học, Bảng vàng che tên, Bảng tin ảnh lớp, QR Zalo/Map), Thi thử Freemium, Tiến bộ HS, Phiếu điểm Zalo, Excel & Docker VPS | Chờ triển khai |
 
@@ -97,7 +98,7 @@ Hệ thống Website **Dạy học, Chấm bài chuẩn GDPT 2018, Quản lý H�
    ```bash
    npm run db:local
    ```
-   *(Lần đầu chạy sẽ tự tạo `.pglite-data/` và áp dụng `prisma/migrations/0001_init_core_schema/migration.sql`.)*
+   *(Lần đầu chạy sẽ tự tạo `.pglite-data/` và tự chạy tuần tự các migration SQL trong `prisma/migrations/`.)*
 
 4. **Generate Prisma Client, Seed dữ liệu & Chạy app ở Terminal 2:**
    ```bash
@@ -121,7 +122,9 @@ Hệ thống Website **Dạy học, Chấm bài chuẩn GDPT 2018, Quản lý H�
 
 ## 5. Quy tắc Phối hợp khi Làm chung
 
-- **Phân nhánh:** Luôn tạo nhánh mới từ `main` cho từng tính năng/phase; tránh đẩy trực tiếp lên `main` khi chưa pass `npm test`, `npx tsc --noEmit` và `npm run build`.
+> Xem hướng dẫn đầy đủ cho Collaborator & AI Agent tại [`docs/COLLABORATOR_GUIDE.md`](./docs/COLLABORATOR_GUIDE.md).
+
+- **Phân nhánh & PR:** Luôn tạo nhánh mới từ `main` cho từng tính năng/phase; **không push trực tiếp lên `main`** — chỉ mở PR sau khi pass 100% `npm test`, `npx tsc --noEmit` và `npm run build`.
 - **Không sửa đè tài liệu gốc:** Giữ nguyên `cau-hoi-khao-sat-co-giao.html` và `docs/superpowers/*` (trừ khi thống nhất cập nhật đặc tả/plan mới).
 - **Bảo mật:** Tuyệt đối không commit file `.env`, khóa R2 thật, hay thư mục dữ liệu local (`.pglite-data/`, `.worktrees/`).
-- **Chất lượng UI:** Trước khi làm hoặc chỉnh giao diện trong `src/app/**`, tuân thủ Rule #9 trong [`AGENTS.md`](./AGENTS.md).
+- **Chất lượng UI & Code:** Tuân thủ Rule #9 và Rule #10 trong [`AGENTS.md`](./AGENTS.md) cùng checklist trong [`docs/COLLABORATOR_GUIDE.md`](./docs/COLLABORATOR_GUIDE.md).
