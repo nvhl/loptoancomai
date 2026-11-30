@@ -393,6 +393,31 @@ export function shouldUsePhase2LockTransition(input: {
   );
 }
 
+/**
+ * Return true only when an incoming server `essayPhotoUrls` snapshot belongs to the
+ * active attempt and no local essay upload/delete started or completed after the
+ * request was dispatched.
+ */
+export function shouldApplyServerEssayPhotosSnapshot(input: {
+  expectedAttemptId: string | null;
+  incomingAttemptId: string | null;
+  epochAtRequestStart: number;
+  currentEpoch: number;
+  isMutationInFlight: boolean;
+}): boolean {
+  if (
+    !input.expectedAttemptId ||
+    !input.incomingAttemptId ||
+    input.expectedAttemptId !== input.incomingAttemptId
+  ) {
+    return false;
+  }
+  if (input.isMutationInFlight) {
+    return false;
+  }
+  return input.currentEpoch === input.epochAtRequestStart;
+}
+
 export async function extractExamApiError(
   response: Response,
   fallback: string

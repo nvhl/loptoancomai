@@ -46,27 +46,28 @@ export function EssayPhotoLightbox({
     activeIndex !== null && activeIndex >= 0 && activeIndex < photos.length
       ? photos[activeIndex]
       : null;
+  const isOpen = currentPhoto !== null;
 
   useEffect(() => {
-    if (!currentPhoto) {
+    if (isOpen) {
+      closeButtonRef.current?.focus();
+    }
+  }, [isOpen]);
+
+  useEffect(() => {
+    if (!isOpen || activeIndex === null) {
       return;
     }
-    closeButtonRef.current?.focus();
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         event.preventDefault();
         onClose();
-      } else if (
-        event.key === "ArrowLeft" &&
-        activeIndex !== null &&
-        activeIndex > 0
-      ) {
+      } else if (event.key === "ArrowLeft" && activeIndex > 0) {
         event.preventDefault();
         onChangeIndex(activeIndex - 1);
       } else if (
         event.key === "ArrowRight" &&
-        activeIndex !== null &&
         activeIndex < photos.length - 1
       ) {
         event.preventDefault();
@@ -76,7 +77,7 @@ export function EssayPhotoLightbox({
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [activeIndex, currentPhoto, onChangeIndex, onClose, photos.length]);
+  }, [isOpen, activeIndex, onChangeIndex, onClose, photos.length]);
 
   if (!currentPhoto || activeIndex === null) {
     return null;
@@ -229,6 +230,7 @@ export function EssayPhotoUploader({
 
   const awaitingFilePickerRef = useRef(false);
   const focusCancelTimerRef = useRef<number | null>(null);
+  const activeMutationCountRef = useRef(0);
   const mutationQueueRef = useRef<Promise<void>>(Promise.resolve());
   const mountedRef = useRef(true);
 
@@ -247,6 +249,28 @@ export function EssayPhotoUploader({
   const onUploadingStateChangeRef = useRef(onUploadingStateChange);
   onUploadingStateChangeRef.current = onUploadingStateChange;
 
+  const beginMutation = () => {
+    activeMutationCountRef.current += 1;
+    if (activeMutationCountRef.current === 1) {
+      onUploadingStateChangeRef.current(true);
+    }
+  };
+
+  const endMutation = () => {
+    activeMutationCountRef.current = Math.max(
+      0,
+      activeMutationCountRef.current - 1
+    );
+    if (activeMutationCountRef.current === 0) {
+      onUploadingStateChangeRef.current(false);
+      if (mountedRef.current) {
+        setIsUploading(false);
+        setUploadProgress(null);
+        setDeletingKey(null);
+      }
+    }
+  };
+
   const clearFocusCancelTimer = () => {
     if (focusCancelTimerRef.current !== null) {
       window.clearTimeout(focusCancelTimerRef.current);
@@ -258,13 +282,10 @@ export function EssayPhotoUploader({
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
+      activeMutationCountRef.current = 0;
       onUploadingStateChangeRef.current(false);
     };
   }, []);
-
-  useEffect(() => {
-    onUploadingStateChangeRef.current(isUploading);
-  }, [isUploading]);
 
   useEffect(() => {
     setLightboxIndex((prev) => {
@@ -338,7 +359,11 @@ export function EssayPhotoUploader({
   }
 
   function handleOpenPicker(inputEl: HTMLInputElement | null) {
-    if (!inputEl || triggersDisabled) {
+    if (
+      !inputEl ||
+      triggersDisabled ||
+      activeMutationCountRef.current > 0
+    ) {
       return;
     }
     setUploadError(null);
@@ -358,6 +383,13 @@ export function EssayPhotoUploader({
     onEndCameraExemptionRef.current();
 
     if (rawFiles.length === 0) {
+      return;
+    }
+
+    if (activeMutationCountRef.current > 0) {
+      setUploadError(
+        "Đang có thao tác xử lý ảnh khác, vui lòng đợi xong rồi thử lại."
+      );
       return;
     }
 
@@ -392,6 +424,7 @@ export function EssayPhotoUploader({
     setUploadNotice(warnings.length > 0 ? warnings.join(" ") : null);
 
     const targetAttemptId = attemptId;
+    beginMutation();
     setIsUploading(true);
     setUploadProgress({
       current: 1,
@@ -550,22 +583,25 @@ export function EssayPhotoUploader({
           }
         }
       } finally {
-        if (mountedRef.current) {
-          setIsUploading(false);
-          setUploadProgress(null);
-        }
+        endMutation();
       }
     });
   }
 
   function handleDeletePhoto(photoKey: string) {
-    if (isSubmitting || isAutoTransitioning || isBusy) {
+    if (
+      isSubmitting ||
+      isAutoTransitioning ||
+      isBusy ||
+      activeMutationCountRef.current > 0
+    ) {
       return;
     }
 
     const targetAttemptId = attemptId;
     setUploadError(null);
     setUploadNotice(null);
+    beginMutation();
     setDeletingKey(photoKey);
 
     enqueuePhotoMutation(async () => {
@@ -614,9 +650,7 @@ export function EssayPhotoUploader({
           );
         }
       } finally {
-        if (mountedRef.current) {
-          setDeletingKey(null);
-        }
+        endMutation();
       }
     });
   }
@@ -809,11 +843,11 @@ export function EssayPhotoUploader({
 
           <button
             type="button"
-            disabled={isUploading || isSubmitting || isAutoTransitioning}
+            disabled={isBusy || isSubmitting || isAutoTransitioning}
             onClick={onRequestSubmit}
             className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-lg bg-[#1D4ED8] px-4 py-2.5 text-sm font-semibold text-white transition-colors duration-150 hover:bg-[#1E40AF] disabled:cursor-not-allowed disabled:opacity-60"
           >
-            {isUploading || isSubmitting || isAutoTransitioning ? (
+            {isBusy || isSubmitting || isAutoTransitioning ? (
               <Loader2 className="h-4 w-4 animate-spin" />
             ) : (
               <Send className="h-4 w-4" />
@@ -821,11 +855,13 @@ export function EssayPhotoUploader({
             <span>
               {isUploading
                 ? "Đang tải ảnh lên, vui lòng đợi..."
-                : isAutoTransitioning
-                  ? "Đang chuyển pha..."
-                  : isSubmitting
-                    ? "Đang hoàn tất nộp bài..."
-                    : "Hoàn tất nộp bài"}
+                : deletingKey !== null
+                  ? "Đang xóa ảnh, vui lòng đợi..."
+                  : isAutoTransitioning
+                    ? "Đang chuyển pha..."
+                    : isSubmitting
+                      ? "Đang hoàn tất nộp bài..."
+                      : "Hoàn tất nộp bài"}
             </span>
           </button>
         </div>

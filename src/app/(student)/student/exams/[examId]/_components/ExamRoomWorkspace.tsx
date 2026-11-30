@@ -44,6 +44,7 @@ import {
   formatCountdownMs,
   formatExamScore,
   formatViDateTime,
+  shouldApplyServerEssayPhotosSnapshot,
   shouldUsePhase2LockTransition,
 } from "@/app/(student)/student/exams/[examId]/_components/types";
 import { useAntiCheatMonitor } from "@/app/(student)/student/exams/[examId]/_hooks/useAntiCheatMonitor";
@@ -114,6 +115,13 @@ export function ExamRoomWorkspace({
 
   const isUploadingEssayRef = useRef(isUploadingEssay);
   isUploadingEssayRef.current = isUploadingEssay;
+  const essayPhotosRef = useRef<EssayPhotoUrlClientDto[]>(
+    initialAttemptsList.activeAttempt?.essayPhotoUrls ?? []
+  );
+  const essayMutationEpochRef = useRef(0);
+  const hydratedAttemptIdRef = useRef<string | null>(
+    initialAttemptsList.activeAttempt?.id ?? null
+  );
 
   const isStartingRef = useRef(false);
   const isSubmittingRef = useRef(false);
@@ -248,6 +256,10 @@ export function ExamRoomWorkspace({
           window.clearTimeout(jitterTimerRef.current);
           jitterTimerRef.current = null;
         }
+        hydratedAttemptIdRef.current = null;
+        essayMutationEpochRef.current = 0;
+        essayPhotosRef.current = [];
+        isUploadingEssayRef.current = false;
         setConfirmOpen(false);
         setIsAutoTransitioning(false);
         setMcqDeadlinePassed(false);
@@ -280,6 +292,8 @@ export function ExamRoomWorkspace({
 
   const handleEssayPhotosChange = useCallback(
     (nextPhotos: EssayPhotoUrlClientDto[]) => {
+      essayMutationEpochRef.current += 1;
+      essayPhotosRef.current = nextPhotos;
       setEssayPhotos(nextPhotos);
       setActiveAttempt((prev) =>
         prev
@@ -294,19 +308,64 @@ export function ExamRoomWorkspace({
     []
   );
 
+  const handleEssayUploadingStateChange = useCallback((isMutating: boolean) => {
+    isUploadingEssayRef.current = isMutating;
+    setIsUploadingEssay(isMutating);
+  }, []);
+
+  const mergeServerAttemptWithEssayGuard = useCallback(
+    (
+      incoming: ExamAttemptSessionClientDto,
+      epochAtRequestStart: number,
+      forceHydrate = false
+    ): ExamAttemptSessionClientDto => {
+      const canApplyServerPhotos =
+        forceHydrate ||
+        shouldApplyServerEssayPhotosSnapshot({
+          expectedAttemptId: hydratedAttemptIdRef.current,
+          incomingAttemptId: incoming.id,
+          epochAtRequestStart,
+          currentEpoch: essayMutationEpochRef.current,
+          isMutationInFlight: isUploadingEssayRef.current,
+        });
+
+      const resolvedPhotos = canApplyServerPhotos
+        ? (incoming.essayPhotoUrls ?? [])
+        : essayPhotosRef.current;
+
+      if (canApplyServerPhotos) {
+        essayPhotosRef.current = resolvedPhotos;
+        setEssayPhotos(resolvedPhotos);
+        return incoming;
+      }
+
+      return {
+        ...incoming,
+        essayPhotoKeys: resolvedPhotos.map((item) => item.key),
+        essayPhotoUrls: resolvedPhotos,
+      };
+    },
+    []
+  );
+
   const activeAttemptId = activeAttempt?.id ?? null;
 
   const handleMcqLockedFromSync = useCallback(() => {
+    const epochAtSyncStart = essayMutationEpochRef.current;
+
     void (async () => {
       const latestList = await refreshAttemptsList();
       if (!mountedRef.current || !latestList) {
         return;
       }
       if (latestList.activeAttempt) {
-        setEssayPhotos(latestList.activeAttempt.essayPhotoUrls ?? []);
-        if (latestList.activeAttempt.status === "MCQ_LOCKED_UPLOADING_ESSAY") {
-          setActiveAttempt(latestList.activeAttempt);
-          setAnswers(latestList.activeAttempt.answers ?? {});
+        const safeAttempt = mergeServerAttemptWithEssayGuard(
+          latestList.activeAttempt,
+          epochAtSyncStart
+        );
+        if (safeAttempt.status === "MCQ_LOCKED_UPLOADING_ESSAY") {
+          setActiveAttempt(safeAttempt);
+          setAnswers(safeAttempt.answers ?? {});
           setShowMobilePdfInPhase2(false);
           setMcqDeadlinePassed(false);
           setIsAutoTransitioning(false);
@@ -319,7 +378,12 @@ export function ExamRoomWorkspace({
         await finalizeSubmitAttempt(activeAttemptId, undefined);
       }
     })();
-  }, [activeAttemptId, finalizeSubmitAttempt, refreshAttemptsList]);
+  }, [
+    activeAttemptId,
+    finalizeSubmitAttempt,
+    mergeServerAttemptWithEssayGuard,
+    refreshAttemptsList,
+  ]);
 
   const {
     syncState: draftSyncState,
@@ -385,6 +449,8 @@ export function ExamRoomWorkspace({
           essayUploadGraceMinutes: attemptSnapshot.essayUploadGraceMinutes,
         })
       ) {
+        const epochAtLockStart = essayMutationEpochRef.current;
+
         const reconcileLockMcqFailure = async (
           fallbackErrorMessage: string
         ) => {
@@ -397,12 +463,15 @@ export function ExamRoomWorkspace({
             synced.activeAttempt.id === attemptSnapshot.id &&
             synced.activeAttempt.status === "MCQ_LOCKED_UPLOADING_ESSAY"
           ) {
+            const safeAttempt = mergeServerAttemptWithEssayGuard(
+              synced.activeAttempt,
+              epochAtLockStart
+            );
             setIsAutoTransitioning(false);
             setMcqDeadlinePassed(false);
             setSubmitError(null);
-            setActiveAttempt(synced.activeAttempt);
-            setAnswers(synced.activeAttempt.answers ?? answersRef.current);
-            setEssayPhotos(synced.activeAttempt.essayPhotoUrls ?? []);
+            setActiveAttempt(safeAttempt);
+            setAnswers(safeAttempt.answers ?? answersRef.current);
             setShowMobilePdfInPhase2(false);
             return;
           }
@@ -450,6 +519,10 @@ export function ExamRoomWorkspace({
 
           if (payload.submittedResult) {
             clearLocalDraft(attemptSnapshot.id);
+            hydratedAttemptIdRef.current = null;
+            essayMutationEpochRef.current = 0;
+            essayPhotosRef.current = [];
+            isUploadingEssayRef.current = false;
             setIsAutoTransitioning(false);
             setMcqDeadlinePassed(false);
             setActiveAttempt(null);
@@ -460,12 +533,15 @@ export function ExamRoomWorkspace({
             return;
           }
 
+          const safeAttempt = mergeServerAttemptWithEssayGuard(
+            payload,
+            epochAtLockStart
+          );
           setIsAutoTransitioning(false);
           setMcqDeadlinePassed(false);
           setSubmitError(null);
-          setActiveAttempt(payload);
-          setAnswers(payload.answers ?? answersRef.current);
-          setEssayPhotos(payload.essayPhotoUrls ?? []);
+          setActiveAttempt(safeAttempt);
+          setAnswers(safeAttempt.answers ?? answersRef.current);
           setShowMobilePdfInPhase2(false);
           return;
         } catch {
@@ -489,7 +565,12 @@ export function ExamRoomWorkspace({
         setMcqDeadlinePassed(true);
       }
     },
-    [clearLocalDraft, finalizeSubmitAttempt, refreshAttemptsList]
+    [
+      clearLocalDraft,
+      finalizeSubmitAttempt,
+      mergeServerAttemptWithEssayGuard,
+      refreshAttemptsList,
+    ]
   );
 
   const handleConfirmSubmit = useCallback(async () => {
@@ -637,6 +718,7 @@ export function ExamRoomWorkspace({
     isStartingRef.current = true;
     setIsStarting(true);
     setStartError(null);
+    const epochAtStart = essayMutationEpochRef.current;
 
     try {
       const response = await fetch(
@@ -664,15 +746,26 @@ export function ExamRoomWorkspace({
       if (!mountedRef.current) {
         return;
       }
+      const isDifferentAttempt = hydratedAttemptIdRef.current !== session.id;
+      if (isDifferentAttempt) {
+        hydratedAttemptIdRef.current = session.id;
+        essayMutationEpochRef.current = 0;
+        isUploadingEssayRef.current = false;
+        setIsUploadingEssay(false);
+      }
+      const safeSession = mergeServerAttemptWithEssayGuard(
+        session,
+        epochAtStart,
+        isDifferentAttempt
+      );
+
       autoTriggeredKeyRef.current = null;
       setMcqDeadlinePassed(false);
       setIsAutoTransitioning(false);
       setSubmitError(null);
       setSubmittedResult(null);
-      setActiveAttempt(session);
-      setAnswers(session.answers ?? {});
-      setEssayPhotos(session.essayPhotoUrls ?? []);
-      setIsUploadingEssay(false);
+      setActiveAttempt(safeSession);
+      setAnswers(safeSession.answers ?? {});
       setShowMobilePdfInPhase2(false);
     } catch {
       if (mountedRef.current) {
@@ -1207,7 +1300,7 @@ export function ExamRoomWorkspace({
                   onPhotosChange={handleEssayPhotosChange}
                   onBeginCameraExemption={antiCheat.beginCameraExemption}
                   onEndCameraExemption={antiCheat.endCameraExemption}
-                  onUploadingStateChange={setIsUploadingEssay}
+                  onUploadingStateChange={handleEssayUploadingStateChange}
                   onRequestSubmit={handlePrimarySubmitTrigger}
                 />
               ) : undefined
