@@ -1,4 +1,9 @@
-import type { BillingMode, EnrollmentStatus, ExamMode } from "@prisma/client";
+import type {
+  BankRoutingMode,
+  BillingMode,
+  EnrollmentStatus,
+  ExamMode,
+} from "@prisma/client";
 
 export interface ClassGroupSummaryDto {
   id: string;
@@ -34,6 +39,8 @@ export interface ClassGroupDetailDto {
   autoApproveJoin: boolean;
   billingMode: BillingMode;
   tuitionAmount: number;
+  bankRoutingMode: BankRoutingMode;
+  fixedBankAccountId: string | null;
   isActive: boolean;
   activeCount: number;
   pendingCount: number;
@@ -117,6 +124,7 @@ export interface EnrollmentItemDto {
   userId: string;
   classGroupId: string;
   status: EnrollmentStatus;
+  manualAccessUntil: string | null;
   joinedAt: string;
   student: {
     id: string;

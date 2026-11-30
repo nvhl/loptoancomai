@@ -45,6 +45,8 @@ export default async function AdminCourseDetailPage({
       autoApproveJoin: group.autoApproveJoin,
       billingMode: group.billingMode,
       tuitionAmount: group.tuitionAmount,
+      bankRoutingMode: group.bankRoutingMode,
+      fixedBankAccountId: group.fixedBankAccountId,
       isActive: group.isActive,
       activeCount: group.activeCount,
       pendingCount: group.pendingCount,

@@ -14,7 +14,7 @@ const ADMIN_NAV_ITEMS = [
   { label: "Tổng quan", href: "/admin", icon: LayoutDashboard },
   { label: "Khóa & Lớp học", href: "/admin/courses", icon: BookOpen },
   { label: "Đề & Chấm bài", href: "/admin/exams", icon: FileCheck2 },
-  { label: "Học phí", href: null, icon: Wallet },
+  { label: "Học phí", href: "/admin/tuition", icon: Wallet },
   { label: "Thương hiệu & Báo cáo", href: null, icon: BarChart3 },
 ] as const;
 
