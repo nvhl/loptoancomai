@@ -1,9 +1,13 @@
 import Link from "next/link";
 import { EnrollmentStatus } from "@prisma/client";
-import { ArrowRight, BookOpen } from "lucide-react";
+import { ArrowRight, BookOpen, Wallet } from "lucide-react";
 import { db } from "@/lib/db";
 import { listStudentEnrollments } from "@/modules/courses/roster";
 import { requireActiveTenantShell } from "@/modules/tenant/context";
+import {
+  getStudentClassPaywallState,
+  type PaywallEvaluationResult,
+} from "@/modules/tuition/paywall";
 import { JoinClassForm } from "@/app/(student)/student/_components/JoinClassForm";
 
 export const dynamic = "force-dynamic";
@@ -35,6 +39,24 @@ export default async function StudentDashboardPage() {
     tenantId: tenant.id,
     userId: session.user.id,
   });
+
+  const paywallByClassId = new Map<string, PaywallEvaluationResult>();
+  await Promise.all(
+    enrollments
+      .filter((e) => e.status === EnrollmentStatus.ACTIVE)
+      .map(async (e) => {
+        try {
+          const state = await getStudentClassPaywallState(db, {
+            tenantId: tenant.id,
+            userId: session.user.id,
+            classGroupId: e.classGroupId,
+          });
+          paywallByClassId.set(e.classGroupId, state);
+        } catch {
+          // Ignore if class state unavailable
+        }
+      })
+  );
 
   return (
     <div className="space-y-6">
@@ -93,6 +115,10 @@ export default async function StudentDashboardPage() {
                 }
               }
 
+              const paywall = paywallByClassId.get(item.classGroupId);
+              const needsTuition = paywall ? !paywall.unlocked : false;
+              const inGracePeriod = paywall?.reason === "WITHIN_GRACE";
+
               return (
                 <div
                   key={item.id}
@@ -108,6 +134,18 @@ export default async function StudentDashboardPage() {
                       >
                         {statusUi.label}
                       </span>
+                      {needsTuition && (
+                        <span className="inline-flex items-center gap-1 rounded-md border border-[#FDE68A] bg-[#FFFBEB] px-2 py-0.5 text-xs font-medium text-[#B45309]">
+                          <Wallet className="h-3 w-3" />
+                          <span>Cần hoàn tất học phí</span>
+                        </span>
+                      )}
+                      {inGracePeriod && (
+                        <span className="inline-flex items-center gap-1 rounded-md border border-[#BFDBFE] bg-[#EFF6FF] px-2 py-0.5 text-xs font-medium text-[#1D4ED8]">
+                          <Wallet className="h-3 w-3" />
+                          <span>Có kỳ học phí mới</span>
+                        </span>
+                      )}
                     </div>
 
                     <p className="tabular-nums text-sm text-[#52525B]">
@@ -127,17 +165,34 @@ export default async function StudentDashboardPage() {
                     {blockedReason && (
                       <p className="text-xs text-[#52525B]">{blockedReason}</p>
                     )}
+                    {needsTuition && !blockedReason && (
+                      <p className="text-xs text-[#B45309]">
+                        Bạn vẫn có thể xem các bài Học thử miễn phí. Đóng học phí để mở khóa toàn bộ tài liệu &amp; đề thi.
+                      </p>
+                    )}
                   </div>
 
-                  {canEnterClass ? (
-                    <Link
-                      href={`/student/classes/${item.classGroupId}`}
-                      className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-2 rounded-lg bg-[#1D4ED8] px-4 py-2 text-sm font-medium text-white transition-colors duration-150 hover:bg-[#1E40AF] sm:min-h-[36px]"
-                    >
-                      <span>Vào học</span>
-                      <ArrowRight className="h-4 w-4" />
-                    </Link>
-                  ) : null}
+                  <div className="flex flex-wrap items-center gap-2">
+                    {(needsTuition || inGracePeriod) && (
+                      <Link
+                        href="/student/tuition"
+                        className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 rounded-lg border border-[#FDE68A] bg-[#FFFBEB] px-3.5 py-2 text-sm font-semibold text-[#B45309] transition-colors hover:bg-[#FEF3C7] sm:min-h-[36px]"
+                      >
+                        <Wallet className="h-4 w-4" />
+                        <span>Đóng học phí</span>
+                      </Link>
+                    )}
+
+                    {canEnterClass ? (
+                      <Link
+                        href={`/student/classes/${item.classGroupId}`}
+                        className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-2 rounded-lg bg-[#1D4ED8] px-4 py-2 text-sm font-medium text-white transition-colors duration-150 hover:bg-[#1E40AF] sm:min-h-[36px]"
+                      >
+                        <span>{needsTuition ? "Xem học thử" : "Vào học"}</span>
+                        <ArrowRight className="h-4 w-4" />
+                      </Link>
+                    ) : null}
+                  </div>
                 </div>
               );
             })}
