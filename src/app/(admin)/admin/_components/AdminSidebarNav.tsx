@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import {
   BarChart3,
   BookOpen,
+  CalendarCheck2,
   FileCheck2,
   LayoutDashboard,
   Wallet,
@@ -14,6 +15,7 @@ const ADMIN_NAV_ITEMS = [
   { label: "Tổng quan", href: "/admin", icon: LayoutDashboard },
   { label: "Khóa & Lớp học", href: "/admin/courses", icon: BookOpen },
   { label: "Đề & Chấm bài", href: "/admin/exams", icon: FileCheck2 },
+  { label: "Điểm danh", href: "/admin/attendance", icon: CalendarCheck2 },
   { label: "Học phí", href: null, icon: Wallet },
   { label: "Thương hiệu & Báo cáo", href: null, icon: BarChart3 },
 ] as const;
