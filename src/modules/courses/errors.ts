@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { ZodError } from "zod";
 import { InvalidPhoneError } from "@/modules/auth/phone";
 import { StorageValidationError } from "@/modules/storage/r2";
+import { TuitionError } from "@/modules/tuition/domain-errors";
 
 export class CourseError extends Error {
   readonly code: string;
@@ -78,6 +79,13 @@ export function courseErrorResponse(error: unknown): NextResponse {
   }
 
   if (error instanceof CourseError) {
+    return NextResponse.json(
+      { error: error.message, code: error.code },
+      { status: error.status }
+    );
+  }
+
+  if (error instanceof TuitionError) {
     return NextResponse.json(
       { error: error.message, code: error.code },
       { status: error.status }

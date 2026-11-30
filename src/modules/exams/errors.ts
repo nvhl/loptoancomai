@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { ZodError } from "zod";
 import { CourseError } from "@/modules/courses/errors";
 import { StorageValidationError } from "@/modules/storage/r2";
+import { TuitionError } from "@/modules/tuition/domain-errors";
 import {
   ExamAccessError,
   ExamConflictError,
@@ -53,6 +54,13 @@ export function examErrorResponse(error: unknown): NextResponse {
   }
 
   if (error instanceof ExamError) {
+    return NextResponse.json(
+      { error: error.message, code: error.code },
+      { status: error.status }
+    );
+  }
+
+  if (error instanceof TuitionError) {
     return NextResponse.json(
       { error: error.message, code: error.code },
       { status: error.status }
