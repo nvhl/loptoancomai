@@ -1,7 +1,7 @@
 # Project Status
 
-- **Current Phase:** Phase 5 — Học phí VietQR đa tài khoản & Khóa/Mở Học liệu (`Plan ready` · giao Collaborator thực thi)
-- **Status:** Phase 4 (4A + 4B) đã merge hoàn tất vào `main` (`31/31` test files, `275/275` tests pass; `tsc` 0 errors; `next build --turbopack` exited 0); đã có Plan chi tiết Phase 5 & Hướng dẫn phối hợp `docs/COLLABORATOR_GUIDE.md`
+- **Current Phase:** Phase 5.5 — Điểm danh Lớp Offline, Lịch học tuần & Quản lý Chuyên cần *(Hoàn tất trên nhánh `feat/phase5-5-diem-danh`, chờ PR về `main`)*
+- **Status:** Phase 5.5 hoàn tất (`34/34` test files, `285/285` tests pass; `tsc` 0 errors; `next build --turbopack` exited 0); bổ sung migration `0003_attendance_and_class_schedule`
 - **Last Updated:** 2026-11-30
 
 ## Lộ trình Tổng quan
@@ -10,14 +10,27 @@
 - [x] **Phase 2:** Khóa học (`Course`), Lớp/Ca (`ClassGroup`), Mã lớp, Import Excel, Cây Học liệu (`Term -> Chapter -> Lesson`) và cổng học tập (`/admin/courses`, `/student`)
 - [x] **Phase 3:** Tạo đề PDF, Regex đáp án, Bộ chấm điểm GDPT 2018, Ngưỡng đạt `ON_PASS_OR_MAX_ATTEMPTS` & Đề thi thử Freemium
 - [x] **Phase 4:** Phòng thi 2 khung, Đồng hồ 2 pha, Nút `±` Phần III, Thanh tiến độ dính đáy mobile, Chống gian lận, Upload ảnh Tự luận WebP & Giao diện Cô chấm 3 cột *(Phase 4A + Phase 4B hoàn tất)*
-- [ ] **Phase 5:** Học phí VietQR đa tài khoản và Khóa/Mở học liệu
-- [ ] **Phase 5.5:** Điểm danh Lớp Offline (`ClassSession` / `AttendanceRecord`), Lịch học tuần & Quản lý Chuyên cần
+- [ ] **Phase 5:** Học phí VietQR đa tài khoản và Khóa/Mở học liệu *(đang triển khai song song trên nhánh riêng)*
+- [x] **Phase 5.5:** Điểm danh Lớp Offline (`ClassSession` / `AttendanceRecord`), Lịch học tuần (`scheduleText`) & Quản lý Chuyên cần *(Hoàn tất trên `feat/phase5-5-diem-danh`)*
 - [ ] **Phase 6:** Thương hiệu Cô giáo (KPI, Lịch học, Bảng vàng che tên, Bảng tin, QR Zalo/Map), Đề thi thử Freemium, Tiến bộ HS, Phiếu điểm Zalo, Excel & Docker VPS
 
-## Kết quả Kiểm thử hiện tại (Phase 4 hoàn tất — 4A + 4B)
-- `npm test`: **31/31 files, 275/275 tests passed** (PGlite socket PostgreSQL)
+## Kết quả Kiểm thử hiện tại (Phase 5.5 hoàn tất trên `feat/phase5-5-diem-danh`)
+- `npm test`: **34/34 files, 285/285 tests passed** (PGlite socket PostgreSQL)
 - `npx tsc --noEmit`: **0 errors**
-- `npm run build`: **`next build --turbopack` exited 0** (`.next/standalone` generated; routes mới Phase 4B: `/admin/exams/[examId]/grading`, `/api/student/attempts/[attemptId]/essays`, `/api/admin/exams/[examId]/submissions`, `/api/admin/exams/[examId]/submissions/[attemptId]/grade`)
+- `npm run build`: **`next build --turbopack` exited 0** (routes mới Phase 5.5: `/admin/attendance`, `/api/admin/class-groups/[classGroupId]/sessions`, `/api/admin/attendance/sessions/[sessionId]`, `/api/admin/class-groups/[classGroupId]/attendance-summary`, `/api/student/attendance`)
+
+## Tóm tắt Phase 5.5 (Migration `0003_attendance_and_class_schedule`)
+- **Schema & Migration (`0003`):** Thêm enum `AttendanceStatus` (`PRESENT`, `ABSENT`, `EXCUSED`, `LATE`, `MAKEUP`), cột `ClassGroup.scheduleText` (tối đa 200 ký tự), bảng `ClassSession` (`@@unique([classGroupId, sessionDate])`, ngày `DATE` theo `Asia/Ho_Chi_Minh`) và `AttendanceRecord` (`@@unique([sessionId, studentId])`, composite FK đảm bảo `tenantId` trùng khớp với `ClassSession`, `CHECK` độ dài ghi chú `<= 200`).
+- **Key Module Exports (`src/modules/attendance/*`):**
+  - `domain-errors.ts` & `errors.ts`: `AttendanceError`, `AttendanceNotFoundError`, `AttendanceAccessError`, `AttendanceValidationError`, `attendanceErrorResponse`
+  - `dates.ts`: `VN_TIMEZONE`, `getTodayVnDateString`, `getCurrentVnMonthString`, `parseVnDateStringToDbDate`, `formatDbDateToVnString`, `formatVnDisplayDate`, `getMonthDateBounds`
+  - `helpers.ts`: `EXCUSED_BREAKS_ABSENCE_STREAK`, `ATTENDED_STATUSES`, `isAttendedStatus`, `doesStatusBreakUnexcusedStreak`, `computeConsecutiveAbsences`, `summarizeMonthlyAttendance`, `formatZaloAttendanceReport`
+  - `service.ts`: `openOrGetClassSession`, `listClassSessions`, `getClassSessionDetail`, `updateAttendanceRecords`, `updateClassSessionMeta`, `getClassMonthlyAttendanceSummary`, `getStudentAttendanceHistory`
+- **Cách thử thủ công nhanh:**
+  1. Chạy `npm run db:local` (tự nạp migration `0003`), `npx prisma db seed`, `npm run dev`.
+  2. Đăng nhập Giáo viên tại `/t/co-giao` (`0901000001` / `123456`) → vào `/admin/courses` nhập **Lịch học tuần (`scheduleText`)** trên ca học.
+  3. Vào `/admin/attendance` → chọn lớp, nhấn **Mở điểm danh** → chạm đổi trạng thái `Vắng KP`/`Vắng CP`/`Đi muộn`/`Học bù` + ghi chú, gắn **Bài học bù**, bấm **Copy báo vắng Zalo**, và xem tab **Tổng hợp chuyên cần tháng** (cảnh báo vắng KP liên tiếp ≥ 2 buổi).
+  4. Đăng nhập Học sinh tại `/student` để xem **Lịch học tuần**, **Bài giảng cần xem bù** (nhấn mở thẳng bài trong lớp theo đúng quyền truy cập), và bảng **Lịch sử chuyên cần theo tháng**.
 
 ## Key Module Exports (Phase 4B)
 - `src/modules/exams/essay-grading.ts`: `MAX_ESSAY_PHOTOS`, `MAX_TEACHER_COMMENT_LENGTH`, `TeacherSubmissionStatusFilter`, `StudentAttemptEssayPhotosResult`, `TeacherSubmissionExamSummaryDto`, `TeacherSubmissionStudentDto`, `TeacherSubmissionClassGroupDto`, `TeacherSubmissionSummaryDto`, `TeacherExamSubmissionsListDto`, `TeacherSubmissionDetailDto`, `getStudentAttemptEssayPhotoUrls`, `updateStudentAttemptEssayPhotos`, `listTeacherExamSubmissions`, `getTeacherSubmissionDetail`, `gradeTeacherEssaySubmission`, `signEssayPhotoUrlsForTenant`
