@@ -1,3 +1,4 @@
+import { BankRoutingMode, BillingMode } from "@prisma/client";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { db } from "@/lib/db";
@@ -13,6 +14,10 @@ const updateClassGroupSchema = z.object({
   joinCode: z.string().optional(),
   autoApproveJoin: z.boolean().optional(),
   isActive: z.boolean().optional(),
+  billingMode: z.nativeEnum(BillingMode).optional(),
+  tuitionAmount: z.number().int().min(0).optional(),
+  bankRoutingMode: z.nativeEnum(BankRoutingMode).optional(),
+  fixedBankAccountId: z.string().nullable().optional(),
 });
 
 export async function PATCH(
