@@ -167,8 +167,10 @@ const AVAILABILITY_BADGE_UI: Record<
 
 export function StudentCourseViewer({
   curriculum,
+  initialLessonId = null,
 }: {
   curriculum: StudentCurriculumDto;
+  initialLessonId?: string | null;
 }) {
   const flattenedLessons = useMemo<FlattenedLessonEntry[]>(() => {
     const entries: FlattenedLessonEntry[] = [];
@@ -183,11 +185,20 @@ export function StudentCourseViewer({
   }, [curriculum]);
 
   const initialSelection = useMemo(() => {
+    if (initialLessonId) {
+      const requested = flattenedLessons.find(
+        (entry) =>
+          entry.lesson.id === initialLessonId && !entry.chapter.isLocked
+      );
+      if (requested) {
+        return requested.lesson.id;
+      }
+    }
     const firstUnlocked = flattenedLessons.find(
       (entry) => !entry.chapter.isLocked
     );
     return (firstUnlocked ?? flattenedLessons[0])?.lesson.id ?? null;
-  }, [flattenedLessons]);
+  }, [flattenedLessons, initialLessonId]);
 
   const [selectedLessonId, setSelectedLessonId] = useState<string | null>(
     initialSelection

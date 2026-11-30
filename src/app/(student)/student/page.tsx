@@ -1,10 +1,12 @@
 import Link from "next/link";
 import { EnrollmentStatus } from "@prisma/client";
-import { ArrowRight, BookOpen } from "lucide-react";
+import { ArrowRight, BookOpen, CalendarClock } from "lucide-react";
 import { db } from "@/lib/db";
+import { getStudentAttendanceHistory } from "@/modules/attendance/service";
 import { listStudentEnrollments } from "@/modules/courses/roster";
 import { requireActiveTenantShell } from "@/modules/tenant/context";
 import { JoinClassForm } from "@/app/(student)/student/_components/JoinClassForm";
+import { StudentAttendancePanel } from "@/app/(student)/student/_components/StudentAttendancePanel";
 
 export const dynamic = "force-dynamic";
 
@@ -31,10 +33,16 @@ const ENROLLMENT_STATUS_UI: Record<
 
 export default async function StudentDashboardPage() {
   const { tenant, session } = await requireActiveTenantShell("/student");
-  const enrollments = await listStudentEnrollments(db, {
-    tenantId: tenant.id,
-    userId: session.user.id,
-  });
+  const [enrollments, attendanceHistory] = await Promise.all([
+    listStudentEnrollments(db, {
+      tenantId: tenant.id,
+      userId: session.user.id,
+    }),
+    getStudentAttendanceHistory(db, {
+      tenantId: tenant.id,
+      userId: session.user.id,
+    }),
+  ]);
 
   return (
     <div className="space-y-6">
@@ -124,6 +132,13 @@ export default async function StudentDashboardPage() {
                       <span> · {item.lessonCount} bài học</span>
                     </p>
 
+                    {item.classGroup.scheduleText && (
+                      <p className="inline-flex items-center gap-1.5 text-xs font-medium text-[#1D4ED8]">
+                        <CalendarClock className="h-3.5 w-3.5 shrink-0" />
+                        <span>Lịch học: {item.classGroup.scheduleText}</span>
+                      </p>
+                    )}
+
                     {blockedReason && (
                       <p className="text-xs text-[#52525B]">{blockedReason}</p>
                     )}
@@ -144,6 +159,8 @@ export default async function StudentDashboardPage() {
           </div>
         )}
       </section>
+
+      <StudentAttendancePanel initialHistory={attendanceHistory} />
     </div>
   );
 }
