@@ -450,3 +450,453 @@ describe("attendance/service (PGlite integration: roll-call, makeup lessons, ten
     expect(lockedHistory.pendingMakeupLessons).toHaveLength(0);
   });
 });
+
+describe("attendance/service hardening (phase 5.5 integration)", () => {
+  const hardeningTenantIds: string[] = [];
+
+  async function setupHardeningFixture(prefix: string) {
+    const slug = `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const tenant = await db.tenant.create({
+      data: { slug, name: `Workspace ${slug}`, isActive: true },
+    });
+    hardeningTenantIds.push(tenant.id);
+
+    const { UserRole: PrismaUserRole, EnrollmentStatus: PrismaEnrollmentStatus } =
+      await import("@prisma/client");
+    const { createCourse: createCourseFn } = await import("@/modules/courses/service");
+    const {
+      createTerm: createTermFn,
+      createChapter: createChapterFn,
+      createLesson: createLessonFn,
+    } = await import("@/modules/courses/curriculum");
+
+    const randBase = Math.floor(10_000_000 + Math.random() * 80_000_000);
+    const teacher = await db.user.create({
+      data: {
+        tenantId: tenant.id,
+        role: PrismaUserRole.TEACHER,
+        phone: `09${randBase + 1}`,
+        fullName: "Cô Giáo Test",
+        isActive: true,
+        mustChangePassword: false,
+      },
+    });
+    const student = await db.user.create({
+      data: {
+        tenantId: tenant.id,
+        role: PrismaUserRole.STUDENT,
+        phone: `09${randBase + 2}`,
+        fullName: "Học Sinh Test",
+        isActive: true,
+        mustChangePassword: false,
+      },
+    });
+
+    const { course, defaultClassGroup } = await createCourseFn(db, {
+      tenantId: tenant.id,
+      title: "Toán 12 Hardening",
+      isPublished: true,
+    });
+    await db.enrollment.create({
+      data: {
+        userId: student.id,
+        classGroupId: defaultClassGroup.id,
+        status: PrismaEnrollmentStatus.ACTIVE,
+      },
+    });
+    const term = await createTermFn(db, {
+      tenantId: tenant.id,
+      courseId: course.id,
+      title: "HK1",
+    });
+    const chapter = await createChapterFn(db, {
+      tenantId: tenant.id,
+      termId: term.id,
+      title: "Chương 1",
+    });
+    const lesson = await createLessonFn(db, {
+      tenantId: tenant.id,
+      chapterId: chapter.id,
+      title: "Bài 1",
+    });
+
+    return { tenant, teacher, student, course, classGroup: defaultClassGroup, term, chapter, lesson };
+  }
+
+  afterEach(async () => {
+    if (hardeningTenantIds.length > 0) {
+      await db.tenant.deleteMany({
+        where: { id: { in: hardeningTenantIds } },
+      });
+      hardeningTenantIds.length = 0;
+    }
+  });
+
+  it("preserves >=2 prior unexcused ABSENT warning when opening a new session with default PRESENT until explicitly saved", async () => {
+    const fx = await setupHardeningFixture("att-open-warn");
+    const {
+      openOrGetClassSession: openSessionFn,
+      updateAttendanceRecords: updateRecordsFn,
+    } = await import("@/modules/attendance/service");
+
+    const day1 = await openSessionFn(db, {
+      tenantId: fx.tenant.id,
+      teacherId: fx.teacher.id,
+      classGroupId: fx.classGroup.id,
+      sessionDate: "2026-12-01",
+    });
+    await updateRecordsFn(db, {
+      tenantId: fx.tenant.id,
+      teacherId: fx.teacher.id,
+      sessionId: day1.id,
+      updates: [{ studentId: fx.student.id, status: AttendanceStatus.ABSENT }],
+    });
+
+    const day2 = await openSessionFn(db, {
+      tenantId: fx.tenant.id,
+      teacherId: fx.teacher.id,
+      classGroupId: fx.classGroup.id,
+      sessionDate: "2026-12-03",
+    });
+    await updateRecordsFn(db, {
+      tenantId: fx.tenant.id,
+      teacherId: fx.teacher.id,
+      sessionId: day2.id,
+      updates: [{ studentId: fx.student.id, status: AttendanceStatus.ABSENT }],
+    });
+
+    // Opening Day 3 creates default PRESENT row, must preserve Day1+Day2 streak = 2
+    const day3Opened = await openSessionFn(db, {
+      tenantId: fx.tenant.id,
+      teacherId: fx.teacher.id,
+      classGroupId: fx.classGroup.id,
+      sessionDate: "2026-12-05",
+    });
+    expect(day3Opened.records[0]?.status).toBe(AttendanceStatus.PRESENT);
+    expect(day3Opened.records[0]?.consecutiveUnexcusedAbsences).toBe(2);
+    expect(day3Opened.records[0]?.hasConsecutiveAbsenceWarning).toBe(true);
+
+    // Marking Day 3 ABSENT advances streak to 3
+    const day3Absent = await updateRecordsFn(db, {
+      tenantId: fx.tenant.id,
+      teacherId: fx.teacher.id,
+      sessionId: day3Opened.id,
+      updates: [{ studentId: fx.student.id, status: AttendanceStatus.ABSENT }],
+    });
+    expect(day3Absent.records[0]?.consecutiveUnexcusedAbsences).toBe(3);
+    expect(day3Absent.records[0]?.hasConsecutiveAbsenceWarning).toBe(true);
+
+    // Marking Day 3 PRESENT breaks the prior streak for subsequent sessions (Day 4)
+    await updateRecordsFn(db, {
+      tenantId: fx.tenant.id,
+      teacherId: fx.teacher.id,
+      sessionId: day3Opened.id,
+      updates: [{ studentId: fx.student.id, status: AttendanceStatus.PRESENT }],
+    });
+    const day4Opened = await openSessionFn(db, {
+      tenantId: fx.tenant.id,
+      teacherId: fx.teacher.id,
+      classGroupId: fx.classGroup.id,
+      sessionDate: "2026-12-07",
+    });
+    expect(day4Opened.records[0]?.consecutiveUnexcusedAbsences).toBe(0);
+    expect(day4Opened.records[0]?.hasConsecutiveAbsenceWarning).toBe(false);
+  });
+
+  it("bounds monthly summary consecutive absence streaks by month end so Dec sessions do not clear Nov warnings", async () => {
+    const fx = await setupHardeningFixture("att-month-bound");
+    const {
+      openOrGetClassSession: openSessionFn,
+      updateAttendanceRecords: updateRecordsFn,
+      getClassMonthlyAttendanceSummary: getMonthlyFn,
+    } = await import("@/modules/attendance/service");
+
+    const nov1 = await openSessionFn(db, {
+      tenantId: fx.tenant.id,
+      teacherId: fx.teacher.id,
+      classGroupId: fx.classGroup.id,
+      sessionDate: "2026-11-20",
+    });
+    await updateRecordsFn(db, {
+      tenantId: fx.tenant.id,
+      teacherId: fx.teacher.id,
+      sessionId: nov1.id,
+      updates: [{ studentId: fx.student.id, status: AttendanceStatus.ABSENT }],
+    });
+
+    const nov2 = await openSessionFn(db, {
+      tenantId: fx.tenant.id,
+      teacherId: fx.teacher.id,
+      classGroupId: fx.classGroup.id,
+      sessionDate: "2026-11-25",
+    });
+    await updateRecordsFn(db, {
+      tenantId: fx.tenant.id,
+      teacherId: fx.teacher.id,
+      sessionId: nov2.id,
+      updates: [{ studentId: fx.student.id, status: AttendanceStatus.ABSENT }],
+    });
+
+    const dec1 = await openSessionFn(db, {
+      tenantId: fx.tenant.id,
+      teacherId: fx.teacher.id,
+      classGroupId: fx.classGroup.id,
+      sessionDate: "2026-12-02",
+    });
+    await updateRecordsFn(db, {
+      tenantId: fx.tenant.id,
+      teacherId: fx.teacher.id,
+      sessionId: dec1.id,
+      updates: [{ studentId: fx.student.id, status: AttendanceStatus.PRESENT }],
+    });
+
+    const novSummary = await getMonthlyFn(db, {
+      tenantId: fx.tenant.id,
+      classGroupId: fx.classGroup.id,
+      month: "2026-11",
+    });
+    expect(novSummary.students[0]?.currentUnexcusedStreak).toBe(2);
+    expect(novSummary.students[0]?.hasConsecutiveAbsenceWarning).toBe(true);
+
+    const decSummary = await getMonthlyFn(db, {
+      tenantId: fx.tenant.id,
+      classGroupId: fx.classGroup.id,
+      month: "2026-12",
+    });
+    expect(decSummary.students[0]?.currentUnexcusedStreak).toBe(0);
+    expect(decSummary.students[0]?.hasConsecutiveAbsenceWarning).toBe(false);
+  });
+
+  it("enforces tuition paywall on student makeup lesson links while preserving isFreePreview and sessionNote", async () => {
+    const fx = await setupHardeningFixture("att-paywall");
+    const { BillingMode, InvoiceStatus } = await import("@prisma/client");
+    const { createLesson: createLessonFn } = await import("@/modules/courses/curriculum");
+    const {
+      openOrGetClassSession: openSessionFn,
+      updateClassSession: updateSessionFn,
+      getStudentAttendanceHistory: getStudentHistoryFn,
+    } = await import("@/modules/attendance/service");
+
+    const freeLesson = await createLessonFn(db, {
+      tenantId: fx.tenant.id,
+      chapterId: fx.chapter.id,
+      title: "Bài mở đầu (Miễn phí)",
+      isFreePreview: true,
+    });
+
+    await db.classGroup.update({
+      where: { id: fx.classGroup.id },
+      data: { billingMode: BillingMode.MONTHLY, tuitionAmount: 500_000 },
+    });
+    const cycle = await db.billingCycle.create({
+      data: {
+        classGroupId: fx.classGroup.id,
+        title: "Tháng 12/2026",
+        amount: 500_000,
+        dueDate: new Date("2026-12-15T10:00:00.000Z"),
+        graceDays: 5,
+        periodMonth: "2026-12",
+      },
+    });
+    const invoice = await db.tuitionInvoice.create({
+      data: {
+        tenantId: fx.tenant.id,
+        userId: fx.student.id,
+        classGroupId: fx.classGroup.id,
+        billingCycleId: cycle.id,
+        transferCode: `HP ATT${Date.now().toString().slice(-4)}`,
+        amount: 500_000,
+        status: InvoiceStatus.UNPAID,
+      },
+    });
+
+    const paidSession = await openSessionFn(db, {
+      tenantId: fx.tenant.id,
+      teacherId: fx.teacher.id,
+      classGroupId: fx.classGroup.id,
+      sessionDate: "2026-12-03",
+    });
+    await updateSessionFn(db, {
+      tenantId: fx.tenant.id,
+      teacherId: fx.teacher.id,
+      sessionId: paidSession.id,
+      lessonId: fx.lesson.id,
+      note: "Ôn tập Chương 1",
+      updates: [{ studentId: fx.student.id, status: AttendanceStatus.ABSENT }],
+    });
+
+    const freeSession = await openSessionFn(db, {
+      tenantId: fx.tenant.id,
+      teacherId: fx.teacher.id,
+      classGroupId: fx.classGroup.id,
+      sessionDate: "2026-12-05",
+    });
+    await updateSessionFn(db, {
+      tenantId: fx.tenant.id,
+      teacherId: fx.teacher.id,
+      sessionId: freeSession.id,
+      lessonId: freeLesson.id,
+      note: "Bài mở đầu",
+      updates: [{ studentId: fx.student.id, status: AttendanceStatus.ABSENT }],
+    });
+
+    // Unpaid: free preview makeup is visible, paid makeup is blocked, sessionNote shown on both
+    const unpaidHistory = await getStudentHistoryFn(db, {
+      tenantId: fx.tenant.id,
+      userId: fx.student.id,
+      month: "2026-12",
+    });
+    const paidRec = unpaidHistory.records.find((r) => r.sessionDate === "2026-12-03");
+    const freeRec = unpaidHistory.records.find((r) => r.sessionDate === "2026-12-05");
+    expect(paidRec?.sessionNote).toBe("Ôn tập Chương 1");
+    expect(paidRec?.makeupLesson).toBeNull();
+    expect(freeRec?.sessionNote).toBe("Bài mở đầu");
+    expect(freeRec?.makeupLesson?.lessonId).toBe(freeLesson.id);
+    expect(unpaidHistory.pendingMakeupLessons.map((m) => m.lessonId)).toEqual([
+      freeLesson.id,
+    ]);
+
+    // Approved: paid makeup unlocks too
+    await db.tuitionInvoice.update({
+      where: { id: invoice.id },
+      data: { status: InvoiceStatus.APPROVED },
+    });
+    const paidHistory = await getStudentHistoryFn(db, {
+      tenantId: fx.tenant.id,
+      userId: fx.student.id,
+      month: "2026-12",
+    });
+    const unlockedPaidRec = paidHistory.records.find((r) => r.sessionDate === "2026-12-03");
+    expect(unlockedPaidRec?.makeupLesson?.lessonId).toBe(fx.lesson.id);
+    expect(paidHistory.pendingMakeupLessons).toHaveLength(2);
+  });
+
+  it("retains accessible pendingMakeupLessons even when 11 newer missed sessions link to locked/unpublished lessons", async () => {
+    const fx = await setupHardeningFixture("att-missed-filter");
+    const {
+      createChapter: createChapterFn,
+      createLesson: createLessonFn,
+    } = await import("@/modules/courses/curriculum");
+    const {
+      openOrGetClassSession: openSessionFn,
+      updateClassSession: updateSessionFn,
+      getStudentAttendanceHistory: getStudentHistoryFn,
+    } = await import("@/modules/attendance/service");
+
+    const lockedChapter = await createChapterFn(db, {
+      tenantId: fx.tenant.id,
+      termId: fx.term.id,
+      title: "Chương bị khóa",
+      unlockLocked: true,
+    });
+    const lockedLesson = await createLessonFn(db, {
+      tenantId: fx.tenant.id,
+      chapterId: lockedChapter.id,
+      title: "Bài bị khóa",
+    });
+
+    // Oldest session is accessible (fx.lesson)
+    const oldSession = await openSessionFn(db, {
+      tenantId: fx.tenant.id,
+      teacherId: fx.teacher.id,
+      classGroupId: fx.classGroup.id,
+      sessionDate: "2026-12-01",
+    });
+    await updateSessionFn(db, {
+      tenantId: fx.tenant.id,
+      teacherId: fx.teacher.id,
+      sessionId: oldSession.id,
+      lessonId: fx.lesson.id,
+      updates: [{ studentId: fx.student.id, status: AttendanceStatus.ABSENT }],
+    });
+
+    // 11 newer sessions link to lockedLesson
+    for (let i = 0; i < 11; i++) {
+      const day = String(5 + i).padStart(2, "0");
+      const newer = await openSessionFn(db, {
+        tenantId: fx.tenant.id,
+        teacherId: fx.teacher.id,
+        classGroupId: fx.classGroup.id,
+        sessionDate: `2026-12-${day}`,
+      });
+      await updateSessionFn(db, {
+        tenantId: fx.tenant.id,
+        teacherId: fx.teacher.id,
+        sessionId: newer.id,
+        lessonId: lockedLesson.id,
+        updates: [{ studentId: fx.student.id, status: AttendanceStatus.ABSENT }],
+      });
+    }
+
+    const history = await getStudentHistoryFn(db, {
+      tenantId: fx.tenant.id,
+      userId: fx.student.id,
+      month: "2026-12",
+    });
+    expect(history.pendingMakeupLessons.map((m) => m.lessonId)).toEqual([
+      fx.lesson.id,
+    ]);
+  });
+
+  it("rolls back atomic updateClassSession on invalid student and serializes concurrent attendance updates without P2002", async () => {
+    const fx = await setupHardeningFixture("att-atomic-tx");
+    const { AttendanceValidationError } = await import("@/modules/attendance/errors");
+    const {
+      openOrGetClassSession: openSessionFn,
+      updateClassSession: updateSessionFn,
+      updateAttendanceRecords: updateRecordsFn,
+      getClassSessionDetail: getDetailFn,
+    } = await import("@/modules/attendance/service");
+
+    const session = await openSessionFn(db, {
+      tenantId: fx.tenant.id,
+      teacherId: fx.teacher.id,
+      classGroupId: fx.classGroup.id,
+      sessionDate: "2026-12-07",
+    });
+
+    // Mixed valid meta + nonexistent studentId must fail and leave lesson/note untouched
+    await expect(
+      updateSessionFn(db, {
+        tenantId: fx.tenant.id,
+        teacherId: fx.teacher.id,
+        sessionId: session.id,
+        lessonId: fx.lesson.id,
+        note: "Should rollback",
+        updates: [{ studentId: "non-existent-student-id", status: AttendanceStatus.ABSENT }],
+      })
+    ).rejects.toBeInstanceOf(AttendanceValidationError);
+
+    const afterRollback = await getDetailFn(db, {
+      tenantId: fx.tenant.id,
+      sessionId: session.id,
+    });
+    expect(afterRollback.lesson).toBeNull();
+    expect(afterRollback.note).toBeNull();
+
+    // Concurrent calls targeting the same session must succeed under advisory lock
+    const results = await Promise.all([
+      updateRecordsFn(db, {
+        tenantId: fx.tenant.id,
+        teacherId: fx.teacher.id,
+        sessionId: session.id,
+        updates: [{ studentId: fx.student.id, status: AttendanceStatus.LATE }],
+      }),
+      updateRecordsFn(db, {
+        tenantId: fx.tenant.id,
+        teacherId: fx.teacher.id,
+        sessionId: session.id,
+        updates: [{ studentId: fx.student.id, status: AttendanceStatus.ABSENT }],
+      }),
+    ]);
+    expect(results).toHaveLength(2);
+
+    const finalDetail = await getDetailFn(db, {
+      tenantId: fx.tenant.id,
+      sessionId: session.id,
+    });
+    expect([AttendanceStatus.LATE, AttendanceStatus.ABSENT]).toContain(
+      finalDetail.records[0]?.status
+    );
+  });
+});

@@ -4,6 +4,7 @@ import { db } from "@/lib/db";
 import { parseOptionalJson } from "@/modules/courses/admin-http";
 import { requireTeacherApiSession } from "@/modules/tenant/api-auth";
 import { attendanceErrorResponse } from "@/modules/attendance/errors";
+import { MAX_SESSION_NOTE_LENGTH } from "@/modules/attendance/helpers";
 import {
   listClassSessions,
   openOrGetClassSession,
@@ -14,7 +15,14 @@ const NO_STORE_HEADERS = { "Cache-Control": "no-store" } as const;
 const openSessionSchema = z.object({
   sessionDate: z.string().trim().optional(),
   lessonId: z.string().trim().nullable().optional(),
-  note: z.string().max(500).nullable().optional(),
+  note: z
+    .string()
+    .max(
+      MAX_SESSION_NOTE_LENGTH,
+      `Ghi chú buổi học không được vượt quá ${MAX_SESSION_NOTE_LENGTH} ký tự.`
+    )
+    .nullable()
+    .optional(),
 });
 
 export async function GET(

@@ -56,7 +56,9 @@ export function AttendanceAdminWorkspace({
   const [loadingSummary, setLoadingSummary] = useState(false);
 
   const sessionsSeqRef = useRef(0);
+  const sessionsAbortRef = useRef<AbortController | null>(null);
   const summarySeqRef = useRef(0);
+  const summaryAbortRef = useRef<AbortController | null>(null);
   const isFirstClassRef = useRef(true);
 
   const selectedClass =
@@ -64,19 +66,27 @@ export function AttendanceAdminWorkspace({
 
   const loadSessionsForClass = useCallback(async (classGroupId: string) => {
     if (!classGroupId) {
+      sessionsSeqRef.current += 1;
+      sessionsAbortRef.current?.abort();
+      sessionsAbortRef.current = null;
       setSessions([]);
       setActiveSession(null);
+      setLoadingSession(false);
       return;
     }
 
     const seq = ++sessionsSeqRef.current;
+    sessionsAbortRef.current?.abort();
+    const controller = new AbortController();
+    sessionsAbortRef.current = controller;
+
     setLoadingSession(true);
     setErrorMessage(null);
 
     try {
       const res = await fetch(
         `/api/admin/class-groups/${classGroupId}/sessions`,
-        { cache: "no-store" }
+        { cache: "no-store", signal: controller.signal }
       );
       if (seq !== sessionsSeqRef.current) return;
       if (!res.ok) {
@@ -93,24 +103,35 @@ export function AttendanceAdminWorkspace({
       if (list.length > 0) {
         const detailRes = await fetch(
           `/api/admin/attendance/sessions/${list[0].id}`,
-          { cache: "no-store" }
+          { cache: "no-store", signal: controller.signal }
         );
         if (seq !== sessionsSeqRef.current) return;
-        if (detailRes.ok) {
-          const detailData = (await detailRes.json()) as {
-            session: SessionDetailDto;
-          };
-          setActiveSession(detailData.session);
-          setSelectedDate(detailData.session.sessionDate);
+        if (!detailRes.ok) {
+          setErrorMessage(
+            await extractApiError(detailRes, "Không thể tải chi tiết buổi điểm danh.")
+          );
+          return;
         }
+        const detailData = (await detailRes.json()) as {
+          session: SessionDetailDto;
+        };
+        if (seq !== sessionsSeqRef.current) return;
+        setActiveSession(detailData.session);
+        setSelectedDate(detailData.session.sessionDate);
       } else {
         setActiveSession(null);
       }
-    } catch {
+    } catch (err) {
+      if (err instanceof Error && err.name === "AbortError") {
+        return;
+      }
       if (seq === sessionsSeqRef.current) {
         setErrorMessage("Không thể kết nối máy chủ để tải buổi học.");
       }
     } finally {
+      if (sessionsAbortRef.current === controller) {
+        sessionsAbortRef.current = null;
+      }
       if (seq === sessionsSeqRef.current) {
         setLoadingSession(false);
       }
@@ -120,23 +141,48 @@ export function AttendanceAdminWorkspace({
   const loadMonthlySummary = useCallback(
     async (classGroupId: string, month: string) => {
       if (!classGroupId) {
+        summarySeqRef.current += 1;
+        summaryAbortRef.current?.abort();
+        summaryAbortRef.current = null;
         setMonthlySummary(null);
+        setLoadingSummary(false);
         return;
       }
       const seq = ++summarySeqRef.current;
+      summaryAbortRef.current?.abort();
+      const controller = new AbortController();
+      summaryAbortRef.current = controller;
+
       setLoadingSummary(true);
+      setErrorMessage(null);
       try {
         const res = await fetch(
           `/api/admin/class-groups/${classGroupId}/attendance-summary?month=${encodeURIComponent(
             month
           )}`,
-          { cache: "no-store" }
+          { cache: "no-store", signal: controller.signal }
         );
-        if (seq !== summarySeqRef.current || !res.ok) return;
+        if (seq !== summarySeqRef.current) return;
+        if (!res.ok) {
+          setErrorMessage(
+            await extractApiError(res, "Không thể tải bảng tổng hợp chuyên cần tháng.")
+          );
+          return;
+        }
         const data = (await res.json()) as { summary: ClassMonthlySummaryDto };
         if (seq !== summarySeqRef.current) return;
         setMonthlySummary(data.summary);
+      } catch (err) {
+        if (err instanceof Error && err.name === "AbortError") {
+          return;
+        }
+        if (seq === summarySeqRef.current) {
+          setErrorMessage("Không thể kết nối máy chủ để tải tổng hợp tháng.");
+        }
       } finally {
+        if (summaryAbortRef.current === controller) {
+          summaryAbortRef.current = null;
+        }
         if (seq === summarySeqRef.current) {
           setLoadingSummary(false);
         }
@@ -158,6 +204,15 @@ export function AttendanceAdminWorkspace({
       void loadMonthlySummary(selectedClassId, summaryMonth);
     }
   }, [activeTab, selectedClassId, summaryMonth, loadMonthlySummary]);
+
+  useEffect(() => {
+    return () => {
+      sessionsSeqRef.current += 1;
+      sessionsAbortRef.current?.abort();
+      summarySeqRef.current += 1;
+      summaryAbortRef.current?.abort();
+    };
+  }, []);
 
   async function handleOpenSession(dateOverride?: string) {
     if (!selectedClassId || openingSession) return;
@@ -206,12 +261,19 @@ export function AttendanceAdminWorkspace({
   }
 
   async function handleSelectExistingSession(sessionId: string) {
+    const seq = ++sessionsSeqRef.current;
+    sessionsAbortRef.current?.abort();
+    const controller = new AbortController();
+    sessionsAbortRef.current = controller;
+
     setErrorMessage(null);
     setLoadingSession(true);
     try {
       const res = await fetch(`/api/admin/attendance/sessions/${sessionId}`, {
         cache: "no-store",
+        signal: controller.signal,
       });
+      if (seq !== sessionsSeqRef.current) return;
       if (!res.ok) {
         setErrorMessage(
           await extractApiError(res, "Không thể tải buổi điểm danh.")
@@ -219,10 +281,23 @@ export function AttendanceAdminWorkspace({
         return;
       }
       const data = (await res.json()) as { session: SessionDetailDto };
+      if (seq !== sessionsSeqRef.current) return;
       setActiveSession(data.session);
       setSelectedDate(data.session.sessionDate);
+    } catch (err) {
+      if (err instanceof Error && err.name === "AbortError") {
+        return;
+      }
+      if (seq === sessionsSeqRef.current) {
+        setErrorMessage("Không thể kết nối máy chủ để tải buổi điểm danh.");
+      }
     } finally {
-      setLoadingSession(false);
+      if (sessionsAbortRef.current === controller) {
+        sessionsAbortRef.current = null;
+      }
+      if (seq === sessionsSeqRef.current) {
+        setLoadingSession(false);
+      }
     }
   }
 
@@ -233,6 +308,7 @@ export function AttendanceAdminWorkspace({
         item.id === updated.id
           ? {
               ...item,
+              note: updated.note,
               lesson: updated.lesson
                 ? { id: updated.lesson.id, title: updated.lesson.title }
                 : null,
@@ -373,7 +449,7 @@ export function AttendanceAdminWorkspace({
                         key={s.id}
                         type="button"
                         onClick={() => void handleSelectExistingSession(s.id)}
-                        className={`inline-flex min-h-[36px] shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border px-3 py-1 text-xs font-medium tabular-nums ${
+                        className={`inline-flex min-h-[44px] shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border px-3 py-1 text-xs font-medium tabular-nums sm:min-h-[36px] ${
                           isCurrent
                             ? "border-[#1D4ED8] bg-[#EFF6FF] font-semibold text-[#1D4ED8]"
                             : "border-[#E4E3DD] bg-white text-[#18181B] hover:bg-[#F2F0EA]"

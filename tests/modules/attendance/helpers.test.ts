@@ -185,4 +185,26 @@ describe("attendance/helpers (streaks, EXCUSED rule, monthly counts, Zalo format
     expect(mixedText).toContain("Học bù ca khác (1):");
     expect(mixedText).toContain("1. Vũ Thị Hoa (Học bù Ca B)");
   });
+
+  it("includes trimmed sessionNote as 'Nội dung: ...' in Zalo report when present and omits when blank", () => {
+    const withNote = formatZaloAttendanceReport({
+      classGroupName: "Toán 12 - Ca A",
+      sessionDate: "2026-12-05",
+      sessionNote: "  Ôn tập chương 1 & chữa đề số 2  ",
+      records: [
+        { studentName: "Nguyễn Văn An", status: AttendanceStatus.PRESENT, note: null },
+      ],
+    });
+    expect(withNote).toContain("Nội dung: Ôn tập chương 1 & chữa đề số 2");
+
+    const blankNote = formatZaloAttendanceReport({
+      classGroupName: "Toán 12 - Ca A",
+      sessionDate: "2026-12-05",
+      sessionNote: "   ",
+      records: [
+        { studentName: "Nguyễn Văn An", status: AttendanceStatus.PRESENT, note: null },
+      ],
+    });
+    expect(blankNote).not.toContain("Nội dung:");
+  });
 });

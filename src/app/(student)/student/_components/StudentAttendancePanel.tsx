@@ -148,7 +148,7 @@ export function StudentAttendancePanel({
 
                       <Link
                         href={item.href}
-                        className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg bg-[#1D4ED8] px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#1E40AF]"
+                        className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg bg-[#1D4ED8] px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#1E40AF] sm:min-h-[36px]"
                       >
                         <span>Xem bài học bù</span>
                         <ArrowRight className="h-3.5 w-3.5" />
@@ -272,6 +272,11 @@ export function StudentAttendancePanel({
                         {rec.courseTitle} · {rec.classGroupName}
                       </span>
                     </div>
+                    {rec.sessionNote && (
+                      <p className="text-xs text-[#52525B]">
+                        Nội dung buổi học: {rec.sessionNote}
+                      </p>
+                    )}
                     {rec.note && (
                       <p className="text-xs text-[#52525B]">
                         Ghi chú của cô: {rec.note}
@@ -282,7 +287,7 @@ export function StudentAttendancePanel({
                   {rec.makeupLesson && (
                     <Link
                       href={rec.makeupLesson.href}
-                      className="inline-flex min-h-[40px] shrink-0 items-center justify-center gap-1.5 rounded-lg border border-[#BFDBFE] bg-[#EFF6FF] px-3 py-1.5 text-xs font-semibold text-[#1D4ED8] hover:bg-[#DBEAFE] sm:min-h-[36px]"
+                      className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 rounded-lg border border-[#BFDBFE] bg-[#EFF6FF] px-3 py-1.5 text-xs font-semibold text-[#1D4ED8] hover:bg-[#DBEAFE] sm:min-h-[36px]"
                     >
                       <BookOpen className="h-3.5 w-3.5" />
                       <span>Xem bù: {rec.makeupLesson.lessonTitle}</span>

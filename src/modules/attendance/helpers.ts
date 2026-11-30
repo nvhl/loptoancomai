@@ -158,6 +158,7 @@ export function formatZaloAttendanceReport(input: {
   courseTitle?: string;
   sessionDate: string;
   lessonTitle?: string | null;
+  sessionNote?: string | null;
   records: ReadonlyArray<ZaloReportRecordItem>;
 }): string {
   const displayDate = formatVnDisplayDate(input.sessionDate);
@@ -185,6 +186,9 @@ export function formatZaloAttendanceReport(input: {
 
   if (input.lessonTitle && input.lessonTitle.trim()) {
     lines.push(`Bài học: ${input.lessonTitle.trim()}`);
+  }
+  if (input.sessionNote && input.sessionNote.trim()) {
+    lines.push(`Nội dung: ${input.sessionNote.trim()}`);
   }
 
   lines.push(

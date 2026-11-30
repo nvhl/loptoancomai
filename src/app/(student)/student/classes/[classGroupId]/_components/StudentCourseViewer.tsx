@@ -228,7 +228,9 @@ export function StudentCourseViewer({
     if (initialLessonId) {
       const requested = flattenedLessons.find(
         (entry) =>
-          entry.lesson.id === initialLessonId && !entry.chapter.isLocked
+          entry.lesson.id === initialLessonId &&
+          !entry.chapter.isLocked &&
+          !entry.lesson.paywallLocked
       );
       if (requested) {
         return requested.lesson.id;

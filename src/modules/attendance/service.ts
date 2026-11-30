@@ -6,6 +6,10 @@ import {
   UserRole,
 } from "@prisma/client";
 import {
+  getStudentClassPaywallState,
+  type PaywallEvaluationResult,
+} from "@/modules/tuition/paywall";
+import {
   formatDbDateToVnString,
   getCurrentVnMonthString,
   getMonthDateBounds,
@@ -133,6 +137,7 @@ export interface StudentAttendanceHistoryItemDto {
   courseTitle: string;
   status: AttendanceStatus;
   note: string | null;
+  sessionNote: string | null;
   makeupLesson: {
     lessonId: string;
     lessonTitle: string;
@@ -240,7 +245,7 @@ async function verifyLessonInTenantAndCourse(
   return lesson;
 }
 
-async function computeClassStudentStreaks(
+async function loadClassAttendanceHistoryByStudent(
   database: AttendanceDbClient,
   input: {
     tenantId: string;
@@ -248,13 +253,13 @@ async function computeClassStudentStreaks(
     studentIds: string[];
     upToDate?: Date;
   }
-): Promise<Map<string, ReturnType<typeof computeConsecutiveAbsences>>> {
-  const result = new Map<
+): Promise<Map<string, Array<{ sessionDate: string; status: AttendanceStatus }>>> {
+  const grouped = new Map<
     string,
-    ReturnType<typeof computeConsecutiveAbsences>
+    Array<{ sessionDate: string; status: AttendanceStatus }>
   >();
   if (input.studentIds.length === 0) {
-    return result;
+    return grouped;
   }
 
   const rows = await database.attendanceRecord.findMany({
@@ -276,10 +281,6 @@ async function computeClassStudentStreaks(
     },
   });
 
-  const grouped = new Map<
-    string,
-    Array<{ sessionDate: string; status: AttendanceStatus }>
-  >();
   for (const row of rows) {
     const list = grouped.get(row.studentId) ?? [];
     list.push({
@@ -289,9 +290,79 @@ async function computeClassStudentStreaks(
     grouped.set(row.studentId, list);
   }
 
+  return grouped;
+}
+
+async function computeClassStudentStreaks(
+  database: AttendanceDbClient,
+  input: {
+    tenantId: string;
+    classGroupId: string;
+    studentIds: string[];
+    upToDate?: Date;
+  }
+): Promise<Map<string, ReturnType<typeof computeConsecutiveAbsences>>> {
+  const result = new Map<
+    string,
+    ReturnType<typeof computeConsecutiveAbsences>
+  >();
+  if (input.studentIds.length === 0) {
+    return result;
+  }
+
+  const grouped = await loadClassAttendanceHistoryByStudent(database, input);
+
   for (const studentId of input.studentIds) {
     const history = grouped.get(studentId) ?? [];
     result.set(studentId, computeConsecutiveAbsences(history));
+  }
+
+  return result;
+}
+
+async function computeClassSessionStreaks(
+  database: AttendanceDbClient,
+  input: {
+    tenantId: string;
+    classGroupId: string;
+    studentIds: string[];
+    sessionDate: Date;
+  }
+): Promise<
+  Map<
+    string,
+    {
+      inclusive: ReturnType<typeof computeConsecutiveAbsences>;
+      prior: ReturnType<typeof computeConsecutiveAbsences>;
+    }
+  >
+> {
+  const result = new Map<
+    string,
+    {
+      inclusive: ReturnType<typeof computeConsecutiveAbsences>;
+      prior: ReturnType<typeof computeConsecutiveAbsences>;
+    }
+  >();
+  if (input.studentIds.length === 0) {
+    return result;
+  }
+
+  const currentDateStr = formatDbDateToVnString(input.sessionDate);
+  const grouped = await loadClassAttendanceHistoryByStudent(database, {
+    tenantId: input.tenantId,
+    classGroupId: input.classGroupId,
+    studentIds: input.studentIds,
+    upToDate: input.sessionDate,
+  });
+
+  for (const studentId of input.studentIds) {
+    const history = grouped.get(studentId) ?? [];
+    const priorHistory = history.filter((h) => h.sessionDate < currentDateStr);
+    result.set(studentId, {
+      inclusive: computeConsecutiveAbsences(history),
+      prior: computeConsecutiveAbsences(priorHistory),
+    });
   }
 
   return result;
@@ -402,11 +473,11 @@ async function buildSessionDetailDto(
 
   const studentIds = session.records.map((r) => r.studentId);
   const [streaks, availableLessons] = await Promise.all([
-    computeClassStudentStreaks(database, {
+    computeClassSessionStreaks(database, {
       tenantId: input.tenantId,
       classGroupId: session.classGroupId,
       studentIds,
-      upToDate: session.sessionDate,
+      sessionDate: session.sessionDate,
     }),
     loadCourseLessonOptions(database, {
       tenantId: input.tenantId,
@@ -415,11 +486,25 @@ async function buildSessionDetailDto(
   ]);
 
   const records: ClassSessionRecordItemDto[] = session.records.map((row) => {
-    const streak = streaks.get(row.studentId) ?? {
+    const entry = streaks.get(row.studentId);
+    const inclusive = entry?.inclusive ?? {
       currentStreak: 0,
       maxStreak: 0,
       hasWarning: false,
     };
+    const prior = entry?.prior ?? {
+      currentStreak: 0,
+      maxStreak: 0,
+      hasWarning: false,
+    };
+    // Preserve prior >= 2 warning while row is still on default PRESENT so opening a new roll-call doesn't mask it
+    const preservePriorWarning =
+      row.status === AttendanceStatus.PRESENT && prior.hasWarning;
+    const effectiveStreak = preservePriorWarning
+      ? prior.currentStreak
+      : inclusive.currentStreak;
+    const effectiveWarning = preservePriorWarning || inclusive.hasWarning;
+
     return {
       id: row.id,
       studentId: row.studentId,
@@ -430,8 +515,8 @@ async function buildSessionDetailDto(
       note: row.note,
       markedAt: row.markedAt,
       updatedAt: row.updatedAt,
-      consecutiveUnexcusedAbsences: streak.currentStreak,
-      hasConsecutiveAbsenceWarning: streak.hasWarning,
+      consecutiveUnexcusedAbsences: effectiveStreak,
+      hasConsecutiveAbsenceWarning: effectiveWarning,
     };
   });
 
@@ -682,17 +767,25 @@ export async function getClassSessionDetail(
  * - Record `tenantId` strictly equals `session.tenantId`.
  * - Note length <= 200 chars.
  */
-export async function updateAttendanceRecords(
+export interface AttendanceRecordUpdateItem {
+  studentId: string;
+  status: AttendanceStatus;
+  note?: string | null;
+}
+
+/**
+ * Atomically update a ClassSession's metadata (`lessonId`, `note`) and/or student
+ * `AttendanceRecord`s inside a single tenant-scoped transaction protected by an advisory lock.
+ */
+export async function updateClassSession(
   database: PrismaClient,
   input: {
     tenantId: string;
-    teacherId: string;
+    teacherId?: string | null;
     sessionId: string;
-    updates: ReadonlyArray<{
-      studentId: string;
-      status: AttendanceStatus;
-      note?: string | null;
-    }>;
+    lessonId?: string | null;
+    note?: string | null;
+    updates?: ReadonlyArray<AttendanceRecordUpdateItem>;
     now?: Date;
   }
 ): Promise<ClassSessionDetailDto> {
@@ -702,15 +795,26 @@ export async function updateAttendanceRecords(
     "Không tìm thấy buổi điểm danh trong không gian của bạn."
   );
   const now = input.now ?? new Date();
+  const markedById = input.teacherId?.trim() || null;
 
-  if (!Array.isArray(input.updates) || input.updates.length === 0) {
+  const hasMetaUpdate =
+    input.lessonId !== undefined || input.note !== undefined;
+  const rawUpdates = input.updates ?? [];
+  const hasRecordUpdates = rawUpdates.length > 0;
+
+  if (!hasMetaUpdate && !hasRecordUpdates) {
     throw new AttendanceValidationError(
-      "Danh sách cập nhật điểm danh không được để trống.",
-      "EMPTY_ATTENDANCE_UPDATES"
+      "Vui lòng gửi thông tin cần cập nhật cho buổi điểm danh.",
+      "EMPTY_SESSION_UPDATE"
     );
   }
 
-  if (input.updates.length > MAX_BATCH_UPDATE_RECORDS) {
+  const normalizedSessionNote =
+    input.note !== undefined
+      ? normalizeOptionalNote(input.note, MAX_SESSION_NOTE_LENGTH, "Ghi chú buổi học")
+      : undefined;
+
+  if (rawUpdates.length > MAX_BATCH_UPDATE_RECORDS) {
     throw new AttendanceValidationError(
       `Chỉ có thể cập nhật tối đa ${MAX_BATCH_UPDATE_RECORDS} học sinh trong một lần.`,
       "TOO_MANY_UPDATES"
@@ -723,7 +827,7 @@ export async function updateAttendanceRecords(
     { studentId: string; status: AttendanceStatus; note: string | null | undefined }
   >();
 
-  for (const item of input.updates) {
+  for (const item of rawUpdates) {
     const studentId =
       typeof item.studentId === "string" ? item.studentId.trim() : "";
     if (!studentId) {
@@ -755,14 +859,18 @@ export async function updateAttendanceRecords(
   }
 
   const targetStudentIds = Array.from(deduped.keys());
+  const lockKey = `attendance-session-update:${tenantId}:${sessionId}`;
 
   await database.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey})::bigint)`;
+
     const session = await tx.classSession.findFirst({
       where: { id: sessionId, tenantId },
       select: {
         id: true,
         tenantId: true,
         classGroupId: true,
+        classGroup: { select: { courseId: true } },
       },
     });
 
@@ -772,87 +880,137 @@ export async function updateAttendanceRecords(
       );
     }
 
-    // Verify EVERY studentId is an ACTIVE STUDENT in this exact classGroup & tenant
-    const validEnrollments = await tx.enrollment.findMany({
-      where: {
-        classGroupId: session.classGroupId,
-        userId: { in: targetStudentIds },
-        status: EnrollmentStatus.ACTIVE,
-        classGroup: { tenantId: session.tenantId },
-        user: {
-          tenantId: session.tenantId,
-          role: UserRole.STUDENT,
-          isActive: true,
+    if (hasMetaUpdate) {
+      let validatedLessonId: string | null | undefined;
+      if (input.lessonId !== undefined) {
+        if (input.lessonId === null || input.lessonId.trim() === "") {
+          validatedLessonId = null;
+        } else {
+          const lesson = await verifyLessonInTenantAndCourse(tx, {
+            tenantId,
+            courseId: session.classGroup.courseId,
+            lessonId: input.lessonId,
+          });
+          validatedLessonId = lesson.id;
+        }
+      }
+
+      if (validatedLessonId !== undefined || normalizedSessionNote !== undefined) {
+        await tx.classSession.updateMany({
+          where: { id: session.id, tenantId },
+          data: {
+            ...(validatedLessonId !== undefined
+              ? { lessonId: validatedLessonId }
+              : {}),
+            ...(normalizedSessionNote !== undefined
+              ? { note: normalizedSessionNote }
+              : {}),
+          },
+        });
+      }
+    }
+
+    if (targetStudentIds.length > 0) {
+      // Verify EVERY studentId is an ACTIVE STUDENT in this exact classGroup & tenant
+      const validEnrollments = await tx.enrollment.findMany({
+        where: {
+          classGroupId: session.classGroupId,
+          userId: { in: targetStudentIds },
+          status: EnrollmentStatus.ACTIVE,
+          classGroup: { tenantId: session.tenantId },
+          user: {
+            tenantId: session.tenantId,
+            role: UserRole.STUDENT,
+            isActive: true,
+          },
         },
-      },
-      select: { userId: true },
-    });
+        select: { userId: true },
+      });
 
-    const validStudentIdSet = new Set(validEnrollments.map((e) => e.userId));
-    for (const studentId of targetStudentIds) {
-      if (!validStudentIdSet.has(studentId)) {
-        throw new AttendanceValidationError(
-          "Không thể điểm danh học sinh không thuộc danh sách đang học (ACTIVE) của lớp này.",
-          "STUDENT_NOT_ACTIVE_IN_CLASS"
-        );
+      const validStudentIdSet = new Set(validEnrollments.map((e) => e.userId));
+      for (const studentId of targetStudentIds) {
+        if (!validStudentIdSet.has(studentId)) {
+          throw new AttendanceValidationError(
+            "Không thể điểm danh học sinh không thuộc danh sách đang học (ACTIVE) của lớp này.",
+            "STUDENT_NOT_ACTIVE_IN_CLASS"
+          );
+        }
       }
-    }
 
-    // Verify existing records (if any) belong to session.tenantId
-    const existingRecords = await tx.attendanceRecord.findMany({
-      where: {
-        sessionId: session.id,
-        studentId: { in: targetStudentIds },
-      },
-      select: { id: true, tenantId: true, studentId: true },
-    });
+      const existingRecords = await tx.attendanceRecord.findMany({
+        where: {
+          tenantId: session.tenantId,
+          sessionId: session.id,
+          studentId: { in: targetStudentIds },
+        },
+        select: { id: true, tenantId: true, studentId: true },
+      });
 
-    const existingByStudent = new Map(
-      existingRecords.map((r) => [r.studentId, r])
-    );
+      const existingByStudent = new Map(
+        existingRecords.map((r) => [r.studentId, r])
+      );
 
-    for (const existing of existingRecords) {
-      if (existing.tenantId !== session.tenantId) {
-        throw new AttendanceAccessError(
-          "Bản ghi điểm danh không khớp không gian giáo viên của buổi học."
-        );
-      }
-    }
-
-    for (const update of deduped.values()) {
-      const existing = existingByStudent.get(update.studentId);
-      if (existing) {
-        await tx.attendanceRecord.updateMany({
-          where: {
-            id: existing.id,
-            sessionId: session.id,
-            tenantId: session.tenantId,
-            studentId: update.studentId,
-          },
-          data: {
-            status: update.status,
-            ...(update.note !== undefined ? { note: update.note } : {}),
-            markedById: input.teacherId,
-            markedAt: now,
-          },
-        });
-      } else {
-        await tx.attendanceRecord.create({
-          data: {
-            tenantId: session.tenantId,
-            sessionId: session.id,
-            studentId: update.studentId,
-            status: update.status,
-            note: update.note ?? null,
-            markedById: input.teacherId,
-            markedAt: now,
-          },
-        });
+      for (const update of deduped.values()) {
+        const existing = existingByStudent.get(update.studentId);
+        if (existing) {
+          await tx.attendanceRecord.updateMany({
+            where: {
+              id: existing.id,
+              sessionId: session.id,
+              tenantId: session.tenantId,
+              studentId: update.studentId,
+            },
+            data: {
+              status: update.status,
+              ...(update.note !== undefined ? { note: update.note } : {}),
+              markedById,
+              markedAt: now,
+            },
+          });
+        } else {
+          await tx.attendanceRecord.create({
+            data: {
+              tenantId: session.tenantId,
+              sessionId: session.id,
+              studentId: update.studentId,
+              status: update.status,
+              note: update.note ?? null,
+              markedById,
+              markedAt: now,
+            },
+          });
+        }
       }
     }
   });
 
   return buildSessionDetailDto(database, { tenantId, sessionId });
+}
+
+export async function updateAttendanceRecords(
+  database: PrismaClient,
+  input: {
+    tenantId: string;
+    teacherId: string;
+    sessionId: string;
+    updates: ReadonlyArray<AttendanceRecordUpdateItem>;
+    now?: Date;
+  }
+): Promise<ClassSessionDetailDto> {
+  if (!Array.isArray(input.updates) || input.updates.length === 0) {
+    throw new AttendanceValidationError(
+      "Danh sách cập nhật điểm danh không được để trống.",
+      "EMPTY_ATTENDANCE_UPDATES"
+    );
+  }
+
+  return updateClassSession(database, {
+    tenantId: input.tenantId,
+    teacherId: input.teacherId,
+    sessionId: input.sessionId,
+    updates: input.updates,
+    now: input.now,
+  });
 }
 
 /**
@@ -866,64 +1024,16 @@ export async function updateClassSessionMeta(
     sessionId: string;
     lessonId?: string | null;
     note?: string | null;
+    teacherId?: string;
   }
 ): Promise<ClassSessionDetailDto> {
-  const tenantId = requireTenantId(input.tenantId);
-  const sessionId = requireEntityId(
-    input.sessionId,
-    "Không tìm thấy buổi điểm danh trong không gian của bạn."
-  );
-
-  const normalizedNote =
-    input.note !== undefined
-      ? normalizeOptionalNote(input.note, MAX_SESSION_NOTE_LENGTH, "Ghi chú buổi học")
-      : undefined;
-
-  await database.$transaction(async (tx) => {
-    const session = await tx.classSession.findFirst({
-      where: { id: sessionId, tenantId },
-      select: {
-        id: true,
-        classGroup: { select: { courseId: true } },
-      },
-    });
-
-    if (!session) {
-      throw new AttendanceNotFoundError(
-        "Không tìm thấy buổi điểm danh trong không gian của bạn."
-      );
-    }
-
-    let validatedLessonId: string | null | undefined;
-    if (input.lessonId !== undefined) {
-      if (input.lessonId === null || input.lessonId.trim() === "") {
-        validatedLessonId = null;
-      } else {
-        const lesson = await verifyLessonInTenantAndCourse(tx, {
-          tenantId,
-          courseId: session.classGroup.courseId,
-          lessonId: input.lessonId,
-        });
-        validatedLessonId = lesson.id;
-      }
-    }
-
-    if (validatedLessonId === undefined && normalizedNote === undefined) {
-      return;
-    }
-
-    await tx.classSession.updateMany({
-      where: { id: session.id, tenantId },
-      data: {
-        ...(validatedLessonId !== undefined
-          ? { lessonId: validatedLessonId }
-          : {}),
-        ...(normalizedNote !== undefined ? { note: normalizedNote } : {}),
-      },
-    });
+  return updateClassSession(database, {
+    tenantId: input.tenantId,
+    teacherId: input.teacherId ?? null,
+    sessionId: input.sessionId,
+    lessonId: input.lessonId,
+    note: input.note,
   });
-
-  return buildSessionDetailDto(database, { tenantId, sessionId });
 }
 
 /**
@@ -1038,10 +1148,12 @@ export async function getClassMonthlyAttendanceSummary(
   }
 
   const allStudentIds = Array.from(studentMap.keys());
+  const monthLastDate = new Date(endDate.getTime() - 86_400_000);
   const streaks = await computeClassStudentStreaks(database, {
     tenantId,
     classGroupId: classGroup.id,
     studentIds: allStudentIds,
+    upToDate: monthLastDate,
   });
 
   const students: StudentMonthlySummaryRowDto[] = Array.from(studentMap.values())
@@ -1118,26 +1230,63 @@ export async function getStudentAttendanceHistory(
   const monthStr = input.month?.trim() || getCurrentVnMonthString(input.now);
   const { month, startDate, endDate } = getMonthDateBounds(monthStr);
 
-  const [enrollments, monthRecordRows, recentMissedRows] = await Promise.all([
-    database.enrollment.findMany({
-      where: {
-        userId: student.id,
-        status: EnrollmentStatus.ACTIVE,
-        classGroup: { tenantId, isActive: true },
+  const enrollments = await database.enrollment.findMany({
+    where: {
+      userId: student.id,
+      status: EnrollmentStatus.ACTIVE,
+      classGroup: { tenantId, isActive: true },
+    },
+    orderBy: [{ joinedAt: "asc" }],
+    select: {
+      classGroupId: true,
+      classGroup: {
+        select: {
+          id: true,
+          name: true,
+          scheduleText: true,
+          course: { select: { id: true, title: true } },
+        },
       },
-      orderBy: [{ joinedAt: "asc" }],
+    },
+  });
+
+  const activeClassIds = enrollments.map((e) => e.classGroupId);
+  const activeClassIdSet = new Set(activeClassIds);
+
+  const sessionAccessSelect = {
+    sessionDate: true,
+    note: true,
+    classGroupId: true,
+    classGroup: {
       select: {
-        classGroupId: true,
-        classGroup: {
+        id: true,
+        name: true,
+        isActive: true,
+        course: {
+          select: { id: true, title: true, isPublished: true },
+        },
+      },
+    },
+    lesson: {
+      select: {
+        id: true,
+        title: true,
+        isPublished: true,
+        isFreePreview: true,
+        chapter: {
           select: {
-            id: true,
-            name: true,
-            scheduleText: true,
-            course: { select: { id: true, title: true } },
+            title: true,
+            isPublished: true,
+            unlockLocked: true,
+            isFreePreview: true,
+            term: { select: { isPublished: true } },
           },
         },
       },
-    }),
+    },
+  } as const;
+
+  const [monthRecordRows, recentMissedRows, paywallPairs] = await Promise.all([
     database.attendanceRecord.findMany({
       where: {
         tenantId,
@@ -1154,88 +1303,68 @@ export async function getStudentAttendanceHistory(
         status: true,
         note: true,
         session: {
-          select: {
-            sessionDate: true,
-            classGroupId: true,
-            classGroup: {
-              select: {
-                id: true,
-                name: true,
+          select: sessionAccessSelect,
+        },
+      },
+    }),
+    activeClassIds.length === 0
+      ? Promise.resolve([])
+      : database.attendanceRecord.findMany({
+          where: {
+            tenantId,
+            studentId: student.id,
+            status: { in: [AttendanceStatus.ABSENT, AttendanceStatus.EXCUSED] },
+            session: {
+              tenantId,
+              classGroupId: { in: activeClassIds },
+              classGroup: {
                 isActive: true,
-                course: {
-                  select: { id: true, title: true, isPublished: true },
-                },
+                course: { isPublished: true },
               },
-            },
-            lesson: {
-              select: {
-                id: true,
-                title: true,
-                isPublished: true,
-                chapter: {
-                  select: {
-                    title: true,
+              lesson: {
+                is: {
+                  isPublished: true,
+                  chapter: {
                     isPublished: true,
-                    unlockLocked: true,
-                    term: { select: { isPublished: true } },
+                    unlockLocked: false,
+                    term: { isPublished: true },
                   },
                 },
               },
             },
           },
-        },
-      },
-    }),
-    database.attendanceRecord.findMany({
-      where: {
-        tenantId,
-        studentId: student.id,
-        status: { in: [AttendanceStatus.ABSENT, AttendanceStatus.EXCUSED] },
-        session: {
-          tenantId,
-          lessonId: { not: null },
-        },
-      },
-      orderBy: [{ session: { sessionDate: "desc" } }],
-      take: 10,
-      select: {
-        status: true,
-        session: {
+          orderBy: [{ session: { sessionDate: "desc" } }],
+          take: 50,
           select: {
-            sessionDate: true,
-            classGroupId: true,
-            classGroup: {
-              select: {
-                id: true,
-                name: true,
-                isActive: true,
-                course: {
-                  select: { id: true, title: true, isPublished: true },
-                },
-              },
-            },
-            lesson: {
-              select: {
-                id: true,
-                title: true,
-                isPublished: true,
-                chapter: {
-                  select: {
-                    title: true,
-                    isPublished: true,
-                    unlockLocked: true,
-                    term: { select: { isPublished: true } },
-                  },
-                },
-              },
+            status: true,
+            session: {
+              select: sessionAccessSelect,
             },
           },
-        },
-      },
-    }),
+        }),
+    Promise.all(
+      enrollments.map(async (enrollment) => {
+        try {
+          const state = await getStudentClassPaywallState(database, {
+            tenantId,
+            userId: student.id,
+            classGroupId: enrollment.classGroupId,
+            now: input.now,
+          });
+          return [enrollment.classGroupId, state] as const;
+        } catch {
+          return null;
+        }
+      })
+    ),
   ]);
 
-  const activeClassIdSet = new Set(enrollments.map((e) => e.classGroupId));
+  const paywallByClassId = new Map<string, PaywallEvaluationResult>();
+  for (const entry of paywallPairs) {
+    if (entry) {
+      paywallByClassId.set(entry[0], entry[1]);
+    }
+  }
 
   function canAccessMakeupLesson(session: {
     classGroupId: string;
@@ -1244,10 +1373,12 @@ export async function getStudentAttendanceHistory(
       id: string;
       title: string;
       isPublished: boolean;
+      isFreePreview: boolean;
       chapter: {
         title: string;
         isPublished: boolean;
         unlockLocked: boolean;
+        isFreePreview: boolean;
         term: { isPublished: boolean };
       };
     } | null;
@@ -1257,12 +1388,20 @@ export async function getStudentAttendanceHistory(
     if (!session.classGroup.isActive || !session.classGroup.course.isPublished) {
       return false;
     }
-    return (
+    const publishedAndUnlocked =
       session.lesson.isPublished &&
       session.lesson.chapter.isPublished &&
       !session.lesson.chapter.unlockLocked &&
-      session.lesson.chapter.term.isPublished
-    );
+      session.lesson.chapter.term.isPublished;
+    if (!publishedAndUnlocked) {
+      return false;
+    }
+    const paywall = paywallByClassId.get(session.classGroupId);
+    const paywallAllows =
+      (paywall ? paywall.unlocked : true) ||
+      session.lesson.isFreePreview ||
+      session.lesson.chapter.isFreePreview;
+    return paywallAllows;
   }
 
   const records: StudentAttendanceHistoryItemDto[] = monthRecordRows.map(
@@ -1281,6 +1420,7 @@ export async function getStudentAttendanceHistory(
         courseTitle: row.session.classGroup.course.title,
         status: row.status,
         note: row.note,
+        sessionNote: row.session.note,
         makeupLesson:
           showMakeup && row.session.lesson
             ? {
@@ -1296,6 +1436,9 @@ export async function getStudentAttendanceHistory(
 
   const pendingMakeupLessons: StudentMakeupLessonDto[] = [];
   for (const row of recentMissedRows) {
+    if (pendingMakeupLessons.length >= 10) {
+      break;
+    }
     if (!canAccessMakeupLesson(row.session) || !row.session.lesson) {
       continue;
     }

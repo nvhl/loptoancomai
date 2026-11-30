@@ -1,12 +1,13 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { AttendanceStatus } from "@prisma/client";
 import {
   AlertTriangle,
   BookOpen,
   Check,
   Copy,
+  FileText,
   Loader2,
   MessageSquare,
   Search,
@@ -14,6 +15,7 @@ import {
 import { formatVnDisplayDate } from "@/modules/attendance/dates";
 import {
   MAX_ATTENDANCE_NOTE_LENGTH,
+  MAX_SESSION_NOTE_LENGTH,
   formatZaloAttendanceReport,
 } from "@/modules/attendance/helpers";
 import {
@@ -33,97 +35,157 @@ export function SessionRollCallBoard({
   onSessionUpdated,
 }: SessionRollCallBoardProps) {
   const [search, setSearch] = useState("");
-  const [savingStudentId, setSavingStudentId] = useState<string | null>(null);
+  const [pendingStudentIds, setPendingStudentIds] = useState<string[]>([]);
+  const [optimisticOverrides, setOptimisticOverrides] = useState<
+    Record<string, { status?: AttendanceStatus; note?: string | null }>
+  >({});
   const [editingNoteStudentId, setEditingNoteStudentId] = useState<string | null>(
     null
   );
   const [noteDraft, setNoteDraft] = useState("");
+  const [sessionNoteDraft, setSessionNoteDraft] = useState(session.note ?? "");
   const [savingMeta, setSavingMeta] = useState(false);
   const [copiedZalo, setCopiedZalo] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
+  const mutationSeqRef = useRef(0);
+  const mutationQueueRef = useRef<Promise<void>>(Promise.resolve());
+
+  useEffect(() => {
+    setSessionNoteDraft(session.note ?? "");
+  }, [session.id, session.note]);
+
+  useEffect(() => {
+    setOptimisticOverrides({});
+    setPendingStudentIds([]);
+    setEditingNoteStudentId(null);
+    setNoteDraft("");
+    setErrorMessage(null);
+  }, [session.id]);
+
+  const effectiveRecords = useMemo(() => {
+    return session.records.map((rec) => {
+      const override = optimisticOverrides[rec.studentId];
+      if (!override) return rec;
+      return {
+        ...rec,
+        ...(override.status !== undefined ? { status: override.status } : {}),
+        ...(override.note !== undefined ? { note: override.note } : {}),
+      };
+    });
+  }, [session.records, optimisticOverrides]);
+
   const filteredRecords = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return session.records;
-    return session.records.filter(
+    if (!q) return effectiveRecords;
+    return effectiveRecords.filter(
       (r) =>
         r.studentName.toLowerCase().includes(q) ||
         (r.studentPhone ?? "").includes(q)
     );
-  }, [session.records, search]);
+  }, [effectiveRecords, search]);
 
-  async function handleSelectStatus(
-    studentId: string,
-    status: AttendanceStatus
-  ) {
-    if (savingStudentId === studentId) return;
+  function enqueueRecordPatch(input: {
+    studentId: string;
+    status: AttendanceStatus;
+    note?: string | null;
+    closeNoteEditor?: boolean;
+  }) {
+    const targetSessionId = session.id;
+    const seq = ++mutationSeqRef.current;
+
     setErrorMessage(null);
-    setSavingStudentId(studentId);
+    setPendingStudentIds((prev) =>
+      prev.includes(input.studentId) ? prev : [...prev, input.studentId]
+    );
+    setOptimisticOverrides((prev) => ({
+      ...prev,
+      [input.studentId]: {
+        status: input.status,
+        ...(input.note !== undefined
+          ? { note: input.note }
+          : { note: prev[input.studentId]?.note }),
+      },
+    }));
 
-    try {
-      const res = await fetch(`/api/admin/attendance/sessions/${session.id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          updates: [{ studentId, status }],
-        }),
-      });
-      if (!res.ok) {
-        setErrorMessage(
-          await extractApiError(res, "Không thể lưu trạng thái điểm danh.")
+    mutationQueueRef.current = mutationQueueRef.current.then(async () => {
+      try {
+        const res = await fetch(
+          `/api/admin/attendance/sessions/${targetSessionId}`,
+          {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              updates: [
+                {
+                  studentId: input.studentId,
+                  status: input.status,
+                  ...(input.note !== undefined ? { note: input.note } : {}),
+                },
+              ],
+            }),
+          }
         );
-        return;
+
+        if (!res.ok) {
+          setErrorMessage(
+            await extractApiError(res, "Không thể lưu cập nhật điểm danh.")
+          );
+          setOptimisticOverrides((prev) => {
+            const next = { ...prev };
+            delete next[input.studentId];
+            return next;
+          });
+          return;
+        }
+
+        const data = (await res.json()) as { session: SessionDetailDto };
+        if (seq === mutationSeqRef.current) {
+          setOptimisticOverrides({});
+          onSessionUpdated(data.session);
+        }
+        if (input.closeNoteEditor) {
+          setEditingNoteStudentId((cur) =>
+            cur === input.studentId ? null : cur
+          );
+          setNoteDraft("");
+        }
+      } catch (err) {
+        setErrorMessage(
+          err instanceof Error ? err.message : "Lỗi kết nối khi lưu điểm danh."
+        );
+        setOptimisticOverrides((prev) => {
+          const next = { ...prev };
+          delete next[input.studentId];
+          return next;
+        });
+      } finally {
+        setPendingStudentIds((prev) =>
+          prev.filter((id) => id !== input.studentId)
+        );
       }
-      const data = (await res.json()) as { session: SessionDetailDto };
-      onSessionUpdated(data.session);
-    } catch (err) {
-      setErrorMessage(
-        err instanceof Error ? err.message : "Lỗi kết nối khi lưu điểm danh."
-      );
-    } finally {
-      setSavingStudentId(null);
-    }
+    });
   }
 
-  async function handleSaveNote(studentId: string, currentStatus: AttendanceStatus) {
-    if (savingStudentId === studentId) return;
-    setErrorMessage(null);
-    setSavingStudentId(studentId);
-
-    try {
-      const res = await fetch(`/api/admin/attendance/sessions/${session.id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          updates: [
-            {
-              studentId,
-              status: currentStatus,
-              note: noteDraft.trim() || null,
-            },
-          ],
-        }),
-      });
-      if (!res.ok) {
-        setErrorMessage(
-          await extractApiError(res, "Không thể lưu ghi chú điểm danh.")
-        );
-        return;
-      }
-      const data = (await res.json()) as { session: SessionDetailDto };
-      onSessionUpdated(data.session);
-      setEditingNoteStudentId(null);
-      setNoteDraft("");
-    } catch (err) {
-      setErrorMessage(
-        err instanceof Error ? err.message : "Lỗi kết nối khi lưu ghi chú."
-      );
-    } finally {
-      setSavingStudentId(null);
-    }
+  function handleSelectStatus(studentId: string, status: AttendanceStatus) {
+    enqueueRecordPatch({ studentId, status });
   }
 
-  async function handleChangeMakeupLesson(lessonId: string) {
+  function handleSaveNote(studentId: string, currentStatus: AttendanceStatus) {
+    enqueueRecordPatch({
+      studentId,
+      status: currentStatus,
+      note: noteDraft.trim() || null,
+      closeNoteEditor: true,
+    });
+  }
+
+  async function handleSaveSessionMeta(payload: {
+    lessonId?: string | null;
+    note?: string | null;
+  }) {
+    if (savingMeta) return;
+    const seq = ++mutationSeqRef.current;
     setErrorMessage(null);
     setSavingMeta(true);
 
@@ -131,25 +193,34 @@ export function SessionRollCallBoard({
       const res = await fetch(`/api/admin/attendance/sessions/${session.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          lessonId: lessonId || null,
-        }),
+        body: JSON.stringify(payload),
       });
       if (!res.ok) {
         setErrorMessage(
-          await extractApiError(res, "Không thể gắn bài học bù cho buổi này.")
+          await extractApiError(res, "Không thể cập nhật thông tin buổi học.")
         );
         return;
       }
       const data = (await res.json()) as { session: SessionDetailDto };
-      onSessionUpdated(data.session);
+      if (seq === mutationSeqRef.current) {
+        setOptimisticOverrides({});
+        onSessionUpdated(data.session);
+      }
     } catch (err) {
       setErrorMessage(
-        err instanceof Error ? err.message : "Lỗi cập nhật bài học bù."
+        err instanceof Error ? err.message : "Lỗi cập nhật thông tin buổi học."
       );
     } finally {
       setSavingMeta(false);
     }
+  }
+
+  async function handleChangeMakeupLesson(lessonId: string) {
+    await handleSaveSessionMeta({ lessonId: lessonId || null });
+  }
+
+  async function handleSaveSessionNote() {
+    await handleSaveSessionMeta({ note: sessionNoteDraft.trim() || null });
   }
 
   async function handleCopyZalo() {
@@ -158,7 +229,8 @@ export function SessionRollCallBoard({
       courseTitle: session.courseTitle,
       sessionDate: session.sessionDate,
       lessonTitle: session.lesson?.title ?? null,
-      records: session.records.map((r) => ({
+      sessionNote: session.note,
+      records: effectiveRecords.map((r) => ({
         studentName: r.studentName,
         status: r.status,
         note: r.note,
@@ -306,6 +378,38 @@ export function SessionRollCallBoard({
             </div>
           </div>
         </div>
+
+        <div className="mt-3 border-t border-[#E4E3DD] pt-3">
+          <label
+            htmlFor="session-note-input"
+            className="flex items-center gap-1.5 text-xs font-semibold text-[#18181B]"
+          >
+            <FileText className="h-3.5 w-3.5 text-[#52525B]" />
+            <span>Ghi chú nội dung buổi dạy (hiển thị cho học sinh &amp; Zalo)</span>
+          </label>
+          <div className="mt-1.5 flex flex-col gap-2 sm:flex-row sm:items-center">
+            <input
+              id="session-note-input"
+              type="text"
+              maxLength={MAX_SESSION_NOTE_LENGTH}
+              value={sessionNoteDraft}
+              onChange={(e) => setSessionNoteDraft(e.target.value)}
+              placeholder="VD: Ôn tập Tích phân từng phần & Chữa đề kiểm tra số 3..."
+              className="min-h-[44px] flex-1 rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm text-[#18181B]"
+            />
+            <button
+              type="button"
+              disabled={
+                savingMeta ||
+                sessionNoteDraft.trim() === (session.note ?? "").trim()
+              }
+              onClick={() => void handleSaveSessionNote()}
+              className="inline-flex min-h-[44px] shrink-0 cursor-pointer items-center justify-center rounded-lg border border-[#E4E3DD] bg-[#F8F7F4] px-4 py-2 text-xs font-semibold text-[#18181B] hover:bg-[#F2F0EA] disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-[38px]"
+            >
+              Lưu nội dung buổi
+            </button>
+          </div>
+        </div>
       </section>
 
       {/* One-handed mobile-first roll-call list */}
@@ -316,7 +420,7 @@ export function SessionRollCallBoard({
       ) : (
         <div className="space-y-2.5">
           {filteredRecords.map((record, index) => {
-            const isSaving = savingStudentId === record.studentId;
+            const isSaving = pendingStudentIds.includes(record.studentId);
             const isEditingNote = editingNoteStudentId === record.studentId;
             const meta = ATTENDANCE_STATUS_META[record.status];
 

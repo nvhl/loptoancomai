@@ -89,6 +89,7 @@ export function ClassRosterPanel({
   const [showAddGroup, setShowAddGroup] = useState(false);
   const [newGroupName, setNewGroupName] = useState("");
   const [newGroupCode, setNewGroupCode] = useState("");
+  const [newGroupScheduleText, setNewGroupScheduleText] = useState("");
   const [newGroupAutoApprove, setNewGroupAutoApprove] = useState(false);
   const [savingNewGroup, setSavingNewGroup] = useState(false);
 
@@ -262,6 +263,7 @@ export function ClassRosterPanel({
         body: JSON.stringify({
           name: newGroupName,
           joinCode: newGroupCode.trim() || undefined,
+          scheduleText: newGroupScheduleText.trim() || null,
           autoApproveJoin: newGroupAutoApprove,
         }),
       });
@@ -278,6 +280,7 @@ export function ClassRosterPanel({
       setSelectedGroupId(data.classGroup.id);
       setNewGroupName("");
       setNewGroupCode("");
+      setNewGroupScheduleText("");
       setNewGroupAutoApprove(false);
       setShowAddGroup(false);
       setFeedbackMessage(`Đã tạo ca học "${data.classGroup.name}".`);
@@ -663,6 +666,24 @@ export function ClassRosterPanel({
                 onChange={(e) => setNewGroupCode(e.target.value.toUpperCase())}
                 placeholder="Để trống để tự sinh"
                 className="mt-1.5 w-full min-h-[44px] rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 font-mono text-sm uppercase text-[#18181B] placeholder:font-sans placeholder:normal-case"
+              />
+            </div>
+
+            <div className="sm:col-span-2">
+              <label
+                htmlFor="new-group-schedule"
+                className="block text-sm font-medium text-[#18181B]"
+              >
+                Lịch học cố định hàng tuần (tùy chọn, tối đa 200 ký tự)
+              </label>
+              <input
+                id="new-group-schedule"
+                type="text"
+                maxLength={200}
+                value={newGroupScheduleText}
+                onChange={(e) => setNewGroupScheduleText(e.target.value)}
+                placeholder="VD: Thứ 2 & Thứ 5 · 17:30–19:30 · Phòng 2"
+                className="mt-1.5 w-full min-h-[44px] rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm text-[#18181B]"
               />
             </div>
           </div>
