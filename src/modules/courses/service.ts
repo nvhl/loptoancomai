@@ -37,6 +37,7 @@ const CLASS_GROUP_SELECT = {
   courseId: true,
   name: true,
   joinCode: true,
+  scheduleText: true,
   autoApproveJoin: true,
   billingMode: true,
   tuitionAmount: true,
@@ -65,6 +66,7 @@ export interface ClassGroupRecord {
   courseId: string;
   name: string;
   joinCode: string;
+  scheduleText: string | null;
   autoApproveJoin: boolean;
   billingMode: BillingMode;
   tuitionAmount: number;
@@ -78,6 +80,7 @@ export interface TeacherCourseClassGroupSummary {
   id: string;
   name: string;
   joinCode: string;
+  scheduleText: string | null;
   autoApproveJoin: boolean;
   isActive: boolean;
   billingMode: BillingMode;
@@ -191,6 +194,7 @@ export interface CreateClassGroupInput {
   courseId: string;
   name: string;
   joinCode?: string;
+  scheduleText?: string | null;
   autoApproveJoin?: boolean;
 }
 
@@ -199,6 +203,7 @@ export interface UpdateClassGroupInput {
   classGroupId: string;
   name?: string;
   joinCode?: string;
+  scheduleText?: string | null;
   autoApproveJoin?: boolean;
   isActive?: boolean;
 }
@@ -273,6 +278,18 @@ function normalizeOptionalText(raw: string | null | undefined): string | null {
   }
   const trimmed = raw.trim();
   return trimmed || null;
+}
+
+function normalizeScheduleText(raw: string | null | undefined): string | null {
+  const normalized = normalizeOptionalText(raw);
+  if (normalized && normalized.length > 200) {
+    throw new CourseValidationError(
+      "Lịch học cố định không được vượt quá 200 ký tự.",
+      "INVALID_SCHEDULE_TEXT",
+      400
+    );
+  }
+  return normalized;
 }
 
 function generateRandomChars(length: number): string {
@@ -517,6 +534,7 @@ export async function listTeacherCourses(
           id: true,
           name: true,
           joinCode: true,
+          scheduleText: true,
           autoApproveJoin: true,
           isActive: true,
           billingMode: true,
@@ -604,6 +622,7 @@ export async function listTeacherCourses(
           id: group.id,
           name: group.name,
           joinCode: group.joinCode,
+          scheduleText: group.scheduleText,
           autoApproveJoin: group.autoApproveJoin,
           isActive: group.isActive,
           billingMode: group.billingMode,
@@ -927,6 +946,7 @@ export async function createClassGroup(
           courseId: course.id,
           name,
           joinCode,
+          scheduleText: normalizeScheduleText(input.scheduleText),
           autoApproveJoin: input.autoApproveJoin ?? false,
         },
         select: CLASS_GROUP_SELECT,
@@ -963,6 +983,9 @@ export async function updateClassGroup(
   if (input.joinCode !== undefined) {
     nextJoinCode = normalizeJoinCode(input.joinCode);
     updates.joinCode = nextJoinCode;
+  }
+  if (input.scheduleText !== undefined) {
+    updates.scheduleText = normalizeScheduleText(input.scheduleText);
   }
   if (input.autoApproveJoin !== undefined) {
     updates.autoApproveJoin = input.autoApproveJoin;
