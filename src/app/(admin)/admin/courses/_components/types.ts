@@ -9,6 +9,7 @@ export interface ClassGroupSummaryDto {
   id: string;
   name: string;
   joinCode: string;
+  scheduleText: string | null;
   autoApproveJoin: boolean;
   isActive: boolean;
   billingMode: BillingMode;
@@ -36,6 +37,7 @@ export interface ClassGroupDetailDto {
   courseId: string;
   name: string;
   joinCode: string;
+  scheduleText: string | null;
   autoApproveJoin: boolean;
   billingMode: BillingMode;
   tuitionAmount: number;

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { db } from "@/lib/db";
+import { MAX_SCHEDULE_TEXT_LENGTH } from "@/modules/attendance/helpers";
 import { parseRequiredJson } from "@/modules/courses/admin-http";
 import { createClassGroup } from "@/modules/courses/service";
 import {
@@ -11,6 +12,15 @@ import {
 const createClassGroupSchema = z.object({
   name: z.string(),
   joinCode: z.string().optional(),
+  scheduleText: z
+    .string()
+    .trim()
+    .max(
+      MAX_SCHEDULE_TEXT_LENGTH,
+      `Lịch học không được vượt quá ${MAX_SCHEDULE_TEXT_LENGTH} ký tự.`
+    )
+    .nullable()
+    .optional(),
   autoApproveJoin: z.boolean().optional(),
 });
 

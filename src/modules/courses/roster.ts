@@ -92,6 +92,7 @@ const JOINED_ENROLLMENT_SELECT = {
       id: true,
       name: true,
       joinCode: true,
+      scheduleText: true,
       autoApproveJoin: true,
       isActive: true,
       course: {
@@ -126,6 +127,7 @@ export interface JoinedClassEnrollment {
     id: string;
     name: string;
     joinCode: string;
+    scheduleText: string | null;
     autoApproveJoin: boolean;
     isActive: boolean;
     course: {
@@ -150,6 +152,7 @@ export interface StudentEnrollmentSummary {
     id: string;
     name: string;
     joinCode: string;
+    scheduleText: string | null;
     autoApproveJoin: boolean;
     billingMode: BillingMode;
     tuitionAmount: number;
@@ -484,6 +487,7 @@ export async function listStudentEnrollments(
           id: true,
           name: true,
           joinCode: true,
+          scheduleText: true,
           autoApproveJoin: true,
           billingMode: true,
           tuitionAmount: true,
