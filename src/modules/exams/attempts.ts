@@ -1212,6 +1212,7 @@ export async function lockExamAttemptMcq(
     examId: header.examId,
     classGroupId: header.classGroupId,
     now,
+    skipPaywallCheck: true,
   });
 
   const attempt = await database.examAttempt.findFirst({
@@ -1360,6 +1361,7 @@ export async function submitExamAttempt(
     examId: header.examId,
     classGroupId: header.classGroupId,
     now,
+    skipPaywallCheck: true,
   });
 
   const attempt = await database.examAttempt.findFirst({
@@ -1714,7 +1716,10 @@ export async function listStudentExamAttempts(
     now?: Date;
   }
 ): Promise<StudentExamAttemptsListDto> {
-  const context = await resolveStudentExamContext(database, input);
+  const context = await resolveStudentExamContext(database, {
+    ...input,
+    skipPaywallCheck: true,
+  });
   const { tenantId, studentId, now, hasPart4, exam } = context;
 
   await finalizeExpiredOrphanAttempts(database, {
@@ -1824,6 +1829,7 @@ export async function getStudentExamAttemptDetail(
     examId: header.examId,
     classGroupId: header.classGroupId,
     now,
+    skipPaywallCheck: true,
   });
 
   const attempt = await database.examAttempt.findFirst({

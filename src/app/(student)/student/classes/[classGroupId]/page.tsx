@@ -76,6 +76,14 @@ export default async function StudentClassCoursePage(context: {
   const dto: StudentCurriculumDto = {
     classGroup: curriculum.classGroup,
     course: curriculum.course,
+    paywall: {
+      unlocked: curriculum.paywall.unlocked,
+      reason: curriculum.paywall.reason,
+      overdueInvoiceId: curriculum.paywall.overdueInvoiceId,
+      graceEndsAt: curriculum.paywall.graceEndsAt
+        ? curriculum.paywall.graceEndsAt.toISOString()
+        : null,
+    },
     terms: curriculum.terms.map((term) => ({
       id: term.id,
       title: term.title,
@@ -86,11 +94,13 @@ export default async function StudentClassCoursePage(context: {
         sortOrder: chapter.sortOrder,
         isLocked: chapter.isLocked,
         isFreePreview: chapter.isFreePreview,
+        paywallLocked: chapter.paywallLocked,
         lessons: chapter.lessons.map((lesson) => ({
           id: lesson.id,
           title: lesson.title,
           contentNote: lesson.contentNote,
           isFreePreview: lesson.isFreePreview,
+          paywallLocked: lesson.paywallLocked,
           sortOrder: lesson.sortOrder,
           documents: lesson.documents.map((doc) => ({
             id: doc.id,

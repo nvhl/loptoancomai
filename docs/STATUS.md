@@ -1,7 +1,7 @@
 # Project Status
 
-- **Current Phase:** Phase 5 — Học phí VietQR đa tài khoản & Khóa/Mở Học liệu (`Plan ready` · giao Collaborator thực thi)
-- **Status:** Phase 4 (4A + 4B) đã merge hoàn tất vào `main` (`31/31` test files, `275/275` tests pass; `tsc` 0 errors; `next build --turbopack` exited 0); đã có Plan chi tiết Phase 5 & Hướng dẫn phối hợp `docs/COLLABORATOR_GUIDE.md`
+- **Current Phase:** Phase 5.5 — Điểm danh Lớp Offline (`ClassSession` / `AttendanceRecord`), Lịch học tuần & Quản lý Chuyên cần (`Sẵn sàng lập kế hoạch`)
+- **Status:** Phase 5 hoàn tất trên nhánh `feat/phase-5-tuition-vietqr` (`36/36` test files, `295/295` tests pass; `tsc` 0 errors; `next build --turbopack` exited 0); sẵn sàng review PR vào `main` và chuyển sang Phase 5.5
 - **Last Updated:** 2026-11-30
 
 ## Lộ trình Tổng quan
@@ -10,14 +10,27 @@
 - [x] **Phase 2:** Khóa học (`Course`), Lớp/Ca (`ClassGroup`), Mã lớp, Import Excel, Cây Học liệu (`Term -> Chapter -> Lesson`) và cổng học tập (`/admin/courses`, `/student`)
 - [x] **Phase 3:** Tạo đề PDF, Regex đáp án, Bộ chấm điểm GDPT 2018, Ngưỡng đạt `ON_PASS_OR_MAX_ATTEMPTS` & Đề thi thử Freemium
 - [x] **Phase 4:** Phòng thi 2 khung, Đồng hồ 2 pha, Nút `±` Phần III, Thanh tiến độ dính đáy mobile, Chống gian lận, Upload ảnh Tự luận WebP & Giao diện Cô chấm 3 cột *(Phase 4A + Phase 4B hoàn tất)*
-- [ ] **Phase 5:** Học phí VietQR đa tài khoản và Khóa/Mở học liệu
+- [x] **Phase 5:** Học phí VietQR đa tài khoản và Khóa/Mở học liệu *(Hoàn tất trên `feat/phase-5-tuition-vietqr`)*
 - [ ] **Phase 5.5:** Điểm danh Lớp Offline (`ClassSession` / `AttendanceRecord`), Lịch học tuần & Quản lý Chuyên cần
 - [ ] **Phase 6:** Thương hiệu Cô giáo (KPI, Lịch học, Bảng vàng che tên, Bảng tin, QR Zalo/Map), Đề thi thử Freemium, Tiến bộ HS, Phiếu điểm Zalo, Excel & Docker VPS
 
-## Kết quả Kiểm thử hiện tại (Phase 4 hoàn tất — 4A + 4B)
-- `npm test`: **31/31 files, 275/275 tests passed** (PGlite socket PostgreSQL)
+## Kết quả Kiểm thử hiện tại (Phase 5 hoàn tất)
+- `npm test`: **36/36 files, 295/295 tests passed** (PGlite socket PostgreSQL)
 - `npx tsc --noEmit`: **0 errors**
-- `npm run build`: **`next build --turbopack` exited 0** (`.next/standalone` generated; routes mới Phase 4B: `/admin/exams/[examId]/grading`, `/api/student/attempts/[attemptId]/essays`, `/api/admin/exams/[examId]/submissions`, `/api/admin/exams/[examId]/submissions/[attemptId]/grade`)
+- `npm run build`: **`next build --turbopack` exited 0** (`.next/standalone` generated; routes mới Phase 5: `/admin/tuition`, `/student/tuition`, `/api/admin/bank-accounts`, `/api/admin/bank-accounts/[bankAccountId]`, `/api/admin/class-groups/[classGroupId]/billing-cycles`, `/api/admin/tuition/invoices`, `/api/admin/tuition/invoices/[invoiceId]`, `/api/admin/enrollments/[enrollmentId]/manual-access`, `/api/student/tuition/invoices`, `/api/student/tuition/invoices/[invoiceId]/qr`, `/api/student/tuition/invoices/[invoiceId]/receipt`)
+
+## Key Module Exports (Phase 5)
+- `src/modules/tuition/domain-errors.ts` & `src/modules/tuition/errors.ts`: `TuitionError`, `TuitionNotFoundError`, `TuitionAccessError`, `TuitionValidationError`, `TuitionPaymentRequiredError` (HTTP `403`, `TUITION_PAYMENT_REQUIRED`), `tuitionErrorResponse` (đã tích hợp vào `courseErrorResponse` & `examErrorResponse`)
+- `src/modules/tuition/banks.ts` & `src/modules/tuition/vietqr.ts`: `VIETNAM_BANKS` (15 ngân hàng Napas BIN phổ biến), `normalizeTransferPurpose`, `computeCrc16Ccitt`, `buildVietQrPayload`, `renderVietQrDataUrl`, `generateTransferCodeCandidate`
+- `src/modules/tuition/bank-routing.ts`: `QR_PIN_TTL_MS` (72h), `normalizePinnedHistoryFromDb`, `getVnCalendarMonthRange`, `getMonthlyBankLoads`, `selectBankAccountForRotateByCap`, `createBankAccount`, `listBankAccounts`, `updateBankAccount`, `deleteBankAccount`, `pinBankAccountForInvoice` (khóa `pg_advisory_xact_lock` theo `tenantId`, bảo toàn `pinnedHistoryJson`)
+- `src/modules/tuition/paywall.ts`: `SETTLED_INVOICE_STATUSES`, `PaywallReason`, `PaywallEvaluationResult`, `evaluateClassPaywallFromRecords`, `getStudentClassPaywallState`, `evaluateStudentClassPaywall` (tích hợp trực tiếp vào `getStudentCourseCurriculum`, `getAuthorizedLessonDocumentUrl`, và `resolveStudentExamContext` mà không chặn lịch sử bài thi đã nộp)
+- `src/modules/tuition/service.ts`: `deriveTuitionStatusBreakdown` (tách biệt `paymentStatus`, `reviewStatus`, `cardColor` Trắng/Vàng/Xanh), `validateReceiptR2Key` (`tenants/<tenantId>/receipts/`), `listBillingCycles`, `createBillingCycleAndInvoices`, `ensureStudentTuitionInvoices`, `listStudentTuitionInvoices`, `getStudentInvoiceQr`, `submitTuitionReceipt` (chặn dùng trùng ảnh minh chứng giữa nhiều hóa đơn), `listTeacherTuitionInvoices`, `approveTuitionInvoices`, `rejectTuitionInvoice`, `settleTuitionInvoiceManually`, `reopenTuitionInvoice`, `grantManualAccessUntil`
+- `src/modules/courses/service.ts` *(cập nhật Phase 5)*: `updateClassGroup`, `listTeacherCourses`, `getTeacherCourseDetail` hỗ trợ `billingMode`, `tuitionAmount`, `bankRoutingMode`, `fixedBankAccountId` (khóa chặt theo `tenantId`)
+- Phase 5 API & UI:
+  - Admin APIs: `/api/admin/bank-accounts/**`, `/api/admin/class-groups/[classGroupId]/billing-cycles`, `/api/admin/tuition/invoices/**`, `/api/admin/enrollments/[enrollmentId]/manual-access`
+  - Student APIs: `/api/student/tuition/invoices`, `/api/student/tuition/invoices/[invoiceId]/qr`, `/api/student/tuition/invoices/[invoiceId]/receipt`
+  - Admin UI: `AdminSidebarNav` mở mục `"Học phí"` (`/admin/tuition`), `ClassRosterPanel` cấu hình học phí lớp & cấp đặc cách `manualAccessUntil`, `/admin/tuition` (`TuitionAdminWorkspace`, `TuitionReviewTable` dạng Thẻ màu Trắng/Vàng/Xanh + Bảng duyệt hàng loạt + Modal xem/phóng to/xoay ảnh bill & lịch sử STK ghim + điều chỉnh trạng thái, `BillingCyclesPanel`, `BankAccountsPanel`)
+  - Student UI: `StudentHeaderNav` kích hoạt tab `"Học phí"` (`/student/tuition`), `/student` hiển thị trạng thái học phí trên thẻ lớp, `StudentCourseViewer` hiển thị Paywall banner & nhãn `Học thử`, `/student/tuition` (`StudentTuitionWorkspace`, `VietQrPaymentModal` nén WebP tối đa 1400px / 250KB tải thẳng lên R2 `receipts/`)
 
 ## Key Module Exports (Phase 4B)
 - `src/modules/exams/essay-grading.ts`: `MAX_ESSAY_PHOTOS`, `MAX_TEACHER_COMMENT_LENGTH`, `TeacherSubmissionStatusFilter`, `StudentAttemptEssayPhotosResult`, `TeacherSubmissionExamSummaryDto`, `TeacherSubmissionStudentDto`, `TeacherSubmissionClassGroupDto`, `TeacherSubmissionSummaryDto`, `TeacherExamSubmissionsListDto`, `TeacherSubmissionDetailDto`, `getStudentAttemptEssayPhotoUrls`, `updateStudentAttemptEssayPhotos`, `listTeacherExamSubmissions`, `getTeacherSubmissionDetail`, `gradeTeacherEssaySubmission`, `signEssayPhotoUrlsForTenant`
@@ -76,7 +89,7 @@ npm test           # Chạy toàn bộ Vitest suite
 npm run build      # Build production standalone (--turbopack)
 ```
 
-## Prompt bắt đầu Phase 5 trong session chat mới (dành cho Collaborator / Agent)
+## Prompt bắt đầu Phase 5.5 trong session chat mới
 ```text
-Đọc AGENTS.md, docs/COLLABORATOR_GUIDE.md, docs/STATUS.md, docs/superpowers/plans/2026-11-30-phase-5-tuition-vietqr-and-paywall.md và Mục 5.0, 5.2, 5.4 trong docs/superpowers/specs/2026-11-29-web-cham-bai-design.md. Hãy thực thi lần lượt từng Task (Task 1 → Task 6) của Phase 5 trên nhánh feature mới tách từ `main`: Học phí VietQR đa tài khoản (`BankAccount` `FIXED`/`ROTATE_BY_CAP`, ghim QR 72h & `pinnedHistoryJson`), Chu kỳ thu & Hóa đơn (`BillingCycle`, `TuitionInvoice`), Upload ảnh bill WebP lên R2 (`tenants/<tenantId>/receipts/...`), bảng Duyệt học phí 1-click/hàng loạt & `PAID_OFFLINE`/`WAIVED`, và Paywall khóa/mở học liệu (`LessonDocument`, `Exam`, `manualAccessUntil`, `isFreePreview`, rule học sinh mới vs kỳ 2 `graceDays` vs vào giữa kỳ). Tuân thủ TDD, khóa chặt mọi truy vấn theo `tenantId`, giữ TypeScript strict, áp dụng Rule #9 cho toàn bộ UI mới và chạy pass `npm test`, `npx tsc --noEmit`, `npm run build` trước khi mở PR về `main`.
+Đọc AGENTS.md, docs/COLLABORATOR_GUIDE.md, docs/STATUS.md và Mục 5.0, 5.2, 5.7 trong docs/superpowers/specs/2026-11-29-web-cham-bai-design.md. Hãy lập kế hoạch triển khai chi tiết (writing-plans) và thực thi lần lượt từng Task của Phase 5.5 trên nhánh feature mới tách từ `main`: Điểm danh Lớp Offline (`ClassSession`, `AttendanceRecord`, `ClassGroup.scheduleText` gắn chặt `tenantId`), mở điểm danh 1 chạm tại lớp (mặc định `PRESENT`, chạm đổi `ABSENT`/`EXCUSED`/`LATE`/`MAKEUP` + ghi chú), gắn bài học bù (`Lesson`), nút Copy danh sách báo vắng Zalo, cảnh báo vắng không phép liên tiếp ≥ 2 buổi, tổng hợp chuyên cần theo tháng đối chiếu học phí, và lịch sử chuyên cần trong Cổng Học sinh (`/student`). Tuân thủ TDD, khóa chặt mọi truy vấn theo `tenantId`, giữ TypeScript strict, áp dụng Rule #9 cho toàn bộ UI mới và chạy pass `npm test`, `npx tsc --noEmit`, `npm run build` trước khi mở PR về `main`.
 ```

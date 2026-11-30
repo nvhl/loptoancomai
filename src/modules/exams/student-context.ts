@@ -24,6 +24,8 @@ import {
   type ExamQuestionsSchema,
   hasPart4Questions,
 } from "@/modules/exams/schema";
+import { TuitionPaymentRequiredError } from "@/modules/tuition/domain-errors";
+import { getStudentClassPaywallState } from "@/modules/tuition/paywall";
 
 const TENANT_ID_PATTERN = /^[A-Za-z0-9_-]+$/;
 
@@ -275,6 +277,7 @@ export async function resolveStudentExamContext(
     examId: string;
     classGroupId?: string | null;
     now?: Date;
+    skipPaywallCheck?: boolean;
   }
 ): Promise<ResolvedStudentExamContext> {
   const tenantId = requireTenantId(input.tenantId);
@@ -324,11 +327,13 @@ export async function resolveStudentExamContext(
         select: {
           id: true,
           isPublished: true,
+          isFreePreview: true,
           chapter: {
             select: {
               id: true,
               isPublished: true,
               unlockLocked: true,
+              isFreePreview: true,
               term: {
                 select: {
                   id: true,
@@ -484,6 +489,30 @@ export async function resolveStudentExamContext(
   );
   if (window.availability === "HIDDEN") {
     throw new ExamAccessError("Đề thi này hiện đang bị ẩn đối với lớp của bạn.");
+  }
+
+  const isFreePreviewExam =
+    exam.isPublicTrial ||
+    exam.isFreePreview ||
+    exam.lesson?.isFreePreview === true ||
+    exam.lesson?.chapter.isFreePreview === true;
+
+  if (
+    !input.skipPaywallCheck &&
+    !isFreePreviewExam &&
+    targetClassGroupId !== null
+  ) {
+    const paywall = await getStudentClassPaywallState(database, {
+      tenantId,
+      userId: student.id,
+      classGroupId: targetClassGroupId,
+      now,
+    });
+    if (!paywall.unlocked) {
+      throw new TuitionPaymentRequiredError(
+        "Vui lòng hoàn tất học phí để mở đề thi này."
+      );
+    }
   }
 
   const questionsSchema = normalizeQuestionsSchemaFromDb(

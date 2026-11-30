@@ -27,6 +27,11 @@ import {
   OPEN_ATTEMPT_STATUSES,
 } from "@/modules/exams/student-context";
 import { createPresignedDownloadUrlForTenant } from "@/modules/storage/r2";
+import { TuitionPaymentRequiredError } from "@/modules/tuition/domain-errors";
+import {
+  getStudentClassPaywallState,
+  type PaywallEvaluationResult,
+} from "@/modules/tuition/paywall";
 
 const MAX_TITLE_LENGTH = 200;
 const MAX_SORT_ORDER = 2_147_483_647;
@@ -286,6 +291,7 @@ export interface StudentCurriculumLesson {
   title: string;
   contentNote: string | null;
   isFreePreview: boolean;
+  paywallLocked: boolean;
   sortOrder: number;
   createdAt: Date;
   documents: StudentCurriculumDocument[];
@@ -300,6 +306,7 @@ export interface StudentCurriculumChapter {
   isLocked: boolean;
   unlockLocked: boolean;
   isFreePreview: boolean;
+  paywallLocked: boolean;
   createdAt: Date;
   lessons: StudentCurriculumLesson[];
 }
@@ -325,6 +332,7 @@ export interface StudentCourseCurriculum {
     description: string | null;
     gradeLevel: string | null;
   };
+  paywall: PaywallEvaluationResult;
   terms: StudentCurriculumTerm[];
 }
 
@@ -1047,6 +1055,8 @@ interface CurriculumExamQueryRow {
   id: string;
   title: string;
   mode: ExamMode;
+  isFreePreview: boolean;
+  isPublicTrial: boolean;
   durationMinutes: number;
   maxAttempts: number;
   totalMaxScore: number;
@@ -1226,6 +1236,13 @@ export async function getStudentCourseCurriculum(
     now,
   });
 
+  const paywall = await getStudentClassPaywallState(database, {
+    tenantId,
+    userId,
+    classGroupId: classGroup.id,
+    now,
+  });
+
   const terms = await database.term.findMany({
     where: {
       courseId: classGroup.course.id,
@@ -1289,6 +1306,8 @@ export async function getStudentCourseCurriculum(
                   id: true,
                   title: true,
                   mode: true,
+                  isFreePreview: true,
+                  isPublicTrial: true,
                   durationMinutes: true,
                   maxAttempts: true,
                   totalMaxScore: true,
@@ -1334,6 +1353,7 @@ export async function getStudentCourseCurriculum(
       description: classGroup.course.description,
       gradeLevel: classGroup.course.gradeLevel,
     },
+    paywall,
     terms: terms.map((term) => ({
       id: term.id,
       title: term.title,
@@ -1341,6 +1361,13 @@ export async function getStudentCourseCurriculum(
       createdAt: term.createdAt,
       chapters: term.chapters.map((chapter) => {
         const isLocked = chapter.unlockLocked === true;
+        const chapterHasFreePreviewLesson = chapter.lessons.some(
+          (lesson) => lesson.isFreePreview
+        );
+        const chapterPaywallLocked =
+          !paywall.unlocked &&
+          !chapter.isFreePreview &&
+          !chapterHasFreePreviewLesson;
         return {
           id: chapter.id,
           title: chapter.title,
@@ -1348,34 +1375,50 @@ export async function getStudentCourseCurriculum(
           isLocked,
           unlockLocked: isLocked,
           isFreePreview: chapter.isFreePreview,
+          paywallLocked: chapterPaywallLocked,
           createdAt: chapter.createdAt,
-          lessons: chapter.lessons.map((lesson) => ({
-            id: lesson.id,
-            title: lesson.title,
-            contentNote: isLocked ? null : lesson.contentNote,
-            isFreePreview: lesson.isFreePreview,
-            sortOrder: lesson.sortOrder,
-            createdAt: lesson.createdAt,
-            documents: isLocked
+          lessons: chapter.lessons.map((lesson) => {
+            const isLessonFreePreview =
+              chapter.isFreePreview || lesson.isFreePreview;
+            const lessonPaywallLocked =
+              !paywall.unlocked && !isLessonFreePreview;
+            const hideLessonContent = isLocked || lessonPaywallLocked;
+            const visibleExams = isLocked
               ? []
-              : lesson.documents.map((doc) => ({
-                  id: doc.id,
-                  title: doc.title,
-                  allowDownload: doc.allowDownload,
-                  sortOrder: doc.sortOrder,
-                  createdAt: doc.createdAt,
-                })),
-            videos: isLocked
-              ? []
-              : lesson.videos.map((video) => ({
-                  id: video.id,
-                  title: video.title,
-                  embedUrl: buildYoutubeEmbedUrl(video.youtubeUrl),
-                  sortOrder: video.sortOrder,
-                  createdAt: video.createdAt,
-                })),
-            exams: isLocked ? [] : mapStudentCurriculumExams(lesson.exams, now),
-          })),
+              : lessonPaywallLocked
+                ? lesson.exams.filter(
+                    (exam) => exam.isFreePreview || exam.isPublicTrial
+                  )
+                : lesson.exams;
+            return {
+              id: lesson.id,
+              title: lesson.title,
+              contentNote: hideLessonContent ? null : lesson.contentNote,
+              isFreePreview: lesson.isFreePreview,
+              paywallLocked: lessonPaywallLocked,
+              sortOrder: lesson.sortOrder,
+              createdAt: lesson.createdAt,
+              documents: hideLessonContent
+                ? []
+                : lesson.documents.map((doc) => ({
+                    id: doc.id,
+                    title: doc.title,
+                    allowDownload: doc.allowDownload,
+                    sortOrder: doc.sortOrder,
+                    createdAt: doc.createdAt,
+                  })),
+              videos: hideLessonContent
+                ? []
+                : lesson.videos.map((video) => ({
+                    id: video.id,
+                    title: video.title,
+                    embedUrl: buildYoutubeEmbedUrl(video.youtubeUrl),
+                    sortOrder: video.sortOrder,
+                    createdAt: video.createdAt,
+                  })),
+              exams: mapStudentCurriculumExams(visibleExams, now),
+            };
+          }),
         };
       }),
     })),
@@ -1423,11 +1466,13 @@ export async function getAuthorizedLessonDocumentUrl(
         select: {
           id: true,
           isPublished: true,
+          isFreePreview: true,
           chapter: {
             select: {
               id: true,
               isPublished: true,
               unlockLocked: true,
+              isFreePreview: true,
               term: {
                 select: {
                   id: true,
@@ -1468,7 +1513,7 @@ export async function getAuthorizedLessonDocumentUrl(
     const term = chapter.term;
     const course = term.course;
 
-    const activeEnrollment = await database.enrollment.findFirst({
+    const activeEnrollments = await database.enrollment.findMany({
       where: {
         userId,
         status: EnrollmentStatus.ACTIVE,
@@ -1482,10 +1527,10 @@ export async function getAuthorizedLessonDocumentUrl(
           isActive: true,
         },
       },
-      select: { id: true },
+      select: { id: true, classGroupId: true },
     });
 
-    if (!activeEnrollment) {
+    if (activeEnrollments.length === 0) {
       throw new CourseAccessError(
         "Bạn cần là học sinh đang theo học lớp của khóa học này để xem tài liệu."
       );
@@ -1504,6 +1549,27 @@ export async function getAuthorizedLessonDocumentUrl(
 
     if (chapter.unlockLocked) {
       throw new CourseAccessError("Chương học này đang bị khóa.");
+    }
+
+    if (!chapter.isFreePreview && !lesson.isFreePreview) {
+      let hasUnlockedClass = false;
+      for (const enrollment of activeEnrollments) {
+        const paywall = await getStudentClassPaywallState(database, {
+          tenantId,
+          userId,
+          classGroupId: enrollment.classGroupId,
+        });
+        if (paywall.unlocked) {
+          hasUnlockedClass = true;
+          break;
+        }
+      }
+
+      if (!hasUnlockedClass) {
+        throw new TuitionPaymentRequiredError(
+          "Vui lòng hoàn tất học phí để mở tài liệu bài học này."
+        );
+      }
     }
   }
 

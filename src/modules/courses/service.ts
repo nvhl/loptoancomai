@@ -1,7 +1,7 @@
 import { randomInt } from "node:crypto";
 import {
-  type BankRoutingMode,
-  type BillingMode,
+  BankRoutingMode,
+  BillingMode,
   EnrollmentStatus,
   type ExamMode,
   Prisma,
@@ -41,6 +41,7 @@ const CLASS_GROUP_SELECT = {
   billingMode: true,
   tuitionAmount: true,
   bankRoutingMode: true,
+  fixedBankAccountId: true,
   isActive: true,
   createdAt: true,
   updatedAt: true,
@@ -69,6 +70,7 @@ export interface ClassGroupRecord {
   billingMode: BillingMode;
   tuitionAmount: number;
   bankRoutingMode: BankRoutingMode;
+  fixedBankAccountId: string | null;
   isActive: boolean;
   createdAt: Date;
   updatedAt: Date;
@@ -81,6 +83,9 @@ export interface TeacherCourseClassGroupSummary {
   autoApproveJoin: boolean;
   isActive: boolean;
   billingMode: BillingMode;
+  tuitionAmount: number;
+  bankRoutingMode: BankRoutingMode;
+  fixedBankAccountId: string | null;
   activeCount: number;
   pendingCount: number;
 }
@@ -201,6 +206,10 @@ export interface UpdateClassGroupInput {
   joinCode?: string;
   autoApproveJoin?: boolean;
   isActive?: boolean;
+  billingMode?: BillingMode;
+  tuitionAmount?: number;
+  bankRoutingMode?: BankRoutingMode;
+  fixedBankAccountId?: string | null;
 }
 
 /**
@@ -520,6 +529,9 @@ export async function listTeacherCourses(
           autoApproveJoin: true,
           isActive: true,
           billingMode: true,
+          tuitionAmount: true,
+          bankRoutingMode: true,
+          fixedBankAccountId: true,
         },
       },
     },
@@ -607,6 +619,9 @@ export async function listTeacherCourses(
           autoApproveJoin: group.autoApproveJoin,
           isActive: group.isActive,
           billingMode: group.billingMode,
+          tuitionAmount: group.tuitionAmount,
+          bankRoutingMode: group.bankRoutingMode,
+          fixedBankAccountId: group.fixedBankAccountId,
           activeCount: counts.active,
           pendingCount: counts.pending,
         };
@@ -950,7 +965,7 @@ export async function updateClassGroup(
     throw new CourseNotFoundError("Không tìm thấy lớp học trong không gian của bạn.");
   }
 
-  const updates: Prisma.ClassGroupUpdateManyMutationInput = {};
+  const updates: Prisma.ClassGroupUncheckedUpdateManyInput = {};
   let nextJoinCode: string | undefined;
 
   if (input.name !== undefined) {
@@ -970,6 +985,51 @@ export async function updateClassGroup(
   if (input.isActive !== undefined) {
     updates.isActive = input.isActive;
   }
+  if (input.billingMode !== undefined) {
+    if (!Object.values(BillingMode).includes(input.billingMode)) {
+      throw new CourseValidationError(
+        "Chế độ thu học phí không hợp lệ.",
+        "INVALID_BILLING_MODE",
+        400
+      );
+    }
+    updates.billingMode = input.billingMode;
+  }
+  if (input.tuitionAmount !== undefined) {
+    if (
+      typeof input.tuitionAmount !== "number" ||
+      !Number.isInteger(input.tuitionAmount) ||
+      input.tuitionAmount < 0 ||
+      input.tuitionAmount > 2_000_000_000
+    ) {
+      throw new CourseValidationError(
+        "Mức học phí phải là số nguyên không âm hợp lệ (VND).",
+        "INVALID_TUITION_AMOUNT",
+        400
+      );
+    }
+    updates.tuitionAmount = input.tuitionAmount;
+  }
+  if (input.bankRoutingMode !== undefined) {
+    if (!Object.values(BankRoutingMode).includes(input.bankRoutingMode)) {
+      throw new CourseValidationError(
+        "Chế độ điều phối tài khoản ngân hàng không hợp lệ.",
+        "INVALID_BANK_ROUTING_MODE",
+        400
+      );
+    }
+    updates.bankRoutingMode = input.bankRoutingMode;
+  }
+  let normalizedFixedBankAccountId: string | null | undefined;
+  if (input.fixedBankAccountId !== undefined) {
+    if (input.fixedBankAccountId === null || input.fixedBankAccountId.trim() === "") {
+      normalizedFixedBankAccountId = null;
+      updates.fixedBankAccountId = null;
+    } else {
+      normalizedFixedBankAccountId = input.fixedBankAccountId.trim();
+      updates.fixedBankAccountId = normalizedFixedBankAccountId;
+    }
+  }
 
   try {
     return await database.$transaction(async (tx) => {
@@ -982,6 +1042,23 @@ export async function updateClassGroup(
         throw new CourseNotFoundError(
           "Không tìm thấy lớp học trong không gian của bạn."
         );
+      }
+
+      if (
+        normalizedFixedBankAccountId !== undefined &&
+        normalizedFixedBankAccountId !== null
+      ) {
+        const bank = await tx.bankAccount.findFirst({
+          where: { id: normalizedFixedBankAccountId, tenantId },
+          select: { id: true },
+        });
+        if (!bank) {
+          throw new CourseValidationError(
+            "Không tìm thấy tài khoản ngân hàng trong không gian của bạn.",
+            "BANK_ACCOUNT_NOT_FOUND",
+            404
+          );
+        }
       }
 
       if (nextJoinCode !== undefined && nextJoinCode !== existing.joinCode) {

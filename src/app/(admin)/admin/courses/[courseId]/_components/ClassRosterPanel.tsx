@@ -1,10 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { EnrollmentStatus } from "@prisma/client";
+import { BankRoutingMode, BillingMode, EnrollmentStatus } from "@prisma/client";
 import {
   Check,
   CheckCheck,
+  Clock,
   Copy,
   Download,
   FileSpreadsheet,
@@ -14,6 +15,7 @@ import {
   Plus,
   Search,
   Upload,
+  Wallet,
 } from "lucide-react";
 import {
   BADGE_CLASSES,
@@ -41,6 +43,24 @@ const STATUS_BADGE_MAP: Record<EnrollmentStatus, string> = {
   PENDING: BADGE_CLASSES.pending,
   SUSPENDED: BADGE_CLASSES.suspended,
 };
+
+const BILLING_MODE_LABELS: Record<BillingMode, string> = {
+  FREE: "Miễn phí",
+  ONE_TIME: "Trọn gói khóa",
+  MONTHLY: "Thu theo tháng",
+};
+
+interface BankAccountOption {
+  id: string;
+  bankShortName: string;
+  accountNumber: string;
+  accountHolder: string;
+  isActive: boolean;
+}
+
+function formatVndSimple(amount: number): string {
+  return `${new Intl.NumberFormat("vi-VN").format(amount)} đ`;
+}
 
 export function ClassRosterPanel({
   courseId,
@@ -78,7 +98,21 @@ export function ClassRosterPanel({
   const [editGroupCode, setEditGroupCode] = useState("");
   const [editGroupAutoApprove, setEditGroupAutoApprove] = useState(false);
   const [editGroupActive, setEditGroupActive] = useState(true);
+  const [editBillingMode, setEditBillingMode] = useState<BillingMode>(
+    BillingMode.FREE
+  );
+  const [editTuitionAmount, setEditTuitionAmount] = useState("0");
+  const [editBankRoutingMode, setEditBankRoutingMode] =
+    useState<BankRoutingMode>(BankRoutingMode.FIXED);
+  const [editFixedBankAccountId, setEditFixedBankAccountId] = useState("");
+  const [bankAccounts, setBankAccounts] = useState<BankAccountOption[]>([]);
   const [savingEditGroup, setSavingEditGroup] = useState(false);
+
+  // Manual access inline state
+  const [manualAccessEnrollmentId, setManualAccessEnrollmentId] = useState<
+    string | null
+  >(null);
+  const [manualAccessDateInput, setManualAccessDateInput] = useState("");
 
   // Roster list & filters
   const [enrollments, setEnrollments] = useState<EnrollmentItemDto[]>([]);
@@ -265,6 +299,10 @@ export function ClassRosterPanel({
     setSavingEditGroup(true);
 
     try {
+      const parsedAmount =
+        editBillingMode === BillingMode.FREE
+          ? 0
+          : Math.max(0, Number.parseInt(editTuitionAmount || "0", 10) || 0);
       const res = await fetch(`/api/admin/class-groups/${activeGroup.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
@@ -273,6 +311,13 @@ export function ClassRosterPanel({
           joinCode: editGroupCode,
           autoApproveJoin: editGroupAutoApprove,
           isActive: editGroupActive,
+          billingMode: editBillingMode,
+          tuitionAmount: parsedAmount,
+          bankRoutingMode: editBankRoutingMode,
+          fixedBankAccountId:
+            editBankRoutingMode === BankRoutingMode.FIXED
+              ? editFixedBankAccountId || null
+              : null,
         }),
       });
       if (!res.ok) {
@@ -283,13 +328,69 @@ export function ClassRosterPanel({
       }
       await onCourseRefresh();
       setShowEditGroup(false);
-      setFeedbackMessage("Đã lưu cấu hình ca học.");
+      setFeedbackMessage("Đã lưu cấu hình ca học và học phí.");
     } catch (err) {
       setErrorMessage(
         err instanceof Error ? err.message : "Lỗi cập nhật ca học."
       );
     } finally {
       setSavingEditGroup(false);
+    }
+  }
+
+  async function loadBankAccountsForPicker() {
+    try {
+      const res = await fetch("/api/admin/bank-accounts", {
+        cache: "no-store",
+      });
+      if (!res.ok) return;
+      const data = (await res.json()) as {
+        bankAccounts: BankAccountOption[];
+      };
+      setBankAccounts(data.bankAccounts ?? []);
+    } catch {
+      // Ignore silent bank picker load error
+    }
+  }
+
+  async function handleSaveManualAccess(
+    enrollmentId: string,
+    manualAccessUntilIso: string | null
+  ) {
+    if (!activeGroup) return;
+    setErrorMessage(null);
+    setFeedbackMessage(null);
+    setBusyKey(`manual-${enrollmentId}`);
+
+    try {
+      const res = await fetch(
+        `/api/admin/enrollments/${enrollmentId}/manual-access`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ manualAccessUntil: manualAccessUntilIso }),
+        }
+      );
+      if (!res.ok) {
+        setErrorMessage(
+          await extractApiError(res, "Không thể cập nhật quyền mở tạm học phí.")
+        );
+        return;
+      }
+      setManualAccessEnrollmentId(null);
+      setManualAccessDateInput("");
+      await loadEnrollments(activeGroup.id, statusFilter, appliedSearch);
+      setFeedbackMessage(
+        manualAccessUntilIso
+          ? "Đã cấp đặc cách mở khóa tạm thời cho học sinh."
+          : "Đã gỡ đặc cách mở khóa tạm thời."
+      );
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error ? err.message : "Lỗi cập nhật mở khóa tạm thời."
+      );
+    } finally {
+      setBusyKey(null);
     }
   }
 
@@ -654,6 +755,22 @@ export function ClassRosterPanel({
                 >
                   {activeGroup.isActive ? "Đang mở lớp" : "Đã đóng lớp"}
                 </span>
+                <span
+                  className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs font-medium tabular-nums ${
+                    activeGroup.billingMode === BillingMode.FREE
+                      ? BADGE_CLASSES.draft
+                      : BADGE_CLASSES.accent
+                  }`}
+                >
+                  <Wallet className="h-3 w-3" />
+                  <span>
+                    {BILLING_MODE_LABELS[activeGroup.billingMode]}
+                    {activeGroup.billingMode !== BillingMode.FREE &&
+                    activeGroup.tuitionAmount > 0
+                      ? ` · ${formatVndSimple(activeGroup.tuitionAmount)}`
+                      : ""}
+                  </span>
+                </span>
               </div>
 
               <p className="tabular-nums text-xs text-[#52525B]">
@@ -673,6 +790,17 @@ export function ClassRosterPanel({
                   setEditGroupCode(activeGroup.joinCode);
                   setEditGroupAutoApprove(activeGroup.autoApproveJoin);
                   setEditGroupActive(activeGroup.isActive);
+                  setEditBillingMode(activeGroup.billingMode);
+                  setEditTuitionAmount(String(activeGroup.tuitionAmount ?? 0));
+                  setEditBankRoutingMode(
+                    activeGroup.bankRoutingMode ?? BankRoutingMode.FIXED
+                  );
+                  setEditFixedBankAccountId(
+                    activeGroup.fixedBankAccountId ?? ""
+                  );
+                  if (!showEditGroup) {
+                    void loadBankAccountsForPicker();
+                  }
                   setShowEditGroup((prev) => !prev);
                 }}
                 className="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm font-medium text-[#18181B] hover:bg-[#F2F0EA]"
@@ -735,6 +863,108 @@ export function ClassRosterPanel({
                     className="mt-1.5 w-full min-h-[44px] rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 font-mono text-sm uppercase text-[#18181B]"
                   />
                 </div>
+              </div>
+
+              <div className="grid gap-4 rounded-lg border border-[#E4E3DD] bg-white p-3.5 sm:grid-cols-2 lg:grid-cols-4">
+                <div>
+                  <label
+                    htmlFor="edit-billing-mode"
+                    className="block text-xs font-semibold text-[#18181B]"
+                  >
+                    Chế độ thu học phí
+                  </label>
+                  <select
+                    id="edit-billing-mode"
+                    value={editBillingMode}
+                    onChange={(e) =>
+                      setEditBillingMode(e.target.value as BillingMode)
+                    }
+                    className="mt-1.5 w-full min-h-[44px] rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm text-[#18181B]"
+                  >
+                    <option value={BillingMode.FREE}>Miễn phí (FREE)</option>
+                    <option value={BillingMode.MONTHLY}>
+                      Thu theo tháng (MONTHLY)
+                    </option>
+                    <option value={BillingMode.ONE_TIME}>
+                      Thu trọn gói khóa (ONE_TIME)
+                    </option>
+                  </select>
+                </div>
+
+                {editBillingMode !== BillingMode.FREE && (
+                  <>
+                    <div>
+                      <label
+                        htmlFor="edit-tuition-amount"
+                        className="block text-xs font-semibold text-[#18181B]"
+                      >
+                        Mức học phí mặc định (VND)
+                      </label>
+                      <input
+                        id="edit-tuition-amount"
+                        type="number"
+                        min={0}
+                        step={10000}
+                        value={editTuitionAmount}
+                        onChange={(e) => setEditTuitionAmount(e.target.value)}
+                        className="mt-1.5 w-full min-h-[44px] rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 font-mono tabular-nums text-sm text-[#18181B]"
+                      />
+                    </div>
+
+                    <div>
+                      <label
+                        htmlFor="edit-bank-routing"
+                        className="block text-xs font-semibold text-[#18181B]"
+                      >
+                        Điều phối tài khoản VietQR
+                      </label>
+                      <select
+                        id="edit-bank-routing"
+                        value={editBankRoutingMode}
+                        onChange={(e) =>
+                          setEditBankRoutingMode(
+                            e.target.value as BankRoutingMode
+                          )
+                        }
+                        className="mt-1.5 w-full min-h-[44px] rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm text-[#18181B]"
+                      >
+                        <option value={BankRoutingMode.ROTATE_BY_CAP}>
+                          Xoay vòng theo trần tháng
+                        </option>
+                        <option value={BankRoutingMode.FIXED}>
+                          Cố định 1 tài khoản
+                        </option>
+                      </select>
+                    </div>
+
+                    {editBankRoutingMode === BankRoutingMode.FIXED && (
+                      <div>
+                        <label
+                          htmlFor="edit-fixed-bank"
+                          className="block text-xs font-semibold text-[#18181B]"
+                        >
+                          Tài khoản nhận cố định
+                        </label>
+                        <select
+                          id="edit-fixed-bank"
+                          value={editFixedBankAccountId}
+                          onChange={(e) =>
+                            setEditFixedBankAccountId(e.target.value)
+                          }
+                          className="mt-1.5 w-full min-h-[44px] rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm text-[#18181B]"
+                        >
+                          <option value="">-- Chọn tài khoản ngân hàng --</option>
+                          {bankAccounts.map((bank) => (
+                            <option key={bank.id} value={bank.id}>
+                              {bank.bankShortName} · {bank.accountNumber}
+                              {!bank.isActive ? " (Đang tắt)" : ""}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
+                  </>
+                )}
               </div>
 
               <div className="flex flex-wrap gap-5">
@@ -1003,10 +1233,16 @@ export function ClassRosterPanel({
                   {enrollments.map((item) => {
                     const isConfirmingReset =
                       confirmResetUserId === item.userId;
+                    const isEditingManualAccess =
+                      manualAccessEnrollmentId === item.id;
+                    const hasActiveManualAccess =
+                      item.manualAccessUntil !== null &&
+                      new Date(item.manualAccessUntil).getTime() >= Date.now();
                     const rowBusy =
                       busyKey === `approve-${item.id}` ||
                       busyKey === `status-${item.id}` ||
-                      busyKey === `reset-${item.userId}`;
+                      busyKey === `reset-${item.userId}` ||
+                      busyKey === `manual-${item.id}`;
 
                     return (
                       <tr key={item.id} className="hover:bg-[#F8F7F4]/50">
@@ -1025,13 +1261,22 @@ export function ClassRosterPanel({
                           {item.student.schoolGrade ?? "Chưa ghi chú"}
                         </td>
                         <td className="px-4 py-3">
-                          <span
-                            className={`inline-flex items-center rounded-md border px-2 py-0.5 text-xs font-medium ${
-                              STATUS_BADGE_MAP[item.status]
-                            }`}
-                          >
-                            {STATUS_LABELS[item.status]}
-                          </span>
+                          <div className="flex flex-col items-start gap-1">
+                            <span
+                              className={`inline-flex items-center rounded-md border px-2 py-0.5 text-xs font-medium ${
+                                STATUS_BADGE_MAP[item.status]
+                              }`}
+                            >
+                              {STATUS_LABELS[item.status]}
+                            </span>
+                            {hasActiveManualAccess && item.manualAccessUntil && (
+                              <span className="inline-flex items-center gap-1 rounded border border-[#BFDBFE] bg-[#EFF6FF] px-1.5 py-0.5 text-[11px] font-medium text-[#1D4ED8] tabular-nums">
+                                <Clock className="h-3 w-3" />
+                                Mở tạm tới{" "}
+                                {formatShortViDate(item.manualAccessUntil)}
+                              </span>
+                            )}
+                          </div>
                         </td>
                         <td className="tabular-nums px-4 py-3 text-xs text-[#52525B]">
                           {formatShortViDate(item.joinedAt)}
@@ -1080,6 +1325,86 @@ export function ClassRosterPanel({
                                 Mở khóa
                               </button>
                             )}
+
+                            {activeGroup.billingMode !== BillingMode.FREE &&
+                              item.status === EnrollmentStatus.ACTIVE &&
+                              (isEditingManualAccess ? (
+                                <div className="inline-flex flex-wrap items-center gap-1.5 rounded-md border border-[#BFDBFE] bg-[#EFF6FF] px-2 py-1">
+                                  <input
+                                    type="date"
+                                    aria-label="Ngày hết hạn mở tạm"
+                                    value={manualAccessDateInput}
+                                    onChange={(e) =>
+                                      setManualAccessDateInput(e.target.value)
+                                    }
+                                    className="min-h-[36px] rounded border border-[#E4E3DD] bg-white px-2 py-1 text-xs text-[#18181B]"
+                                  />
+                                  <button
+                                    type="button"
+                                    disabled={rowBusy || !manualAccessDateInput}
+                                    onClick={() => {
+                                      const dt = new Date(
+                                        `${manualAccessDateInput}T23:59:59+07:00`
+                                      );
+                                      void handleSaveManualAccess(
+                                        item.id,
+                                        dt.toISOString()
+                                      );
+                                    }}
+                                    className="min-h-[36px] cursor-pointer rounded bg-[#1D4ED8] px-2.5 py-1 text-xs font-medium text-white hover:bg-[#1E40AF] disabled:opacity-50"
+                                  >
+                                    Lưu
+                                  </button>
+                                  {hasActiveManualAccess && (
+                                    <button
+                                      type="button"
+                                      disabled={rowBusy}
+                                      onClick={() =>
+                                        void handleSaveManualAccess(
+                                          item.id,
+                                          null
+                                        )
+                                      }
+                                      className="min-h-[36px] cursor-pointer rounded border border-[#FECACA] bg-white px-2 py-1 text-xs font-medium text-[#B91C1C] hover:bg-[#FEF2F2]"
+                                    >
+                                      Gỡ
+                                    </button>
+                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setManualAccessEnrollmentId(null)
+                                    }
+                                    className="min-h-[36px] cursor-pointer rounded px-2 py-1 text-xs text-[#52525B] hover:text-[#18181B]"
+                                  >
+                                    Hủy
+                                  </button>
+                                </div>
+                              ) : (
+                                <button
+                                  type="button"
+                                  disabled={rowBusy}
+                                  onClick={() => {
+                                    const defaultDate = item.manualAccessUntil
+                                      ? item.manualAccessUntil.slice(0, 10)
+                                      : new Date(
+                                          Date.now() + 7 * 86_400_000
+                                        )
+                                          .toISOString()
+                                          .slice(0, 10);
+                                    setManualAccessDateInput(defaultDate);
+                                    setManualAccessEnrollmentId(item.id);
+                                  }}
+                                  className="inline-flex min-h-[44px] sm:min-h-[36px] cursor-pointer items-center gap-1 rounded-md border border-[#BFDBFE] bg-[#EFF6FF] px-2.5 py-1 text-xs font-medium text-[#1D4ED8] hover:bg-[#DBEAFE] disabled:opacity-60"
+                                >
+                                  <Clock className="h-3.5 w-3.5" />
+                                  <span>
+                                    {hasActiveManualAccess
+                                      ? "Gia hạn tạm"
+                                      : "Mở tạm"}
+                                  </span>
+                                </button>
+                              ))}
 
                             {isConfirmingReset ? (
                               <div className="inline-flex items-center gap-2 rounded-md border border-[#FDE68A] bg-[#FFFBEB] px-2 py-1">
