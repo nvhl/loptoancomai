@@ -12,6 +12,7 @@ import {
 const updateClassGroupSchema = z.object({
   name: z.string().optional(),
   joinCode: z.string().optional(),
+  scheduleText: z.string().max(200, "Lịch học không được vượt quá 200 ký tự.").nullable().optional(),
   autoApproveJoin: z.boolean().optional(),
   isActive: z.boolean().optional(),
   billingMode: z.nativeEnum(BillingMode).optional(),

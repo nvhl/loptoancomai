@@ -17,8 +17,12 @@ export const dynamic = "force-dynamic";
 
 export default async function StudentClassCoursePage(context: {
   params: Promise<{ classGroupId: string }>;
+  searchParams: Promise<{ lessonId?: string }>;
 }) {
-  const { classGroupId } = await context.params;
+  const [{ classGroupId }, { lessonId }] = await Promise.all([
+    context.params,
+    context.searchParams,
+  ]);
   const { tenant, session } = await requireActiveTenantShell("/student");
 
   let curriculum: Awaited<ReturnType<typeof getStudentCourseCurriculum>>;
@@ -136,5 +140,10 @@ export default async function StudentClassCoursePage(context: {
     })),
   };
 
-  return <StudentCourseViewer curriculum={dto} />;
+  return (
+    <StudentCourseViewer
+      curriculum={dto}
+      initialLessonId={typeof lessonId === "string" ? lessonId : null}
+    />
+  );
 }

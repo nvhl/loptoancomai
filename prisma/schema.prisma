@@ -66,6 +66,14 @@ enum AttemptStatus {
   GRADED
 }
 
+enum AttendanceStatus {
+  PRESENT
+  ABSENT
+  EXCUSED
+  LATE
+  MAKEUP
+}
+
 model Tenant {
   id           String   @id @default(cuid())
   slug         String   @unique
@@ -81,9 +89,11 @@ model Tenant {
   courses         Course[]
   classGroups     ClassGroup[]
   exams           Exam[]
-  bankAccounts    BankAccount[]
-  tuitionInvoices TuitionInvoice[]
-  honorEntries    HonorEntry[]
+  bankAccounts      BankAccount[]
+  tuitionInvoices   TuitionInvoice[]
+  honorEntries      HonorEntry[]
+  classSessions     ClassSession[]
+  attendanceRecords AttendanceRecord[]
 }
 
 model User {
@@ -102,9 +112,12 @@ model User {
 
   tenant          Tenant?          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   sessions        Session[]
-  enrollments     Enrollment[]
-  examAttempts    ExamAttempt[]
-  tuitionInvoices TuitionInvoice[]
+  enrollments              Enrollment[]
+  examAttempts             ExamAttempt[]
+  tuitionInvoices          TuitionInvoice[]
+  createdClassSessions     ClassSession[]     @relation("ClassSessionCreator")
+  studentAttendanceRecords AttendanceRecord[] @relation("AttendanceStudent")
+  markedAttendanceRecords  AttendanceRecord[] @relation("AttendanceMarker")
 
   @@unique([tenantId, phone])
   @@unique([tenantId, googleId])
@@ -173,6 +186,7 @@ model ClassGroup {
   courseId           String
   name               String
   joinCode           String
+  scheduleText       String?
   autoApproveJoin    Boolean         @default(false)
   billingMode        BillingMode     @default(FREE)
   tuitionAmount      Int             @default(0)
@@ -190,6 +204,7 @@ model ClassGroup {
   examAttempts     ExamAttempt[]
   billingCycles    BillingCycle[]
   tuitionInvoices  TuitionInvoice[]
+  classSessions    ClassSession[]
 
   @@unique([tenantId, joinCode])
 }
@@ -250,9 +265,10 @@ model Lesson {
   updatedAt     DateTime @updatedAt
 
   chapter   Chapter          @relation(fields: [chapterId], references: [id], onDelete: Cascade)
-  documents LessonDocument[]
-  videos    LessonVideo[]
-  exams     Exam[]
+  documents     LessonDocument[]
+  videos        LessonVideo[]
+  exams         Exam[]
+  classSessions ClassSession[]
 }
 
 model LessonDocument {
@@ -446,4 +462,47 @@ model HonorEntry {
   exam   Exam?  @relation(fields: [examId], references: [id], onDelete: SetNull)
 
   @@index([tenantId])
+}
+
+model ClassSession {
+  id           String   @id @default(cuid())
+  tenantId     String
+  classGroupId String
+  sessionDate  DateTime @db.Date
+  lessonId     String?
+  note         String?
+  createdById  String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  tenant     Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  classGroup ClassGroup         @relation(fields: [classGroupId], references: [id], onDelete: Cascade)
+  lesson     Lesson?            @relation(fields: [lessonId], references: [id], onDelete: SetNull)
+  createdBy  User?              @relation("ClassSessionCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  records    AttendanceRecord[]
+
+  @@unique([classGroupId, sessionDate])
+  @@index([tenantId, classGroupId, sessionDate])
+  @@index([tenantId, sessionDate])
+}
+
+model AttendanceRecord {
+  id         String           @id @default(cuid())
+  tenantId   String
+  sessionId  String
+  studentId  String
+  status     AttendanceStatus @default(PRESENT)
+  note       String?
+  markedById String?
+  markedAt   DateTime         @default(now())
+  updatedAt  DateTime         @updatedAt
+
+  tenant   Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  session  ClassSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  student  User         @relation("AttendanceStudent", fields: [studentId], references: [id], onDelete: Cascade)
+  markedBy User?        @relation("AttendanceMarker", fields: [markedById], references: [id], onDelete: SetNull)
+
+  @@unique([sessionId, studentId])
+  @@index([tenantId, studentId, markedAt])
+  @@index([tenantId, sessionId, status])
 }

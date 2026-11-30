@@ -1,7 +1,7 @@
 # Project Status
 
-- **Current Phase:** Phase 5.5 — Điểm danh Lớp Offline (`ClassSession` / `AttendanceRecord`), Lịch học tuần & Quản lý Chuyên cần (`Sẵn sàng lập kế hoạch`)
-- **Status:** Phase 5 hoàn tất, đã rà soát PR #1 & hardening trên `main` (`36/36` test files, `297/297` tests pass; `tsc` 0 errors; `next build --turbopack` exited 0); sẵn sàng triển khai Phase 5.5
+- **Current Phase:** Phase 6A — Trang chủ Thương hiệu Cô giáo, Bảng tin ảnh lớp & Kho đề thi thử Freemium (`Đang tích hợp & hardening Phase 5.5`)
+- **Status:** Đang tích hợp Phase 5.5 vào `main` (có Phase 5) và chạy kiểm chứng
 - **Last Updated:** 2026-11-30
 
 ## Lộ trình Tổng quan
@@ -11,8 +11,16 @@
 - [x] **Phase 3:** Tạo đề PDF, Regex đáp án, Bộ chấm điểm GDPT 2018, Ngưỡng đạt `ON_PASS_OR_MAX_ATTEMPTS` & Đề thi thử Freemium
 - [x] **Phase 4:** Phòng thi 2 khung, Đồng hồ 2 pha, Nút `±` Phần III, Thanh tiến độ dính đáy mobile, Chống gian lận, Upload ảnh Tự luận WebP & Giao diện Cô chấm 3 cột *(Phase 4A + Phase 4B hoàn tất)*
 - [x] **Phase 5:** Học phí VietQR đa tài khoản và Khóa/Mở học liệu *(Hoàn tất & hardening trên `main`)*
-- [ ] **Phase 5.5:** Điểm danh Lớp Offline (`ClassSession` / `AttendanceRecord`), Lịch học tuần & Quản lý Chuyên cần
+- [x] **Phase 5.5:** Điểm danh Lớp Offline (`ClassSession` / `AttendanceRecord`), Lịch học tuần (`scheduleText`) & Quản lý Chuyên cần
 - [ ] **Phase 6:** Thương hiệu Cô giáo (KPI, Lịch học, Bảng vàng che tên, Bảng tin, QR Zalo/Map), Đề thi thử Freemium, Tiến bộ HS, Phiếu điểm Zalo, Excel & Docker VPS
+
+## Tóm tắt Phase 5.5 (Migration `0003_attendance_and_class_schedule`)
+- **Schema & Migration (`0003`):** Thêm enum `AttendanceStatus` (`PRESENT`, `ABSENT`, `EXCUSED`, `LATE`, `MAKEUP`), cột `ClassGroup.scheduleText` (tối đa 200 ký tự), bảng `ClassSession` (`@@unique([classGroupId, sessionDate])`, ngày `DATE` theo `Asia/Ho_Chi_Minh`) và `AttendanceRecord` (`@@unique([sessionId, studentId])`, composite FK đảm bảo `tenantId` trùng khớp với `ClassSession`, `CHECK` độ dài ghi chú `<= 200`).
+- **Key Module Exports (`src/modules/attendance/*`):**
+  - `domain-errors.ts` & `errors.ts`: `AttendanceError`, `AttendanceNotFoundError`, `AttendanceAccessError`, `AttendanceValidationError`, `attendanceErrorResponse`
+  - `dates.ts`: `VN_TIMEZONE`, `getTodayVnDateString`, `getCurrentVnMonthString`, `parseVnDateStringToDbDate`, `formatDbDateToVnString`, `formatVnDisplayDate`, `getMonthDateBounds`
+  - `helpers.ts`: `EXCUSED_BREAKS_ABSENCE_STREAK`, `ATTENDED_STATUSES`, `isAttendedStatus`, `doesStatusBreakUnexcusedStreak`, `computeConsecutiveAbsences`, `summarizeMonthlyAttendance`, `formatZaloAttendanceReport`
+  - `service.ts`: `openOrGetClassSession`, `listClassSessions`, `getClassSessionDetail`, `updateClassSession`, `updateAttendanceRecords`, `updateClassSessionMeta`, `getClassMonthlyAttendanceSummary`, `getStudentAttendanceHistory`
 
 ## Kết quả Kiểm thử hiện tại (Phase 5 hoàn tất trên `main`)
 - `npm test`: **36/36 files, 297/297 tests passed** (PGlite socket PostgreSQL)
