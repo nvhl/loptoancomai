@@ -7,8 +7,11 @@ import {
   AlertTriangle,
   ArrowLeft,
   ArrowRight,
+  ChevronDown,
+  ChevronUp,
   ClipboardList,
   Clock,
+  FileText,
   GripVertical,
   Loader2,
   Lock,
@@ -21,12 +24,17 @@ import type {
   StudentAnswersPayload,
 } from "@/modules/exams/schema";
 import { AnswerSheetPane } from "@/app/(student)/student/exams/[examId]/_components/AnswerSheetPane";
+import {
+  EssayPhotoUploader,
+  MAX_ESSAY_PHOTOS,
+} from "@/app/(student)/student/exams/[examId]/_components/EssayPhotoUploader";
 import { ExamPdfViewerPane } from "@/app/(student)/student/exams/[examId]/_components/ExamPdfViewerPane";
 import { ExamResultSummary } from "@/app/(student)/student/exams/[examId]/_components/ExamResultSummary";
 import { ExamTimerBar } from "@/app/(student)/student/exams/[examId]/_components/ExamTimerBar";
 import {
   type AttemptsListClientDto,
   DEFAULT_LEFT_PANE_WIDTH_PCT,
+  type EssayPhotoUrlClientDto,
   type ExamAttemptSessionClientDto,
   type StudentExamSafeAccessClientDto,
   type SubmittedAttemptResultClientDto,
@@ -79,6 +87,11 @@ export function ExamRoomWorkspace({
   const [answers, setAnswers] = useState<StudentAnswersPayload>(
     initialAttemptsList.activeAttempt?.answers ?? {}
   );
+  const [essayPhotos, setEssayPhotos] = useState<EssayPhotoUrlClientDto[]>(
+    initialAttemptsList.activeAttempt?.essayPhotoUrls ?? []
+  );
+  const [isUploadingEssay, setIsUploadingEssay] = useState(false);
+  const [showMobilePdfInPhase2, setShowMobilePdfInPhase2] = useState(false);
 
   const [isStarting, setIsStarting] = useState(false);
   const [startError, setStartError] = useState<string | null>(null);
@@ -98,6 +111,9 @@ export function ExamRoomWorkspace({
   const splitContainerRef = useRef<HTMLDivElement | null>(null);
   const answersRef = useRef(answers);
   answersRef.current = answers;
+
+  const isUploadingEssayRef = useRef(isUploadingEssay);
+  isUploadingEssayRef.current = isUploadingEssay;
 
   const isStartingRef = useRef(false);
   const isSubmittingRef = useRef(false);
@@ -236,6 +252,8 @@ export function ExamRoomWorkspace({
         setIsAutoTransitioning(false);
         setMcqDeadlinePassed(false);
         setActiveAttempt(null);
+        setEssayPhotos([]);
+        setIsUploadingEssay(false);
         setSubmittedResult(result);
         await refreshAttemptsList(result);
         return result;
@@ -260,6 +278,22 @@ export function ExamRoomWorkspace({
     setAnswers(restored);
   }, []);
 
+  const handleEssayPhotosChange = useCallback(
+    (nextPhotos: EssayPhotoUrlClientDto[]) => {
+      setEssayPhotos(nextPhotos);
+      setActiveAttempt((prev) =>
+        prev
+          ? {
+              ...prev,
+              essayPhotoKeys: nextPhotos.map((item) => item.key),
+              essayPhotoUrls: nextPhotos,
+            }
+          : null
+      );
+    },
+    []
+  );
+
   const activeAttemptId = activeAttempt?.id ?? null;
 
   const handleMcqLockedFromSync = useCallback(() => {
@@ -269,9 +303,11 @@ export function ExamRoomWorkspace({
         return;
       }
       if (latestList.activeAttempt) {
+        setEssayPhotos(latestList.activeAttempt.essayPhotoUrls ?? []);
         if (latestList.activeAttempt.status === "MCQ_LOCKED_UPLOADING_ESSAY") {
           setActiveAttempt(latestList.activeAttempt);
           setAnswers(latestList.activeAttempt.answers ?? {});
+          setShowMobilePdfInPhase2(false);
           setMcqDeadlinePassed(false);
           setIsAutoTransitioning(false);
         } else {
@@ -366,6 +402,8 @@ export function ExamRoomWorkspace({
             setSubmitError(null);
             setActiveAttempt(synced.activeAttempt);
             setAnswers(synced.activeAttempt.answers ?? answersRef.current);
+            setEssayPhotos(synced.activeAttempt.essayPhotoUrls ?? []);
+            setShowMobilePdfInPhase2(false);
             return;
           }
           if (synced && !synced.activeAttempt) {
@@ -415,6 +453,8 @@ export function ExamRoomWorkspace({
             setIsAutoTransitioning(false);
             setMcqDeadlinePassed(false);
             setActiveAttempt(null);
+            setEssayPhotos([]);
+            setIsUploadingEssay(false);
             setSubmittedResult(payload.submittedResult);
             await refreshAttemptsList(payload.submittedResult);
             return;
@@ -425,6 +465,8 @@ export function ExamRoomWorkspace({
           setSubmitError(null);
           setActiveAttempt(payload);
           setAnswers(payload.answers ?? answersRef.current);
+          setEssayPhotos(payload.essayPhotoUrls ?? []);
+          setShowMobilePdfInPhase2(false);
           return;
         } catch {
           await reconcileLockMcqFailure(
@@ -456,7 +498,8 @@ export function ExamRoomWorkspace({
       !current ||
       isAutoTransitioningRef.current ||
       isSubmittingRef.current ||
-      isTransitioningRequestRef.current
+      isTransitioningRequestRef.current ||
+      isUploadingEssayRef.current
     ) {
       return;
     }
@@ -628,6 +671,9 @@ export function ExamRoomWorkspace({
       setSubmittedResult(null);
       setActiveAttempt(session);
       setAnswers(session.answers ?? {});
+      setEssayPhotos(session.essayPhotoUrls ?? []);
+      setIsUploadingEssay(false);
+      setShowMobilePdfInPhase2(false);
     } catch {
       if (mountedRef.current) {
         setStartError("Không thể kết nối máy chủ để bắt đầu làm bài.");
@@ -1071,14 +1117,51 @@ export function ExamRoomWorkspace({
         }
         className="flex flex-col gap-4 lg:flex-row lg:items-start lg:gap-0"
       >
-        <div className="w-full lg:w-[var(--exam-left-width)] lg:shrink-0">
-          <ExamPdfViewerPane
-            title={access.title}
-            examPdfUrl={access.examPdfUrl}
-            availability={access.availability}
-            openAt={access.openAt}
-            isResizing={isResizing}
-          />
+        <div
+          className={`w-full lg:w-[var(--exam-left-width)] lg:shrink-0 ${
+            isPhase2Essay ? "order-2 lg:order-1" : ""
+          }`}
+        >
+          {isPhase2Essay ? (
+            <div className="mb-3 lg:hidden">
+              <button
+                type="button"
+                onClick={() => setShowMobilePdfInPhase2((prev) => !prev)}
+                aria-expanded={showMobilePdfInPhase2}
+                className="flex min-h-[48px] w-full items-center justify-between gap-2 rounded-xl border border-[#E4E3DD] bg-white px-4 py-2.5 text-sm font-semibold text-[#18181B] transition-colors hover:bg-[#F2F0EA]"
+              >
+                <span className="flex items-center gap-2">
+                  <FileText className="h-4 w-4 text-[#1D4ED8]" />
+                  <span>
+                    {showMobilePdfInPhase2
+                      ? "Thu gọn đề thi"
+                      : "Xem lại đề thi (Phần IV)"}
+                  </span>
+                </span>
+                {showMobilePdfInPhase2 ? (
+                  <ChevronUp className="h-4 w-4 text-[#52525B]" />
+                ) : (
+                  <ChevronDown className="h-4 w-4 text-[#52525B]" />
+                )}
+              </button>
+            </div>
+          ) : null}
+
+          <div
+            className={
+              isPhase2Essay && !showMobilePdfInPhase2
+                ? "hidden lg:block"
+                : "block"
+            }
+          >
+            <ExamPdfViewerPane
+              title={access.title}
+              examPdfUrl={access.examPdfUrl}
+              availability={access.availability}
+              openAt={access.openAt}
+              isResizing={isResizing}
+            />
+          </div>
         </div>
 
         <div
@@ -1091,12 +1174,18 @@ export function ExamRoomWorkspace({
           aria-valuenow={Math.round(leftPaneWidthPct)}
           onPointerDown={handleSeparatorPointerDown}
           onKeyDown={handleSeparatorKeyDown}
-          className="hidden lg:flex lg:w-3 lg:shrink-0 lg:cursor-col-resize lg:select-none lg:items-center lg:justify-center lg:self-stretch lg:rounded-md lg:text-[#52525B] hover:lg:bg-[#E4E3DD]/70 focus-visible:outline-2 focus-visible:outline-[#1D4ED8]"
+          className={`hidden lg:flex lg:w-3 lg:shrink-0 lg:cursor-col-resize lg:select-none lg:items-center lg:justify-center lg:self-stretch lg:rounded-md lg:text-[#52525B] hover:lg:bg-[#E4E3DD]/70 focus-visible:outline-2 focus-visible:outline-[#1D4ED8] ${
+            isPhase2Essay ? "lg:order-2" : ""
+          }`}
         >
           <GripVertical className="h-4 w-4" />
         </div>
 
-        <div className="w-full min-w-0 lg:flex-1">
+        <div
+          className={`w-full min-w-0 lg:flex-1 ${
+            isPhase2Essay ? "order-1 lg:order-3" : ""
+          }`}
+        >
           <AnswerSheetPane
             questionsSchema={access.questionsSchema}
             answers={answers}
@@ -1104,6 +1193,25 @@ export function ExamRoomWorkspace({
             onChangePart1={handleChangePart1}
             onChangePart2={handleChangePart2}
             onChangePart3={handleChangePart3}
+            part4Slot={
+              activeAttempt.hasPart4 &&
+              (activeAttempt.status === "IN_PROGRESS" ||
+                activeAttempt.status === "MCQ_LOCKED_UPLOADING_ESSAY") ? (
+                <EssayPhotoUploader
+                  attemptId={activeAttempt.id}
+                  status={activeAttempt.status}
+                  photos={essayPhotos}
+                  isSubmitting={isSubmitting}
+                  isAutoTransitioning={isAutoTransitioning}
+                  remainingMs={remainingMs}
+                  onPhotosChange={handleEssayPhotosChange}
+                  onBeginCameraExemption={antiCheat.beginCameraExemption}
+                  onEndCameraExemption={antiCheat.endCameraExemption}
+                  onUploadingStateChange={setIsUploadingEssay}
+                  onRequestSubmit={handlePrimarySubmitTrigger}
+                />
+              ) : undefined
+            }
           />
         </div>
       </div>
@@ -1113,7 +1221,9 @@ export function ExamRoomWorkspace({
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-3">
           <div className="min-w-0">
             <p className="tabular-nums text-sm font-semibold text-[#18181B]">
-              Đã làm {objectiveProgress.answered}/{objectiveProgress.total} câu
+              {isPhase2Essay
+                ? `Đã tải ${essayPhotos.length}/${MAX_ESSAY_PHOTOS} ảnh tự luận`
+                : `Đã làm ${objectiveProgress.answered}/${objectiveProgress.total} câu`}
             </p>
             {activeAttempt.mode === "TIMED_EXAM" && remainingMs !== null ? (
               <p
@@ -1127,9 +1237,12 @@ export function ExamRoomWorkspace({
               >
                 {isPhase2Essay ? "Tự luận còn " : "Còn "}
                 {formatCountdownMs(remainingMs)}
+                {isUploadingEssay ? " · Đang tải ảnh..." : ""}
               </p>
             ) : (
-              <p className="text-xs text-[#52525B]">Luyện tập tự do</p>
+              <p className="text-xs text-[#52525B]">
+                {isUploadingEssay ? "Đang tải ảnh tự luận..." : "Luyện tập tự do"}
+              </p>
             )}
           </div>
 
@@ -1183,11 +1296,41 @@ export function ExamRoomWorkspace({
                 : "Xác nhận nộp bài thi?"}
             </h2>
 
-            <div className="mt-2.5 space-y-2 text-sm text-[#52525B]">
+            <div className="mt-2.5 space-y-2.5 text-sm text-[#52525B]">
+              {isUploadingEssay ? (
+                <div
+                  role="alert"
+                  className="flex items-start gap-2 rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-3 py-2.5 text-xs font-medium text-[#B91C1C]"
+                >
+                  <Loader2 className="mt-0.5 h-4 w-4 shrink-0 animate-spin" />
+                  <p>
+                    Ảnh bài làm Tự luận đang được tải lên máy chủ. Vui lòng đợi quá trình tải hoàn tất trước khi xác nhận nộp bài.
+                  </p>
+                </div>
+              ) : null}
+
               {isPhase2Essay ? (
-                <p>
-                  Phần Trắc nghiệm đã được khóa và chấm. Bạn chắc chắn muốn kết thúc lượt thi và nộp bài ngay bây giờ?
-                </p>
+                <>
+                  <p className="tabular-nums">
+                    Phần Trắc nghiệm đã được khóa và chấm. Bạn đã đính kèm{" "}
+                    <span className="font-semibold text-[#18181B]">
+                      {essayPhotos.length}/{MAX_ESSAY_PHOTOS}
+                    </span>{" "}
+                    ảnh bài làm Tự luận.
+                  </p>
+                  {essayPhotos.length === 0 ? (
+                    <div className="flex items-start gap-2 rounded-lg border border-[#FDE68A] bg-[#FFFBEB] px-3 py-2.5 text-xs font-medium text-[#B45309]">
+                      <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                      <p>
+                        Bạn chưa đính kèm ảnh bài làm Tự luận nào. Sau khi nộp, bạn không thể tải bổ sung ảnh cho lượt làm bài này.
+                      </p>
+                    </div>
+                  ) : (
+                    <p>
+                      Bạn chắc chắn muốn kết thúc lượt thi và nộp bài ngay bây giờ?
+                    </p>
+                  )}
+                </>
               ) : (
                 <>
                   <p className="tabular-nums">
@@ -1195,13 +1338,30 @@ export function ExamRoomWorkspace({
                     <span className="font-semibold text-[#18181B]">
                       {objectiveProgress.answered}/{objectiveProgress.total}
                     </span>{" "}
-                    câu Trắc nghiệm.
+                    câu Trắc nghiệm
+                    {activeAttempt.hasPart4 ? (
+                      <>
+                        {" · "}
+                        <span className="font-semibold text-[#18181B]">
+                          {essayPhotos.length}/{MAX_ESSAY_PHOTOS}
+                        </span>{" "}
+                        ảnh Tự luận
+                      </>
+                    ) : null}
+                    .
                   </p>
                   {unansweredCount > 0 ? (
                     <div className="flex items-start gap-2 rounded-lg border border-[#FDE68A] bg-[#FFFBEB] px-3 py-2.5 text-xs font-medium text-[#B45309]">
                       <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
                       <p className="tabular-nums">
                         Còn {unansweredCount} câu chưa chọn đáp án (hoặc chưa chọn đủ 4 ý Đúng/Sai). Sau khi nộp, bạn không thể sửa lại lượt làm bài này.
+                      </p>
+                    </div>
+                  ) : activeAttempt.hasPart4 && essayPhotos.length === 0 ? (
+                    <div className="flex items-start gap-2 rounded-lg border border-[#FDE68A] bg-[#FFFBEB] px-3 py-2.5 text-xs font-medium text-[#B45309]">
+                      <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                      <p>
+                        Đề thi có Phần IV Tự luận nhưng bạn chưa tải ảnh bài làm nào. Nếu nộp ngay, phần Tự luận sẽ không có ảnh đính kèm.
                       </p>
                     </div>
                   ) : (
@@ -1224,9 +1384,9 @@ export function ExamRoomWorkspace({
               </button>
               <button
                 type="button"
-                disabled={isSubmitting || isAutoTransitioning}
+                disabled={isSubmitting || isAutoTransitioning || isUploadingEssay}
                 onClick={() => void handleConfirmSubmit()}
-                className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-[#1D4ED8] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#1E40AF] disabled:opacity-60 sm:min-h-[38px]"
+                className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-[#1D4ED8] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#1E40AF] disabled:cursor-not-allowed disabled:opacity-60 sm:min-h-[38px]"
               >
                 {isSubmitting || isAutoTransitioning ? (
                   <Loader2 className="h-4 w-4 animate-spin" />
@@ -1234,11 +1394,13 @@ export function ExamRoomWorkspace({
                   <Send className="h-4 w-4" />
                 )}
                 <span>
-                  {isAutoTransitioning
-                    ? "Đang chuyển pha..."
-                    : isSubmitting
-                      ? "Đang nộp bài..."
-                      : "Xác nhận nộp bài"}
+                  {isUploadingEssay
+                    ? "Đang tải ảnh..."
+                    : isAutoTransitioning
+                      ? "Đang chuyển pha..."
+                      : isSubmitting
+                        ? "Đang nộp bài..."
+                        : "Xác nhận nộp bài"}
                 </span>
               </button>
             </div>

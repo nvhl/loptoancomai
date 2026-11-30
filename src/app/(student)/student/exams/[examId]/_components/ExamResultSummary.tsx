@@ -12,14 +12,17 @@ import {
   Film,
   Loader2,
   Lock,
+  MessageSquareText,
   RotateCcw,
   XCircle,
+  ZoomIn,
 } from "lucide-react";
 import type { ObjectiveGradingItemResult } from "@/modules/exams/grading";
 import type {
   ExamAnswerKey,
   StudentAnswersPayload,
 } from "@/modules/exams/schema";
+import { EssayPhotoLightbox } from "@/app/(student)/student/exams/[examId]/_components/EssayPhotoUploader";
 import {
   type AttemptsListClientDto,
   type SolutionRevealAccessClientDto,
@@ -164,9 +167,15 @@ export function ExamResultSummary({
   onRetry,
 }: ExamResultSummaryProps) {
   const [showSolutionPdf, setShowSolutionPdf] = useState(false);
+  const [essayLightboxIndex, setEssayLightboxIndex] = useState<number | null>(
+    null
+  );
 
   const { attempt, grading, attemptProgress, reveal } = submittedResult;
   const isWaitingEssay = attempt.status === "WAITING_ESSAY";
+  const isEssayGraded =
+    attempt.status === "GRADED" ||
+    (!isWaitingEssay && attempt.essayScore !== null);
   const canRetry =
     attemptsList.remainingAttempts > 0 && access.availability === "OPEN";
   const backHref = classGroupId
@@ -300,9 +309,9 @@ export function ExamResultSummary({
           ) : null}
         </div>
 
-        {attempt.teacherComment ? (
+        {!grading.hasPart4 && attempt.teacherComment ? (
           <div className="border-t border-[#E4E3DD] bg-[#F2F0EA]/60 px-5 py-3 text-sm text-[#18181B]">
-            <span className="font-semibold">Nhận xét của giáo viên: </span>
+            <span className="font-semibold">Lời phê của cô: </span>
             <span>{attempt.teacherComment}</span>
           </div>
         ) : null}
@@ -353,6 +362,145 @@ export function ExamResultSummary({
           </div>
         ) : null}
       </section>
+
+      {grading.hasPart4 ? (
+        <section className="overflow-hidden rounded-xl border border-[#E4E3DD] bg-white">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E4E3DD] px-5 py-3.5">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <h2 className="text-base font-semibold tracking-[-0.01em] text-[#18181B]">
+                Phần IV · Tự luận
+              </h2>
+              {isWaitingEssay || !isEssayGraded ? (
+                <span className="inline-flex items-center gap-1 rounded-md border border-[#FDE68A] bg-[#FFFBEB] px-2.5 py-0.5 text-xs font-medium text-[#B45309]">
+                  <Clock className="h-3.5 w-3.5" />
+                  <span>Đang chờ cô chấm tự luận</span>
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1 rounded-md border border-[#A7F3D0] bg-[#ECFDF5] px-2.5 py-0.5 text-xs font-medium text-[#047857]">
+                  <CheckCircle2 className="h-3.5 w-3.5" />
+                  <span>Đã chấm tự luận</span>
+                </span>
+              )}
+            </div>
+
+            <span className="tabular-nums font-mono text-sm font-semibold text-[#18181B]">
+              {attempt.essayScore !== null
+                ? `${formatExamScore(attempt.essayScore)}/${formatExamScore(grading.maxEssayScore)}đ`
+                : `—/${formatExamScore(grading.maxEssayScore)}đ`}
+            </span>
+          </div>
+
+          <div className="space-y-4 p-5">
+            {access.questionsSchema.part4.length > 0 ? (
+              <div className="divide-y divide-[#E4E3DD] rounded-lg border border-[#E4E3DD] bg-[#F8F7F4]/60">
+                {access.questionsSchema.part4.map((question) => {
+                  const key = String(question.questionNumber);
+                  const rawScore = attempt.essayScores?.[key];
+                  const hasQuestionScore =
+                    typeof rawScore === "number" && Number.isFinite(rawScore);
+
+                  return (
+                    <div
+                      key={key}
+                      className="flex flex-col gap-1.5 px-4 py-3 sm:flex-row sm:items-center sm:justify-between"
+                    >
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold text-[#18181B]">
+                          Câu {question.questionNumber}
+                          {question.title ? `: ${question.title}` : ""}
+                        </p>
+                      </div>
+
+                      <div className="tabular-nums shrink-0 font-mono text-sm font-semibold">
+                        {hasQuestionScore ? (
+                          <span className="text-[#18181B]">
+                            {formatExamScore(rawScore)} /{" "}
+                            {formatExamScore(question.maxScore)} đ
+                          </span>
+                        ) : (
+                          <span className="font-sans text-xs font-medium text-[#B45309]">
+                            Đang chờ chấm{" "}
+                            <span className="font-mono text-[#52525B]">
+                              (/ {formatExamScore(question.maxScore)} đ)
+                            </span>
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : null}
+
+            {attempt.teacherComment && attempt.teacherComment.trim() ? (
+              <div className="rounded-lg border border-[#BFDBFE] bg-[#EFF6FF]/60 p-4">
+                <div className="flex items-center gap-2 text-xs font-semibold text-[#1D4ED8]">
+                  <MessageSquareText className="h-4 w-4 shrink-0" />
+                  <span>Lời phê của cô</span>
+                </div>
+                <p className="mt-1.5 whitespace-pre-line text-sm leading-relaxed text-[#18181B]">
+                  {attempt.teacherComment}
+                </p>
+              </div>
+            ) : null}
+
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-xs font-semibold text-[#52525B]">
+                  Ảnh bài làm đã nộp
+                </h3>
+                <span className="tabular-nums text-xs font-medium text-[#52525B]">
+                  {attempt.essayPhotoUrls.length} ảnh
+                </span>
+              </div>
+
+              {attempt.essayPhotoUrls.length === 0 ? (
+                <p className="rounded-lg border border-[#E4E3DD] bg-[#F8F7F4] px-4 py-3 text-sm text-[#52525B]">
+                  Bạn chưa tải lên ảnh bài làm tự luận cho lượt thi này.
+                </p>
+              ) : (
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4">
+                  {attempt.essayPhotoUrls.map((photo, index) => (
+                    <button
+                      key={photo.key}
+                      type="button"
+                      onClick={() => setEssayLightboxIndex(index)}
+                      aria-label={`Xem phóng to ảnh bài làm tự luận ${index + 1}`}
+                      className="group overflow-hidden rounded-lg border border-[#E4E3DD] bg-[#F8F7F4] text-left focus-visible:outline-2 focus-visible:outline-[#1D4ED8]"
+                    >
+                      <div className="relative aspect-[4/3] w-full overflow-hidden bg-white">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={photo.url}
+                          alt={`Bài tự luận trang ${index + 1}`}
+                          loading="lazy"
+                          className="h-full w-full object-cover transition-transform duration-150 group-hover:scale-[1.02]"
+                        />
+                        <span className="pointer-events-none absolute right-2 bottom-2 inline-flex h-7 w-7 items-center justify-center rounded-md bg-[#18181B]/70 text-white opacity-90">
+                          <ZoomIn className="h-3.5 w-3.5" />
+                        </span>
+                      </div>
+                      <div className="border-t border-[#E4E3DD] bg-white px-2.5 py-1.5">
+                        <span className="tabular-nums text-xs font-medium text-[#52525B]">
+                          Ảnh {index + 1}
+                        </span>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+
+          <EssayPhotoLightbox
+            photos={attempt.essayPhotoUrls}
+            activeIndex={essayLightboxIndex}
+            onChangeIndex={setEssayLightboxIndex}
+            onClose={() => setEssayLightboxIndex(null)}
+            titlePrefix="Ảnh bài tự luận đã nộp"
+          />
+        </section>
+      ) : null}
 
       <section className="overflow-hidden rounded-xl border border-[#E4E3DD] bg-white">
         <div className="flex items-center justify-between border-b border-[#E4E3DD] px-5 py-3.5">

@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Info, Lock } from "lucide-react";
 import {
   MAX_SHORT_ANSWER_LENGTH,
@@ -41,12 +41,41 @@ export function AnswerSheetPane({
   onChangePart3,
   part4Slot,
 }: AnswerSheetPaneProps) {
-  const [activeTab, setActiveTab] = useState<PartTabKey>("ALL");
+  const hasPart4 = questionsSchema.part4.length > 0;
+  const shouldFocusPart4 = isMcqLocked && hasPart4;
+  const [activeTab, setActiveTab] = useState<PartTabKey>(() =>
+    shouldFocusPart4 ? "PART4" : "ALL"
+  );
+  const prevShouldFocusPart4Ref = useRef(shouldFocusPart4);
+
+  useEffect(() => {
+    if (shouldFocusPart4 && !prevShouldFocusPart4Ref.current) {
+      setActiveTab("PART4");
+    } else if (
+      !shouldFocusPart4 &&
+      prevShouldFocusPart4Ref.current &&
+      activeTab === "PART4" &&
+      !hasPart4
+    ) {
+      setActiveTab("ALL");
+    }
+    prevShouldFocusPart4Ref.current = shouldFocusPart4;
+  }, [shouldFocusPart4, hasPart4, activeTab]);
 
   const availableTabs = useMemo(() => {
-    const tabs: Array<{ key: PartTabKey; label: string }> = [
-      { key: "ALL", label: "Tất cả" },
-    ];
+    const part4Tab =
+      questionsSchema.part4.length > 0
+        ? {
+            key: "PART4" as const,
+            label: `Phần IV (${questionsSchema.part4.length})`,
+          }
+        : null;
+
+    const tabs: Array<{ key: PartTabKey; label: string }> = [];
+    if (shouldFocusPart4 && part4Tab) {
+      tabs.push(part4Tab);
+    }
+    tabs.push({ key: "ALL", label: "Tất cả" });
     if (questionsSchema.part1.length > 0) {
       tabs.push({
         key: "PART1",
@@ -65,14 +94,11 @@ export function AnswerSheetPane({
         label: `Phần III (${questionsSchema.part3.length})`,
       });
     }
-    if (questionsSchema.part4.length > 0) {
-      tabs.push({
-        key: "PART4",
-        label: `Phần IV (${questionsSchema.part4.length})`,
-      });
+    if (!shouldFocusPart4 && part4Tab) {
+      tabs.push(part4Tab);
     }
     return tabs;
-  }, [questionsSchema]);
+  }, [questionsSchema, shouldFocusPart4]);
 
   const showPart1 =
     questionsSchema.part1.length > 0 &&
@@ -134,7 +160,9 @@ export function AnswerSheetPane({
 
       {isMcqLocked ? (
         <div className="border-b border-[#FDE68A] bg-[#FFFBEB] px-4 py-2.5 text-xs font-medium text-[#B45309]">
-          Phần Trắc nghiệm (Phần I–III) đã khóa. Mọi nút chọn và ô nhập đều không thể chỉnh sửa.
+          {hasPart4
+            ? "Phần Trắc nghiệm (Phần I–III) đã khóa. Vui lòng chụp và tải ảnh bài làm Phần IV bên dưới trước khi hoàn tất nộp bài."
+            : "Phần Trắc nghiệm (Phần I–III) đã khóa. Mọi nút chọn và ô nhập đều không thể chỉnh sửa."}
         </div>
       ) : null}
 
