@@ -23,6 +23,11 @@ export interface SolutionRevealAccessClientDto {
   reason: SolutionRevealReason;
 }
 
+export interface EssayPhotoUrlClientDto {
+  key: string;
+  url: string;
+}
+
 export interface StudentExamSafeAccessClientDto {
   id: string;
   title: string;
@@ -66,6 +71,8 @@ export interface ExamAttemptSessionClientDto {
   submittedAt: string | null;
   updatedAt: string;
   answers: StudentAnswersPayload;
+  essayPhotoKeys: string[];
+  essayPhotoUrls: EssayPhotoUrlClientDto[];
   autoScore: number | null;
   essayScore: number | null;
   totalScore: number | null;
@@ -93,6 +100,9 @@ export interface SubmittedAttemptResultClientDto {
     mcqLockedAt: string | null;
     submittedAt: string | null;
     answers: StudentAnswersPayload;
+    essayPhotoKeys: string[];
+    essayPhotoUrls: EssayPhotoUrlClientDto[];
+    essayScores: Record<string, number> | null;
     autoScore: number | null;
     essayScore: number | null;
     totalScore: number | null;
@@ -381,6 +391,31 @@ export function shouldUsePhase2LockTransition(input: {
     input.hasPart4 &&
     input.essayUploadGraceMinutes > 0
   );
+}
+
+/**
+ * Return true only when an incoming server `essayPhotoUrls` snapshot belongs to the
+ * active attempt and no local essay upload/delete started or completed after the
+ * request was dispatched.
+ */
+export function shouldApplyServerEssayPhotosSnapshot(input: {
+  expectedAttemptId: string | null;
+  incomingAttemptId: string | null;
+  epochAtRequestStart: number;
+  currentEpoch: number;
+  isMutationInFlight: boolean;
+}): boolean {
+  if (
+    !input.expectedAttemptId ||
+    !input.incomingAttemptId ||
+    input.expectedAttemptId !== input.incomingAttemptId
+  ) {
+    return false;
+  }
+  if (input.isMutationInFlight) {
+    return false;
+  }
+  return input.currentEpoch === input.epochAtRequestStart;
 }
 
 export async function extractExamApiError(

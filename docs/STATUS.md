@@ -1,7 +1,7 @@
 # Project Status
 
-- **Current Phase:** Phase 4B — Upload ảnh Tự luận WebP & Giao diện Cô Chấm 3 Cột (`Plan ready`)
-- **Status:** Phase 4A đã merge hoàn tất vào `main` (`27/27` test files, `235/235` tests pass; `tsc` 0 errors; `next build --turbopack` exited 0); sẵn sàng triển khai Phase 4B
+- **Current Phase:** Phase 4 — Phòng thi 2 khung, Upload ảnh Tự luận & Cô chấm 3 cột (`Hoàn tất`) · Sẵn sàng lập kế hoạch Phase 5
+- **Status:** Phase 4 (4A + 4B) đã hoàn tất đầy đủ (`31/31` test files, `275/275` tests pass; `tsc` 0 errors; `next build --turbopack` exited 0); sẵn sàng lập kế hoạch & triển khai Phase 5
 - **Last Updated:** 2026-11-30
 
 ## Lộ trình Tổng quan
@@ -9,15 +9,28 @@
 - [x] **Phase 1.5:** Multi-Tenant Isolation (Custom Domain, Subdomain, `/t/[slug]`, `tenantId` trên User/Session/R2) và cổng `/super-admin`
 - [x] **Phase 2:** Khóa học (`Course`), Lớp/Ca (`ClassGroup`), Mã lớp, Import Excel, Cây Học liệu (`Term -> Chapter -> Lesson`) và cổng học tập (`/admin/courses`, `/student`)
 - [x] **Phase 3:** Tạo đề PDF, Regex đáp án, Bộ chấm điểm GDPT 2018, Ngưỡng đạt `ON_PASS_OR_MAX_ATTEMPTS` & Đề thi thử Freemium
-- [ ] **Phase 4:** Phòng thi 2 khung, Đồng hồ 2 pha, Nút `±` Phần III, Thanh tiến độ dính đáy mobile, Chống gian lận & Chấm tự luận *(Phase 4A hoàn tất; còn Phase 4B cho upload ảnh Phần IV & chấm tự luận 3 cột)*
+- [x] **Phase 4:** Phòng thi 2 khung, Đồng hồ 2 pha, Nút `±` Phần III, Thanh tiến độ dính đáy mobile, Chống gian lận, Upload ảnh Tự luận WebP & Giao diện Cô chấm 3 cột *(Phase 4A + Phase 4B hoàn tất)*
 - [ ] **Phase 5:** Học phí VietQR đa tài khoản và Khóa/Mở học liệu
 - [ ] **Phase 5.5:** Điểm danh Lớp Offline (`ClassSession` / `AttendanceRecord`), Lịch học tuần & Quản lý Chuyên cần
 - [ ] **Phase 6:** Thương hiệu Cô giáo (KPI, Lịch học, Bảng vàng che tên, Bảng tin, QR Zalo/Map), Đề thi thử Freemium, Tiến bộ HS, Phiếu điểm Zalo, Excel & Docker VPS
 
-## Kết quả Kiểm thử hiện tại (Phase 4A)
-- `npm test`: **27/27 files, 235/235 tests passed** (PGlite socket PostgreSQL)
+## Kết quả Kiểm thử hiện tại (Phase 4 hoàn tất — 4A + 4B)
+- `npm test`: **31/31 files, 275/275 tests passed** (PGlite socket PostgreSQL)
 - `npx tsc --noEmit`: **0 errors**
-- `npm run build`: **`next build --turbopack` exited 0** (`.next/standalone` generated; routes mới: `/student/exams/[examId]`, `/api/student/exams/[examId]/attempts`, `/api/student/attempts/[attemptId]/draft`, `/api/student/attempts/[attemptId]/lock-mcq`, `/api/student/attempts/[attemptId]/submit`, `/api/student/attempts/[attemptId]/tab-event`)
+- `npm run build`: **`next build --turbopack` exited 0** (`.next/standalone` generated; routes mới Phase 4B: `/admin/exams/[examId]/grading`, `/api/student/attempts/[attemptId]/essays`, `/api/admin/exams/[examId]/submissions`, `/api/admin/exams/[examId]/submissions/[attemptId]/grade`)
+
+## Key Module Exports (Phase 4B)
+- `src/modules/exams/essay-grading.ts`: `MAX_ESSAY_PHOTOS`, `MAX_TEACHER_COMMENT_LENGTH`, `TeacherSubmissionStatusFilter`, `StudentAttemptEssayPhotosResult`, `TeacherSubmissionExamSummaryDto`, `TeacherSubmissionStudentDto`, `TeacherSubmissionClassGroupDto`, `TeacherSubmissionSummaryDto`, `TeacherExamSubmissionsListDto`, `TeacherSubmissionDetailDto`, `getStudentAttemptEssayPhotoUrls`, `updateStudentAttemptEssayPhotos`, `listTeacherExamSubmissions`, `getTeacherSubmissionDetail`, `gradeTeacherEssaySubmission`, `signEssayPhotoUrlsForTenant`
+- `src/modules/exams/attempts.ts` *(cập nhật Phase 4B)*: trả thêm `essayPhotoKeys`, `essayPhotoUrls`, `essayScores`, `teacherComment` qua `ExamAttemptSessionDto`, `SubmittedAttemptResultDto`, `startOrResumeExamAttempt`, `submitExamAttempt`, `getStudentExamAttemptDetail`
+- `src/modules/exams/service.ts` *(cập nhật Phase 4B)*: `signEssayPhotoUrlsForTenant`, cùng `waitingEssayCount` trên `TeacherExamSummary` (`listTeacherExams`) và `TeacherExamDetail` (`getTeacherExamDetail`)
+- `src/lib/image-compress.ts`: `DEFAULT_ESSAY_MAX_DIMENSION` (1800px), `DEFAULT_ESSAY_MAX_BYTES` (2MB), `CompressEssayImageOptions`, `computeScaledDimensions`, `compressEssayImageToWebP` (EXIF-safe orientation + WebP/JPEG adaptive compression)
+- Phase 4B API & UI:
+  - `/api/student/attempts/[attemptId]/essays` (`PUT`)
+  - `/api/admin/exams/[examId]/submissions` (`GET`)
+  - `/api/admin/exams/[examId]/submissions/[attemptId]/grade` (`GET`, `PATCH`)
+  - `/student/exams/[examId]`: `EssayPhotoUploader` (gắn qua `part4Slot`, kích hoạt `beginCameraExemption` / `endCameraExemption`), `ExamResultSummary` (hiển thị bảng điểm chi tiết từng câu Phần IV, ảnh bài làm đã nộp & lời phê cô giáo)
+  - `/admin/exams` & `/admin/exams/[examId]`: nút *"Chấm bài"* / *"Chấm bài & Tự luận"* kèm huy hiệu `{waitingEssayCount} chờ`
+  - `/admin/exams/[examId]/grading`: `AdminShellFrame` mở rộng `max-w-[1600px]`, `EssayGradingWorkspace` (3 cột, lọc trạng thái/lớp/tìm kiếm, guard stale fetch, *"Lưu điểm"* & *"Lưu & Chuyển bài tiếp"*) + `EssayImageCanvas` (dải ảnh `1..10`, phóng to/thu nhỏ/vừa khung, kéo rê ảnh, xoay 90° giữ góc riêng từng trang, phím tắt `←`/`→`/`R`/`+`/`-`/`0`)
 
 ## Key Module Exports (Phase 4A)
 - `src/modules/exams/student-context.ts`: `OPEN_ATTEMPT_STATUSES`, `FINISHED_ATTEMPT_STATUSES`, `resolveStudentExamContext`, `verifyActiveStudentInTenant`, `normalizeQuestionsSchemaFromDb`, `normalizeAnswerKeyFromDb`
@@ -31,7 +44,7 @@
   - `/api/student/attempts/[attemptId]/submit` (`POST`)
   - `/api/student/attempts/[attemptId]/tab-event` (`POST`)
   - `/student/classes/[classGroupId]`: mục *"Đề luyện tập & Kiểm tra"* trong bài học dẫn thẳng sang phòng thi
-  - `/student/exams/[examId]`: `ExamRoomWorkspace` (bố cục 2 cột kéo thả PC / dính đáy mobile), `useTwoTierExamDraft` (`localStorage` 0ms + sync 45s), `useAntiCheatMonitor` (`beginCameraExemption` 90s / `endCameraExemption`), `ExamPdfViewerPane`, `AnswerSheetPane` (nút `±` Phần III & `part4Slot` chờ Phase 4B), `ExamTimerBar` (đồng hồ 2 pha + jitter `0–8s`), `ExamResultSummary` (strict solution reveal gate)
+  - `/student/exams/[examId]`: `ExamRoomWorkspace` (bố cục 2 cột kéo thả PC / dính đáy mobile), `useTwoTierExamDraft` (`localStorage` 0ms + sync 45s), `useAntiCheatMonitor` (`beginCameraExemption` 90s / `endCameraExemption`), `ExamPdfViewerPane`, `AnswerSheetPane` (nút `±` Phần III & `part4Slot`), `ExamTimerBar` (đồng hồ 2 pha + jitter `0–8s`), `ExamResultSummary` (strict solution reveal gate)
 
 ## Key Module Exports (Phase 3)
 - `src/modules/exams/domain-errors.ts` & `src/modules/exams/errors.ts`: `ExamError`, `ExamNotFoundError`, `ExamAccessError`, `ExamValidationError`, `examErrorResponse`
@@ -44,7 +57,7 @@
 
 ## Key Module Exports (Phase 2)
 - `src/modules/tenant/api-auth.ts`: `requireTenantApiSession`, `requireTeacherApiSession`, `courseErrorResponse`, `parseJsonBody`, `TenantApiSessionContext`
-- `src/modules/courses/errors.ts` & `admin-http.ts`: `CourseError`, `CourseNotFoundError`, `CourseAccessError`, `CourseValidationError`, `courseErrorResponse`, `parseRequiredJson`, `parseOptionalJson`
+- `src/modules/courses/errors.ts` & `src/modules/courses/admin-http.ts`: `CourseError`, `CourseNotFoundError`, `CourseAccessError`, `CourseValidationError`, `courseErrorResponse`, `parseRequiredJson`, `parseOptionalJson`
 - `src/modules/courses/service.ts`: `slugifyVietnamese`, `normalizeJoinCode`, `createCourse`, `listTeacherCourses`, `getTeacherCourseDetail`, `updateCourse`, `createClassGroup`, `updateClassGroup`
 - `src/modules/courses/roster.ts`, `youtube.ts`, `curriculum.ts`: `joinClassByCode`, `importStudentsFromExcelBuffer`, `extractYoutubeVideoId`, `buildYoutubeEmbedUrl`, CRUD cây học liệu & `getAuthorizedLessonDocumentUrl`
 
@@ -63,7 +76,7 @@ npm test           # Chạy toàn bộ Vitest suite
 npm run build      # Build production standalone (--turbopack)
 ```
 
-## Prompt bắt đầu Phase 4B trong session chat mới
+## Prompt bắt đầu Phase 5 trong session chat mới
 ```text
-Đọc AGENTS.md, docs/STATUS.md, docs/superpowers/plans/2026-11-30-phase-4b-essay-upload-and-teacher-grading.md và Mục 5.0, 5.5, 5.6 trong docs/superpowers/specs/2026-11-29-web-cham-bai-design.md. Hãy dùng skill subagent-driven-development để thực thi lần lượt từng Task của Phase 4B (API upload tối đa 10 ảnh Tự luận R2 prefix tenants/<tenantId>/essays/, helper nén WebP EXIF-safe tối đa 1800px, kết nối part4Slot + beginCameraExemption/endCameraExemption trên phòng thi học sinh, API & giao diện cô chấm tự luận 3 cột /admin/exams/[examId]/grading, và hiển thị điểm/lời phê tự luận), đảm bảo mọi dữ liệu khóa chặt theo tenantId và tuân thủ Rule #9 (impeccable, ui-ux-pro-max, design-taste-frontend) cho toàn bộ giao diện mới.
+Đọc AGENTS.md, docs/STATUS.md và Mục 5.0, 5.2, 5.4 trong docs/superpowers/specs/2026-11-29-web-cham-bai-design.md. Hãy dùng skill writing-plans để lập kế hoạch triển khai chi tiết Phase 5: Học phí Bán tự động VietQR đa tài khoản Ngân hàng (`BankAccount` với `FIXED` / `ROTATE_BY_CAP` và `monthlyTargetCap` + ghim `bankAccountId`/`qrPinnedAt`), Chu kỳ thu & Hóa đơn (`BillingCycle`, `TuitionInvoice` cho `FREE` / `ONE_TIME` / `MONTHLY` kèm `graceDays`), Upload ảnh bill WebP lên R2 (`tenants/<tenantId>/bills/`), bảng Duyệt học phí 1-click/hàng loạt & đánh dấu `PAID_OFFLINE`/`WAIVED`, cùng quy tắc Khóa/Mở học liệu & đặc cách `manualAccessUntil` / `isFreePreview` (Paywall cho cả Bài học, Tài liệu và Đề thi). Mọi dữ liệu khóa chặt theo `tenantId` và mọi UI mới phải tuân thủ Rule #9 (impeccable, ui-ux-pro-max, design-taste-frontend).
 ```

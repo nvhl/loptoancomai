@@ -57,6 +57,8 @@ function serializeAttemptSession(
 ): ExamAttemptSessionClientDto {
   return {
     ...dto,
+    essayPhotoKeys: dto.essayPhotoKeys,
+    essayPhotoUrls: dto.essayPhotoUrls,
     startedAt: dto.startedAt.toISOString(),
     mcqDeadlineAt: dto.mcqDeadlineAt ? dto.mcqDeadlineAt.toISOString() : null,
     essayDeadlineAt: dto.essayDeadlineAt
@@ -99,6 +101,9 @@ function serializeSubmittedResult(
     ...dto,
     attempt: {
       ...dto.attempt,
+      essayPhotoKeys: dto.attempt.essayPhotoKeys,
+      essayPhotoUrls: dto.attempt.essayPhotoUrls,
+      essayScores: dto.attempt.essayScores,
       startedAt: dto.attempt.startedAt.toISOString(),
       mcqDeadlineAt: dto.attempt.mcqDeadlineAt
         ? dto.attempt.mcqDeadlineAt.toISOString()

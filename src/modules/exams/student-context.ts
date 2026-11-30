@@ -27,6 +27,17 @@ import {
 
 const TENANT_ID_PATTERN = /^[A-Za-z0-9_-]+$/;
 
+export const UNSAFE_OBJECT_KEYS = new Set([
+  "__proto__",
+  "constructor",
+  "prototype",
+]);
+
+export interface EssayPhotoUrlDto {
+  key: string;
+  url: string;
+}
+
 export type ExamDbClient = PrismaClient | Prisma.TransactionClient;
 
 export const OPEN_ATTEMPT_STATUSES: AttemptStatus[] = [
@@ -174,6 +185,49 @@ export function normalizeAnswerKeyFromDb(raw: unknown): ExamAnswerKey {
         ? (obj.part3 as ExamAnswerKey["part3"])
         : {},
   };
+}
+
+/**
+ * Safely normalize persisted `essayPhotoKeysJson` from PostgreSQL into an
+ * ordered string array, discarding non-string or blank entries.
+ */
+export function normalizeEssayPhotoKeysFromDb(raw: unknown): string[] {
+  if (!Array.isArray(raw)) {
+    return [];
+  }
+  return raw.filter(
+    (item): item is string =>
+      typeof item === "string" && item.trim().length > 0
+  );
+}
+
+/**
+ * Safely parse persisted `essayScoresJson` into a finite numeric map keyed by
+ * question number, returning `null` when empty, missing, or malformed.
+ */
+export function normalizeEssayScoresFromDb(
+  raw: unknown
+): Record<string, number> | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return null;
+  }
+
+  const parsed: Record<string, number> = {};
+  let count = 0;
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (
+      UNSAFE_OBJECT_KEYS.has(key) ||
+      key.trim().length === 0 ||
+      typeof value !== "number" ||
+      !Number.isFinite(value)
+    ) {
+      continue;
+    }
+    parsed[key] = value;
+    count++;
+  }
+
+  return count > 0 ? parsed : null;
 }
 
 /**

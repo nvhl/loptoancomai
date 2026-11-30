@@ -8,6 +8,7 @@ import {
   isImageSheetUrl,
   isLocalDraftNewerThanServer,
   parseLocalExamDraft,
+  shouldApplyServerEssayPhotosSnapshot,
   shouldIgnoreExamPdfIframeBlur,
   shouldUsePhase2LockTransition,
   toggleShortAnswerSign,
@@ -234,6 +235,58 @@ describe("exam room client pure helpers", () => {
         visibilityState: "visible",
         activeElementTagName: null,
         isExamPdfFrame: false,
+      })
+    ).toBe(false);
+  });
+
+  it("blocks stale server essayPhotoUrls snapshots when an essay mutation completed or is in flight", () => {
+    expect(
+      shouldApplyServerEssayPhotosSnapshot({
+        expectedAttemptId: "att_1",
+        incomingAttemptId: "att_1",
+        epochAtRequestStart: 1,
+        currentEpoch: 1,
+        isMutationInFlight: false,
+      })
+    ).toBe(true);
+
+    expect(
+      shouldApplyServerEssayPhotosSnapshot({
+        expectedAttemptId: "att_1",
+        incomingAttemptId: "att_1",
+        epochAtRequestStart: 1,
+        currentEpoch: 2,
+        isMutationInFlight: false,
+      })
+    ).toBe(false);
+
+    expect(
+      shouldApplyServerEssayPhotosSnapshot({
+        expectedAttemptId: "att_1",
+        incomingAttemptId: "att_1",
+        epochAtRequestStart: 1,
+        currentEpoch: 1,
+        isMutationInFlight: true,
+      })
+    ).toBe(false);
+
+    expect(
+      shouldApplyServerEssayPhotosSnapshot({
+        expectedAttemptId: "att_2",
+        incomingAttemptId: "att_1",
+        epochAtRequestStart: 0,
+        currentEpoch: 0,
+        isMutationInFlight: false,
+      })
+    ).toBe(false);
+
+    expect(
+      shouldApplyServerEssayPhotosSnapshot({
+        expectedAttemptId: "att_1",
+        incomingAttemptId: null,
+        epochAtRequestStart: 0,
+        currentEpoch: 0,
+        isMutationInFlight: false,
       })
     ).toBe(false);
   });
