@@ -1,7 +1,7 @@
 # Project Status
 
-- **Current Phase:** Phase 6A — Trang chủ Thương hiệu Cô giáo, Bảng tin ảnh lớp & Kho đề thi thử Freemium (`Đang tích hợp & hardening Phase 5.5`)
-- **Status:** Đang tích hợp Phase 5.5 vào `main` (có Phase 5) và chạy kiểm chứng
+- **Current Phase:** Phase 6A — Trang chủ Thương hiệu Cô giáo, Bảng tin ảnh lớp & Kho đề thi thử Freemium
+- **Status:** Phase 5.5 đã hoàn tất, hardening & merge sạch vào `main` (sẵn sàng triển khai Phase 6A)
 - **Last Updated:** 2026-11-30
 
 ## Lộ trình Tổng quan
@@ -21,12 +21,13 @@
   - `dates.ts`: `VN_TIMEZONE`, `getTodayVnDateString`, `getCurrentVnMonthString`, `parseVnDateStringToDbDate`, `formatDbDateToVnString`, `formatVnDisplayDate`, `getMonthDateBounds`
   - `helpers.ts`: `EXCUSED_BREAKS_ABSENCE_STREAK`, `ATTENDED_STATUSES`, `isAttendedStatus`, `doesStatusBreakUnexcusedStreak`, `computeConsecutiveAbsences`, `summarizeMonthlyAttendance`, `formatZaloAttendanceReport`
   - `service.ts`: `openOrGetClassSession`, `listClassSessions`, `getClassSessionDetail`, `updateClassSession`, `updateAttendanceRecords`, `updateClassSessionMeta`, `getClassMonthlyAttendanceSummary`, `getStudentAttendanceHistory`
+- **Hardening sau rà soát PR #2 (tích hợp trên `main`):** Thống nhất `updateClassSession` bọc 1 `$transaction` + `pg_advisory_xact_lock` giữ nguyên cảnh báo vắng liên tiếp `>= 2` khi mới mở buổi điểm danh (`PRESENT` mặc định) và giới hạn streak theo mốc cuối tháng (`upToDate`), tích hợp kiểm tra Paywall học phí (`getStudentClassPaywallState` & `isFreePreview`) cho link bài học bù & lọc truy vấn `pendingMakeupLessons` ở DB, trả `sessionNote` trong `formatZaloAttendanceReport` và `/student`, chống stale fetch bằng `AbortController` + hàng đợi tuần tự hóa thao tác 1 chạm trên `SessionRollCallBoard`, thêm ô nhập `scheduleText` khi tạo ca học mới và ô nhập `note` buổi học, giữ nguyên `Paywall` badges ở `/student` và tab `Học phí` ở `AdminSidebarNav`.
 
-## Kết quả Kiểm thử hiện tại (Phase 5 hoàn tất trên `main`)
-- `npm test`: **36/36 files, 297/297 tests passed** (PGlite socket PostgreSQL)
+## Kết quả Kiểm thử hiện tại (Phase 5.5 hoàn tất & hardening trên `main`)
+- `npm test`: **39/39 files, 314/314 tests passed** (PGlite socket PostgreSQL)
 - `npx tsc --noEmit`: **0 errors**
-- `npm run build`: **`next build --turbopack` exited 0** (`.next/standalone` generated; routes mới Phase 5: `/admin/tuition`, `/student/tuition`, `/api/admin/bank-accounts`, `/api/admin/bank-accounts/[bankAccountId]`, `/api/admin/class-groups/[classGroupId]/billing-cycles`, `/api/admin/tuition/invoices`, `/api/admin/tuition/invoices/[invoiceId]`, `/api/admin/enrollments/[enrollmentId]/manual-access`, `/api/student/tuition/invoices`, `/api/student/tuition/invoices/[invoiceId]/qr`, `/api/student/tuition/invoices/[invoiceId]/receipt`)
-- **Hardening sau rà soát PR #1:** Xử lý sạch `TuitionPaymentRequiredError` ở `/student/exams/[examId]` để hiện lịch sử bài đã nộp + link `/student/tuition` (không 500, không lộ PDF/đáp án), giữ đề đã có lượt nộp trong `getStudentCourseCurriculum` kèm cờ `paywallLocked`, sửa `REJECTED` → `paymentStatus: "UNPAID"`, chặn truy thu đợt hết hạn trước `joinedAt`, lọc hóa đơn `ONE_TIME` theo `billingCycleId = null`, kiểm tra toàn bộ lớp `ACTIVE` của khóa khi mở đề không truyền `classGroupId`, bọc `$transaction` + advisory lock ở `submitTuitionReceipt` & `reopenTuitionInvoice`, chuẩn hóa Zod query, ưu tiên mặc định `PENDING_REVIEW` ở `/admin/tuition`, guard `AbortController` + vùng chạm `>= 44px` trên mobile.
+- `npm run build`: **`next build --turbopack` exited 0** (`.next/standalone` generated; routes mới Phase 5.5: `/admin/attendance`, `/api/admin/class-groups/[classGroupId]/sessions`, `/api/admin/attendance/sessions/[sessionId]`, `/api/admin/class-groups/[classGroupId]/attendance-summary`, `/api/student/attendance`; routes Phase 5: `/admin/tuition`, `/student/tuition`, `/api/admin/bank-accounts/**`, `/api/admin/class-groups/[classGroupId]/billing-cycles`, `/api/admin/tuition/invoices/**`, `/api/admin/enrollments/[enrollmentId]/manual-access`, `/api/student/tuition/invoices/**`)
+- **Hardening trước đó trên `main` (PR #1 Phase 5):** Xử lý sạch `TuitionPaymentRequiredError` ở `/student/exams/[examId]` để hiện lịch sử bài đã nộp + link `/student/tuition` (không 500, không lộ PDF/đáp án), giữ đề đã có lượt nộp trong `getStudentCourseCurriculum` kèm cờ `paywallLocked`, sửa `REJECTED` → `paymentStatus: "UNPAID"`, chặn truy thu đợt hết hạn trước `joinedAt`, lọc hóa đơn `ONE_TIME` theo `billingCycleId = null`, kiểm tra toàn bộ lớp `ACTIVE` của khóa khi mở đề không truyền `classGroupId`, bọc `$transaction` + advisory lock ở `submitTuitionReceipt` & `reopenTuitionInvoice`, chuẩn hóa Zod query, ưu tiên mặc định `PENDING_REVIEW` ở `/admin/tuition`, guard `AbortController` + vùng chạm `>= 44px` trên mobile.
 
 ## Key Module Exports (Phase 5)
 - `src/modules/tuition/domain-errors.ts` & `src/modules/tuition/errors.ts`: `TuitionError`, `TuitionNotFoundError`, `TuitionAccessError`, `TuitionValidationError`, `TuitionPaymentRequiredError` (HTTP `403`, `TUITION_PAYMENT_REQUIRED`), `tuitionErrorResponse` (đã tích hợp vào `courseErrorResponse` & `examErrorResponse`)
@@ -98,7 +99,7 @@ npm test           # Chạy toàn bộ Vitest suite
 npm run build      # Build production standalone (--turbopack)
 ```
 
-## Prompt bắt đầu Phase 5.5 trong session chat mới
+## Prompt bắt đầu Phase 6A trong session chat mới
 ```text
-Đọc AGENTS.md, docs/COLLABORATOR_GUIDE.md, docs/STATUS.md và Mục 5.0, 5.2, 5.7 trong docs/superpowers/specs/2026-11-29-web-cham-bai-design.md. Hãy lập kế hoạch triển khai chi tiết (writing-plans) và thực thi lần lượt từng Task của Phase 5.5 trên nhánh feature mới tách từ `main`: Điểm danh Lớp Offline (`ClassSession`, `AttendanceRecord`, `ClassGroup.scheduleText` gắn chặt `tenantId`), mở điểm danh 1 chạm tại lớp (mặc định `PRESENT`, chạm đổi `ABSENT`/`EXCUSED`/`LATE`/`MAKEUP` + ghi chú), gắn bài học bù (`Lesson`), nút Copy danh sách báo vắng Zalo, cảnh báo vắng không phép liên tiếp ≥ 2 buổi, tổng hợp chuyên cần theo tháng đối chiếu học phí, và lịch sử chuyên cần trong Cổng Học sinh (`/student`). Tuân thủ TDD, khóa chặt mọi truy vấn theo `tenantId`, giữ TypeScript strict, áp dụng Rule #9 cho toàn bộ UI mới và chạy pass `npm test`, `npx tsc --noEmit`, `npm run build` trước khi mở PR về `main`.
+Đọc AGENTS.md, docs/COLLABORATOR_GUIDE.md, docs/STATUS.md và Mục 5.8 (Landing Page, Bảng tin, Bảng vàng & Kho đề thi thử Freemium) trong docs/superpowers/specs/2026-11-29-web-cham-bai-design.md. Hãy lập kế hoạch triển khai chi tiết (writing-plans) và thực thi lần lượt từng Task của Phase 6A trên nhánh feature mới tách từ `main`, tuân thủ TDD, khóa chặt mọi truy vấn theo `tenantId`, giữ TypeScript strict, áp dụng Rule #9 cho toàn bộ UI mới và chạy pass `npm test`, `npx tsc --noEmit`, `npm run build` trước khi mở PR về `main`.
 ```

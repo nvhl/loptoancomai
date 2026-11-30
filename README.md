@@ -41,7 +41,7 @@ Hệ thống Website **Dạy học, Chấm bài chuẩn GDPT 2018, Quản lý H�
 | **Phase 3** | Tạo đề nhanh từ PDF, Regex Parser đáp án, Bộ chấm điểm GDPT 2018, Khóa đáp án chéo ca, Ngưỡng đạt `ON_PASS_OR_MAX_ATTEMPTS` & Đề thi thử Freemium | **Hoàn tất** (`main` — 24/24 test files, 197/197 tests pass) |
 | **Phase 4** | Phòng thi 2 khung, Đồng hồ 2 pha (bù giờ tự luận), Nút `±` Phần III, Thanh tiến độ dính đáy mobile, Miễn trừ Camera & Chấm tự luận 3 cột | **Hoàn tất** (`main` — 31/31 test files, 275/275 tests pass) |
 | **Phase 5** | Học phí VietQR đa tài khoản (`FIXED` / `ROTATE_BY_CAP` ghim 72h), duyệt bill 1-click & Paywall mở khóa học liệu | **Hoàn tất** (`main` — 36/36 test files, 297/297 tests pass) |
-| **Phase 5.5** | Điểm danh Lớp Offline (`ClassSession` / `AttendanceRecord`), Lịch học tuần (`scheduleText`), Gắn bài học bù, Cảnh báo vắng & Copy báo vắng Zalo | Chờ triển khai |
+| **Phase 5.5** | Điểm danh Lớp Offline (`ClassSession` / `AttendanceRecord`), Lịch học tuần (`scheduleText`), Gắn bài học bù, Cảnh báo vắng & Copy báo vắng Zalo | **Hoàn tất** (`main` — 39/39 test files, 314/314 tests pass) |
 | **Phase 6** | Trang chủ thương hiệu (KPI, Lịch học, Bảng vàng che tên, Bảng tin ảnh lớp, QR Zalo/Map), Thi thử Freemium, Tiến bộ HS, Phiếu điểm Zalo, Excel & Docker VPS | Chờ triển khai |
 
 ---
