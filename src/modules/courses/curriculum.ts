@@ -273,6 +273,7 @@ export interface StudentCurriculumExam {
   id: string;
   title: string;
   mode: ExamMode;
+  paywallLocked: boolean;
   durationMinutes: number;
   maxAttempts: number;
   totalMaxScore: number;
@@ -1077,7 +1078,8 @@ interface CurriculumExamQueryRow {
 
 function mapStudentCurriculumExams(
   exams: CurriculumExamQueryRow[],
-  now: Date
+  now: Date,
+  options?: { lessonPaywallLocked?: boolean }
 ): StudentCurriculumExam[] {
   const mapped: StudentCurriculumExam[] = [];
 
@@ -1115,10 +1117,17 @@ function mapStudentCurriculumExams(
       }
     }
 
+    const examPaywallLocked = Boolean(
+      options?.lessonPaywallLocked &&
+        !exam.isFreePreview &&
+        !exam.isPublicTrial
+    );
+
     mapped.push({
       id: exam.id,
       title: exam.title,
       mode: exam.mode,
+      paywallLocked: examPaywallLocked,
       durationMinutes: exam.durationMinutes,
       maxAttempts: exam.maxAttempts,
       totalMaxScore: roundScore(exam.totalMaxScore),
@@ -1387,7 +1396,10 @@ export async function getStudentCourseCurriculum(
               ? []
               : lessonPaywallLocked
                 ? lesson.exams.filter(
-                    (exam) => exam.isFreePreview || exam.isPublicTrial
+                    (exam) =>
+                      exam.isFreePreview ||
+                      exam.isPublicTrial ||
+                      exam.attempts.some((a) => FINISHED_STATUS_SET.has(a.status))
                   )
                 : lesson.exams;
             return {
@@ -1416,7 +1428,9 @@ export async function getStudentCourseCurriculum(
                     sortOrder: video.sortOrder,
                     createdAt: video.createdAt,
                   })),
-              exams: mapStudentCurriculumExams(visibleExams, now),
+              exams: mapStudentCurriculumExams(visibleExams, now, {
+                lessonPaywallLocked,
+              }),
             };
           }),
         };

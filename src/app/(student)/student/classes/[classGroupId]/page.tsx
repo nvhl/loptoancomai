@@ -118,6 +118,7 @@ export default async function StudentClassCoursePage(context: {
             id: exam.id,
             title: exam.title,
             mode: exam.mode,
+            paywallLocked: exam.paywallLocked,
             durationMinutes: exam.durationMinutes,
             maxAttempts: exam.maxAttempts,
             totalMaxScore: exam.totalMaxScore,

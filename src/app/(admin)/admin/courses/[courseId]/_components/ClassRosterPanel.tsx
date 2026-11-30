@@ -1337,7 +1337,7 @@ export function ClassRosterPanel({
                                     onChange={(e) =>
                                       setManualAccessDateInput(e.target.value)
                                     }
-                                    className="min-h-[36px] rounded border border-[#E4E3DD] bg-white px-2 py-1 text-xs text-[#18181B]"
+                                    className="min-h-[44px] rounded border border-[#E4E3DD] bg-white px-2 py-1 text-xs text-[#18181B] sm:min-h-[36px]"
                                   />
                                   <button
                                     type="button"
@@ -1351,7 +1351,7 @@ export function ClassRosterPanel({
                                         dt.toISOString()
                                       );
                                     }}
-                                    className="min-h-[36px] cursor-pointer rounded bg-[#1D4ED8] px-2.5 py-1 text-xs font-medium text-white hover:bg-[#1E40AF] disabled:opacity-50"
+                                    className="min-h-[44px] cursor-pointer rounded bg-[#1D4ED8] px-2.5 py-1 text-xs font-medium text-white hover:bg-[#1E40AF] disabled:opacity-50 sm:min-h-[36px]"
                                   >
                                     Lưu
                                   </button>
@@ -1365,7 +1365,7 @@ export function ClassRosterPanel({
                                           null
                                         )
                                       }
-                                      className="min-h-[36px] cursor-pointer rounded border border-[#FECACA] bg-white px-2 py-1 text-xs font-medium text-[#B91C1C] hover:bg-[#FEF2F2]"
+                                      className="min-h-[44px] cursor-pointer rounded border border-[#FECACA] bg-white px-2 py-1 text-xs font-medium text-[#B91C1C] hover:bg-[#FEF2F2] sm:min-h-[36px]"
                                     >
                                       Gỡ
                                     </button>
@@ -1375,7 +1375,7 @@ export function ClassRosterPanel({
                                     onClick={() =>
                                       setManualAccessEnrollmentId(null)
                                     }
-                                    className="min-h-[36px] cursor-pointer rounded px-2 py-1 text-xs text-[#52525B] hover:text-[#18181B]"
+                                    className="min-h-[44px] cursor-pointer rounded px-2 py-1 text-xs text-[#52525B] hover:text-[#18181B] sm:min-h-[36px]"
                                   >
                                     Hủy
                                   </button>

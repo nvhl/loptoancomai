@@ -137,7 +137,7 @@ describe("tuition/service (billing cycles, invoices, VietQR, receipts, approval 
       cardColor: "GREEN",
     });
     expect(deriveTuitionStatusBreakdown(InvoiceStatus.REJECTED)).toEqual({
-      paymentStatus: "PAID",
+      paymentStatus: "UNPAID",
       reviewStatus: "REJECTED",
       cardColor: "WHITE",
     });
@@ -411,6 +411,8 @@ describe("tuition/service (billing cycles, invoices, VietQR, receipts, approval 
       rejectReason: "Ảnh bị mờ không thấy số tiền và mã giao dịch.",
     });
     expect(rejected.status).toBe(InvoiceStatus.REJECTED);
+    expect(rejected.paymentStatus).toBe("UNPAID");
+    expect(rejected.reviewStatus).toBe("REJECTED");
     expect(rejected.cardColor).toBe("WHITE");
     expect(rejected.rejectReason).toContain("Ảnh bị mờ");
 
@@ -497,5 +499,142 @@ describe("tuition/service (billing cycles, invoices, VietQR, receipts, approval 
         fixedBankAccountId: bank.id, // Bank belongs to Tenant A!
       })
     ).rejects.toThrow();
+  });
+
+  it("does not retroactively bill mid-term joiners for expired prior months and guards concurrent receipt/reopen mutations", async () => {
+    const tenant = await createTenant("svc-hardening");
+    const { defaultClassGroup } = await createCourse(db, {
+      tenantId: tenant.id,
+      title: "Hóa 12",
+      isPublished: true,
+    });
+
+    await updateClassGroup(db, {
+      tenantId: tenant.id,
+      classGroupId: defaultClassGroup.id,
+      billingMode: BillingMode.MONTHLY,
+      tuitionAmount: 550_000,
+      bankRoutingMode: BankRoutingMode.ROTATE_BY_CAP,
+    });
+
+    // Expired cycle from September (dueDate & createdAt before Nov 15 join date)
+    await db.billingCycle.create({
+      data: {
+        classGroupId: defaultClassGroup.id,
+        title: "Học phí Tháng 09/2026",
+        amount: 550_000,
+        dueDate: new Date("2026-09-10T10:00:00.000Z"),
+        graceDays: 5,
+        periodMonth: "2026-09",
+        createdAt: new Date("2026-09-01T00:00:00.000Z"),
+      },
+    });
+
+    const lateStudent = await createStudent(tenant.id, "Học sinh vào tháng 11");
+    await db.enrollment.create({
+      data: {
+        userId: lateStudent.id,
+        classGroupId: defaultClassGroup.id,
+        status: EnrollmentStatus.ACTIVE,
+        joinedAt: new Date("2026-11-15T08:00:00.000Z"),
+      },
+    });
+
+    const ensureBeforeNov = await ensureStudentTuitionInvoices(db, {
+      tenantId: tenant.id,
+      userId: lateStudent.id,
+      now: new Date("2026-11-15T09:00:00.000Z"),
+    });
+    expect(ensureBeforeNov.createdCount).toBe(0);
+
+    // Issue November cycle (even if dueDate was Nov 10, periodMonth is 2026-11 >= join month 2026-11)
+    const novCycle = await db.billingCycle.create({
+      data: {
+        classGroupId: defaultClassGroup.id,
+        title: "Học phí Tháng 11/2026",
+        amount: 550_000,
+        dueDate: new Date("2026-11-10T10:00:00.000Z"),
+        graceDays: 5,
+        periodMonth: "2026-11",
+        createdAt: new Date("2026-11-01T00:00:00.000Z"),
+      },
+    });
+
+    const ensureNov = await ensureStudentTuitionInvoices(db, {
+      tenantId: tenant.id,
+      userId: lateStudent.id,
+      now: new Date("2026-11-15T09:05:00.000Z"),
+    });
+    expect(ensureNov.createdCount).toBe(1);
+
+    const lateInvoices = await db.tuitionInvoice.findMany({
+      where: { tenantId: tenant.id, userId: lateStudent.id },
+    });
+    expect(lateInvoices).toHaveLength(1);
+    expect(lateInvoices[0]?.billingCycleId).toBe(novCycle.id);
+
+    // Concurrent duplicate receipt key submissions -> 1 succeeds, 1 fails 409 DUPLICATE_RECEIPT_IMAGE
+    const peerStudent = await createStudent(tenant.id, "Học sinh cùng lớp");
+    await db.enrollment.create({
+      data: {
+        userId: peerStudent.id,
+        classGroupId: defaultClassGroup.id,
+        status: EnrollmentStatus.ACTIVE,
+        joinedAt: new Date("2026-11-01T00:00:00.000Z"),
+      },
+    });
+    const peerEnsure = await ensureStudentTuitionInvoices(db, {
+      tenantId: tenant.id,
+      userId: peerStudent.id,
+    });
+    expect(peerEnsure.createdCount).toBe(1);
+    const peerInv = await db.tuitionInvoice.findFirstOrThrow({
+      where: { tenantId: tenant.id, userId: peerStudent.id },
+    });
+
+    const sharedBillKey = `tenants/${tenant.id}/receipts/2026/11/concurrent-bill.webp`;
+    const raceResults = await Promise.allSettled([
+      submitTuitionReceipt(db, {
+        tenantId: tenant.id,
+        userId: lateStudent.id,
+        invoiceId: lateInvoices[0]!.id,
+        receiptImageKey: sharedBillKey,
+      }),
+      submitTuitionReceipt(db, {
+        tenantId: tenant.id,
+        userId: peerStudent.id,
+        invoiceId: peerInv.id,
+        receiptImageKey: sharedBillKey,
+      }),
+    ]);
+    expect(raceResults.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    const rejectedRace = raceResults.find((r) => r.status === "rejected");
+    expect(rejectedRace?.status).toBe("rejected");
+    if (rejectedRace?.status === "rejected") {
+      expect(rejectedRace.reason).toBeInstanceOf(TuitionValidationError);
+      expect((rejectedRace.reason as TuitionValidationError).code).toBe(
+        "DUPLICATE_RECEIPT_IMAGE"
+      );
+    }
+
+    // Concurrent reopen calls on an approved invoice -> only 1 succeeds
+    await approveTuitionInvoices(db, {
+      tenantId: tenant.id,
+      invoiceIds: [lateInvoices[0]!.id],
+    });
+    const reopenRace = await Promise.allSettled([
+      reopenTuitionInvoice(db, {
+        tenantId: tenant.id,
+        invoiceId: lateInvoices[0]!.id,
+        reason: "Kiểm tra lại giao dịch lần 1",
+      }),
+      reopenTuitionInvoice(db, {
+        tenantId: tenant.id,
+        invoiceId: lateInvoices[0]!.id,
+        reason: "Kiểm tra lại giao dịch lần 2",
+      }),
+    ]);
+    expect(reopenRace.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    expect(reopenRace.filter((r) => r.status === "rejected")).toHaveLength(1);
   });
 });

@@ -1,8 +1,9 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AttemptStatus, UserRole } from "@prisma/client";
-import { ArrowLeft, Lock } from "lucide-react";
+import { ArrowLeft, Lock, Wallet } from "lucide-react";
 import { db } from "@/lib/db";
+import { TuitionPaymentRequiredError } from "@/modules/tuition/domain-errors";
 import {
   type ExamAttemptSessionDto,
   type StudentExamAttemptsListDto,
@@ -173,6 +174,175 @@ function AccessNoticePanel({
   );
 }
 
+const PAYWALL_STATUS_LABELS: Record<AttemptStatus, string> = {
+  IN_PROGRESS: "Đang làm",
+  MCQ_LOCKED_UPLOADING_ESSAY: "Đang tải Tự luận",
+  SUBMITTED: "Đã nộp",
+  WAITING_ESSAY: "Chờ chấm Tự luận",
+  GRADED: "Đã chấm điểm",
+};
+
+function formatScoreDisplay(score: number | null): string {
+  if (score === null || !Number.isFinite(score)) return "—";
+  return Number.isInteger(score)
+    ? String(score)
+    : score.toFixed(2).replace(/\.?0+$/, "");
+}
+
+function formatViAttemptTime(date: Date | null): string {
+  if (!date) return "—";
+  return new Intl.DateTimeFormat("vi-VN", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone: "Asia/Ho_Chi_Minh",
+  }).format(date);
+}
+
+function PaywallExamNoticePanel({
+  message,
+  backHref,
+  backLabel,
+  attemptsDto,
+  latestTeacherComment,
+}: {
+  message: string;
+  backHref: string;
+  backLabel: string;
+  attemptsDto: StudentExamAttemptsListDto | null;
+  latestTeacherComment: string | null;
+}) {
+  const finishedAttempts = (attemptsDto?.attempts ?? []).filter((a) =>
+    FINISHED_STATUSES.has(a.status)
+  );
+  const bestScore = finishedAttempts.reduce<number | null>((best, item) => {
+    const score = item.totalScore ?? item.autoScore;
+    if (score === null || !Number.isFinite(score)) return best;
+    return best === null ? score : Math.max(best, score);
+  }, null);
+
+  return (
+    <div className="space-y-4">
+      <Link
+        href={backHref}
+        className="inline-flex min-h-[44px] items-center gap-2 text-sm font-medium text-[#52525B] transition-colors duration-150 hover:text-[#18181B] sm:min-h-[36px]"
+      >
+        <ArrowLeft className="h-4 w-4" />
+        <span>{backLabel}</span>
+      </Link>
+
+      <section className="rounded-xl border border-[#FDE68A] bg-[#FFFBEB] p-5 sm:p-6">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-start gap-3">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-[#FDE68A] bg-white text-[#B45309]">
+              <Wallet className="h-5 w-5" />
+            </div>
+            <div className="min-w-0">
+              <h1 className="text-lg font-semibold tracking-[-0.01em] text-[#92400E]">
+                {attemptsDto ? attemptsDto.title : "Cần hoàn tất học phí để mở đề thi"}
+              </h1>
+              <p className="mt-1 max-w-[70ch] text-sm text-[#B45309]">{message}</p>
+              {finishedAttempts.length > 0 && (
+                <p className="mt-1 text-xs text-[#92400E]">
+                  Lượt làm bài mới sẽ tự động mở ngay khi giáo viên xác nhận học phí. Bên dưới là lịch sử bài đã nộp trước đó của bạn.
+                </p>
+              )}
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <Link
+              href="/student/tuition"
+              className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-2 rounded-lg bg-[#1D4ED8] px-4 py-2 text-sm font-semibold text-white transition-colors duration-150 hover:bg-[#1E40AF] sm:min-h-[36px]"
+            >
+              <Wallet className="h-4 w-4" />
+              <span>Mở trang Học phí &amp; VietQR</span>
+            </Link>
+            <Link
+              href={backHref}
+              className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-2 rounded-lg border border-[#E4E3DD] bg-white px-4 py-2 text-sm font-medium text-[#18181B] transition-colors duration-150 hover:bg-[#F2F0EA] sm:min-h-[36px]"
+            >
+              <ArrowLeft className="h-4 w-4" />
+              <span>{backLabel}</span>
+            </Link>
+          </div>
+        </div>
+      </section>
+
+      {finishedAttempts.length > 0 && attemptsDto && (
+        <section className="overflow-hidden rounded-xl border border-[#E4E3DD] bg-white">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E4E3DD] px-5 py-3.5">
+            <h2 className="text-base font-semibold text-[#18181B]">
+              Lịch sử bài đã nộp ({finishedAttempts.length})
+            </h2>
+            {bestScore !== null && (
+              <span className="tabular-nums text-sm font-semibold text-[#1D4ED8]">
+                Điểm cao nhất: {formatScoreDisplay(bestScore)}/
+                {formatScoreDisplay(attemptsDto.totalMaxScore)}
+              </span>
+            )}
+          </div>
+
+          <div className="divide-y divide-[#E4E3DD]">
+            {finishedAttempts.map((item, idx) => (
+              <div
+                key={item.id}
+                className="flex flex-col gap-2 px-5 py-4 sm:flex-row sm:items-center sm:justify-between"
+              >
+                <div className="space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-sm font-semibold text-[#18181B]">
+                      Lần {finishedAttempts.length - idx}
+                    </span>
+                    <span className="inline-flex items-center rounded border border-[#E4E3DD] bg-[#F8F7F4] px-2 py-0.5 text-xs font-medium text-[#52525B]">
+                      {PAYWALL_STATUS_LABELS[item.status]}
+                    </span>
+                  </div>
+                  <p className="tabular-nums text-xs text-[#52525B]">
+                    Nộp bài: {formatViAttemptTime(item.submittedAt)}
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-4 tabular-nums text-sm">
+                  <span className="text-xs text-[#52525B]">
+                    Trắc nghiệm:{" "}
+                    <strong className="text-[#18181B]">
+                      {formatScoreDisplay(item.autoScore)}
+                    </strong>
+                  </span>
+                  {attemptsDto.hasPart4 && (
+                    <span className="text-xs text-[#52525B]">
+                      Tự luận:{" "}
+                      <strong className="text-[#18181B]">
+                        {formatScoreDisplay(item.essayScore)}
+                      </strong>
+                    </span>
+                  )}
+                  <span className="rounded-md bg-[#EFF6FF] px-2.5 py-1 text-sm font-semibold text-[#1D4ED8]">
+                    Tổng: {formatScoreDisplay(item.totalScore)}/
+                    {formatScoreDisplay(attemptsDto.totalMaxScore)}
+                  </span>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {latestTeacherComment && (
+            <div className="border-t border-[#E4E3DD] bg-[#F8F7F4] px-5 py-3.5 text-sm text-[#18181B]">
+              <p className="text-xs font-semibold text-[#52525B]">
+                Nhận xét của giáo viên (bài gần nhất):
+              </p>
+              <p className="mt-1 whitespace-pre-line">{latestTeacherComment}</p>
+            </div>
+          )}
+        </section>
+      )}
+    </div>
+  );
+}
+
 export default async function StudentExamRoomPage(context: {
   params: Promise<{ examId: string }>;
   searchParams: Promise<{ classGroupId?: string | string[] }>;
@@ -232,6 +402,61 @@ export default async function StudentExamRoomPage(context: {
       }),
     ]);
   } catch (error) {
+    if (error instanceof TuitionPaymentRequiredError) {
+      let safeAttemptsDto: StudentExamAttemptsListDto | null = null;
+      let latestTeacherComment: string | null = null;
+
+      try {
+        safeAttemptsDto = await listStudentExamAttempts(db, {
+          tenantId: tenant.id,
+          userId: session.user.id,
+          examId,
+          classGroupId,
+        });
+        const latestFinished =
+          safeAttemptsDto.attempts.find((item) =>
+            FINISHED_STATUSES.has(item.status)
+          ) ?? null;
+        if (latestFinished) {
+          const detail = await getStudentExamAttemptDetail(db, {
+            tenantId: tenant.id,
+            userId: session.user.id,
+            attemptId: latestFinished.id,
+          });
+          if (detail.kind === "SUBMITTED") {
+            latestTeacherComment = detail.result.attempt.teacherComment;
+          }
+        }
+      } catch (historyError) {
+        if (historyError instanceof ExamNotFoundError) {
+          notFound();
+        }
+        if (
+          historyError instanceof ExamAccessError ||
+          historyError instanceof ExamValidationError
+        ) {
+          return (
+            <AccessNoticePanel
+              title="Không thể mở phòng thi"
+              message={historyError.message}
+              backHref={backHref}
+              backLabel={backLabel}
+            />
+          );
+        }
+        throw historyError;
+      }
+
+      return (
+        <PaywallExamNoticePanel
+          message={error.message}
+          backHref={backHref}
+          backLabel={backLabel}
+          attemptsDto={safeAttemptsDto}
+          latestTeacherComment={latestTeacherComment}
+        />
+      );
+    }
     if (error instanceof ExamNotFoundError) {
       notFound();
     }

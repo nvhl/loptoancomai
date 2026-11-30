@@ -401,6 +401,13 @@ export async function resolveStudentExamContext(
   );
 
   let targetClassGroupId: string | null = null;
+  let candidateEnrollmentIds: string[] = [];
+
+  const isFreePreviewExam =
+    exam.isPublicTrial ||
+    exam.isFreePreview ||
+    exam.lesson?.isFreePreview === true ||
+    exam.lesson?.chapter.isFreePreview === true;
 
   if (!exam.isPublicTrial) {
     if (!exam.courseId || !exam.course || !exam.course.isPublished) {
@@ -441,6 +448,7 @@ export async function resolveStudentExamContext(
         );
       }
       targetClassGroupId = enrollment.classGroupId;
+      candidateEnrollmentIds = [enrollment.classGroupId];
     } else {
       const activeEnrollments = await database.enrollment.findMany({
         where: {
@@ -460,11 +468,13 @@ export async function resolveStudentExamContext(
           "Bạn cần là học sinh đang theo học lớp của khóa học này để truy cập đề thi."
         );
       }
-      const visibleEnrollment = activeEnrollments.find(
+      const visibleEnrollments = activeEnrollments.filter(
         (entry) => overrideByGroupId.get(entry.classGroupId)?.isHidden !== true
       );
-      targetClassGroupId =
-        (visibleEnrollment ?? activeEnrollments[0]).classGroupId;
+      const pool =
+        visibleEnrollments.length > 0 ? visibleEnrollments : activeEnrollments;
+      candidateEnrollmentIds = pool.map((entry) => entry.classGroupId);
+      targetClassGroupId = pool[0].classGroupId;
     }
   } else if (requestedClassGroupId !== null) {
     const matchedGroup = courseGroups.find(
@@ -476,6 +486,33 @@ export async function resolveStudentExamContext(
       );
     }
     targetClassGroupId = matchedGroup.id;
+  }
+
+  let paywallSatisfiedByCandidate = false;
+  if (
+    !input.skipPaywallCheck &&
+    !isFreePreviewExam &&
+    requestedClassGroupId === null &&
+    candidateEnrollmentIds.length > 1
+  ) {
+    for (const candidateId of candidateEnrollmentIds) {
+      const paywall = await getStudentClassPaywallState(database, {
+        tenantId,
+        userId: student.id,
+        classGroupId: candidateId,
+        now,
+      });
+      if (paywall.unlocked) {
+        targetClassGroupId = candidateId;
+        paywallSatisfiedByCandidate = true;
+        break;
+      }
+    }
+    if (!paywallSatisfiedByCandidate) {
+      throw new TuitionPaymentRequiredError(
+        "Vui lòng hoàn tất học phí để mở đề thi này."
+      );
+    }
   }
 
   const targetOverride = targetClassGroupId
@@ -491,15 +528,10 @@ export async function resolveStudentExamContext(
     throw new ExamAccessError("Đề thi này hiện đang bị ẩn đối với lớp của bạn.");
   }
 
-  const isFreePreviewExam =
-    exam.isPublicTrial ||
-    exam.isFreePreview ||
-    exam.lesson?.isFreePreview === true ||
-    exam.lesson?.chapter.isFreePreview === true;
-
   if (
     !input.skipPaywallCheck &&
     !isFreePreviewExam &&
+    !paywallSatisfiedByCandidate &&
     targetClassGroupId !== null
   ) {
     const paywall = await getStudentClassPaywallState(database, {

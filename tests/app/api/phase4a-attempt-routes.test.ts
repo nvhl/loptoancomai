@@ -343,6 +343,7 @@ describe("phase 4a student attempt HTTP API routes & curriculum exams", () => {
       id: visibleExam.id,
       title: "Đề kiểm tra 1",
       mode: ExamMode.TIMED_EXAM,
+      paywallLocked: false,
       durationMinutes: 45,
       maxAttempts: 2,
       totalMaxScore: 10,

@@ -4,10 +4,7 @@ import { z } from "zod";
 import { db } from "@/lib/db";
 import { parseRequiredJson } from "@/modules/courses/admin-http";
 import { requireTeacherApiSession } from "@/modules/tenant/api-auth";
-import {
-  TuitionValidationError,
-  tuitionErrorResponse,
-} from "@/modules/tuition/errors";
+import { tuitionErrorResponse } from "@/modules/tuition/errors";
 import {
   approveTuitionInvoices,
   listTeacherTuitionInvoices,
@@ -21,13 +18,32 @@ const bulkApproveSchema = z.object({
     .min(1, "Vui lòng chọn ít nhất một hóa đơn để duyệt."),
 });
 
-const VALID_STATUS_FILTERS = new Set<string>([
-  "ALL",
-  "SETTLED",
-  ...Object.values(InvoiceStatus),
-]);
+const optionalTrimmedParam = z.preprocess(
+  (value) => (typeof value === "string" && value.trim() === "" ? undefined : value),
+  z.string().trim().optional()
+);
 
-const VALID_BILLING_MODES = new Set<string>(Object.values(BillingMode));
+const listInvoicesQuerySchema = z.object({
+  classGroupId: optionalTrimmedParam,
+  billingCycleId: optionalTrimmedParam,
+  billingMode: z.preprocess(
+    (value) => (typeof value === "string" && value.trim() === "" ? undefined : value),
+    z
+      .nativeEnum(BillingMode, {
+        errorMap: () => ({ message: "Bộ lọc hình thức thu học phí không hợp lệ." }),
+      })
+      .optional()
+  ),
+  status: z.preprocess(
+    (value) => (typeof value === "string" && value.trim() === "" ? undefined : value),
+    z
+      .union([z.literal("ALL"), z.literal("SETTLED"), z.nativeEnum(InvoiceStatus)], {
+        errorMap: () => ({ message: "Bộ lọc trạng thái hóa đơn không hợp lệ." }),
+      })
+      .optional()
+  ),
+  search: optionalTrimmedParam,
+});
 
 export async function GET(request: Request) {
   const auth = await requireTeacherApiSession(request);
@@ -35,27 +51,21 @@ export async function GET(request: Request) {
 
   try {
     const { searchParams } = new URL(request.url);
-    const classGroupId = searchParams.get("classGroupId")?.trim() || undefined;
-    const billingCycleId =
-      searchParams.get("billingCycleId")?.trim() || undefined;
-    const rawBillingMode = searchParams.get("billingMode")?.trim() || undefined;
-    const rawStatus = searchParams.get("status")?.trim() || undefined;
-    const search = searchParams.get("search")?.trim() || undefined;
-
-    if (rawStatus && !VALID_STATUS_FILTERS.has(rawStatus)) {
-      throw new TuitionValidationError("Bộ lọc trạng thái hóa đơn không hợp lệ.");
-    }
-    if (rawBillingMode && !VALID_BILLING_MODES.has(rawBillingMode)) {
-      throw new TuitionValidationError("Bộ lọc hình thức thu học phí không hợp lệ.");
-    }
+    const parsedQuery = listInvoicesQuerySchema.parse({
+      classGroupId: searchParams.get("classGroupId") ?? undefined,
+      billingCycleId: searchParams.get("billingCycleId") ?? undefined,
+      billingMode: searchParams.get("billingMode") ?? undefined,
+      status: searchParams.get("status") ?? undefined,
+      search: searchParams.get("search") ?? undefined,
+    });
 
     const result = await listTeacherTuitionInvoices(db, {
       tenantId: auth.tenant.id,
-      classGroupId,
-      billingCycleId,
-      billingMode: rawBillingMode as BillingMode | undefined,
-      status: rawStatus as InvoiceStatus | "SETTLED" | "ALL" | undefined,
-      search,
+      classGroupId: parsedQuery.classGroupId,
+      billingCycleId: parsedQuery.billingCycleId,
+      billingMode: parsedQuery.billingMode,
+      status: parsedQuery.status,
+      search: parsedQuery.search,
     });
 
     return NextResponse.json(result, { headers: NO_STORE_HEADERS });

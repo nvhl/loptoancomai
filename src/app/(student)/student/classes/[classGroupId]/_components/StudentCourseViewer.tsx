@@ -38,6 +38,7 @@ export interface StudentExamSummaryDto {
   id: string;
   title: string;
   mode: ExamMode;
+  paywallLocked?: boolean;
   durationMinutes: number;
   maxAttempts: number;
   totalMaxScore: number;
@@ -407,7 +408,7 @@ export function StudentCourseViewer({
               </p>
               <Link
                 href="/student/tuition"
-                className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-lg bg-white px-3 py-1.5 text-xs font-semibold text-[#1D4ED8] ring-1 ring-[#BFDBFE] hover:bg-[#DBEAFE]"
+                className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 rounded-lg bg-white px-3 py-1.5 text-xs font-semibold text-[#1D4ED8] ring-1 ring-[#BFDBFE] hover:bg-[#DBEAFE] sm:min-h-[36px]"
               >
                 <Wallet className="h-3.5 w-3.5" />
                 <span>Đóng học phí ngay</span>
@@ -591,7 +592,7 @@ export function StudentCourseViewer({
                           <div className="pt-1">
                             <Link
                               href="/student/tuition"
-                              className="inline-flex min-h-[40px] items-center gap-2 rounded-lg bg-[#1D4ED8] px-4 py-2 text-xs font-semibold text-white hover:bg-[#1E40AF]"
+                              className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-[#1D4ED8] px-4 py-2 text-xs font-semibold text-white hover:bg-[#1E40AF] sm:min-h-[36px]"
                             >
                               <Wallet className="h-4 w-4" />
                               <span>Mở trang Học phí &amp; VietQR</span>
@@ -792,18 +793,23 @@ export function StudentCourseViewer({
                       {selectedEntry.lesson.exams.map((exam) => {
                         const availabilityUi =
                           AVAILABILITY_BADGE_UI[exam.availability];
+                        const isExamPaywallLocked = Boolean(exam.paywallLocked);
                         const canStartNew =
+                          !isExamPaywallLocked &&
                           exam.availability === "OPEN" &&
                           exam.attemptsUsed < exam.maxAttempts;
-                        const ctaLabel = exam.hasActiveAttempt
-                          ? "Tiếp tục làm"
-                          : canStartNew
-                            ? "Làm bài"
-                            : exam.attemptsUsed > 0
-                              ? "Xem kết quả"
-                              : "Xem chi tiết";
+                        const ctaLabel = isExamPaywallLocked
+                          ? "Xem lại kết quả"
+                          : exam.hasActiveAttempt
+                            ? "Tiếp tục làm"
+                            : canStartNew
+                              ? "Làm bài"
+                              : exam.attemptsUsed > 0
+                                ? "Xem kết quả"
+                                : "Xem chi tiết";
                         const isPrimaryCta =
-                          exam.hasActiveAttempt || canStartNew;
+                          !isExamPaywallLocked &&
+                          (exam.hasActiveAttempt || canStartNew);
 
                         return (
                           <div
@@ -832,6 +838,12 @@ export function StudentCourseViewer({
                                 >
                                   {availabilityUi.label}
                                 </span>
+                                {isExamPaywallLocked && (
+                                  <span className="inline-flex items-center gap-1 rounded-md border border-[#FDE68A] bg-[#FFFBEB] px-2 py-0.5 text-xs font-medium text-[#B45309]">
+                                    <Lock className="h-3 w-3" />
+                                    <span>Chỉ xem lại điểm cũ</span>
+                                  </span>
+                                )}
                               </div>
 
                               <p className="tabular-nums text-xs text-[#52525B]">
