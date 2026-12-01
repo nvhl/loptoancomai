@@ -53,6 +53,7 @@ export interface StudentProgressItemDto {
   totalMaxScore: number;
   normalizedScore10: number | null;
   teacherComment: string | null;
+  autoComment: string | null;
   submittedAt: string;
 }
 
@@ -119,6 +120,7 @@ export async function getStudentProgressReport(
         essayScore: true,
         totalScore: true,
         teacherComment: true,
+        autoComment: true,
         submittedAt: true,
         startedAt: true,
         exam: { select: { title: true, totalMaxScore: true } },
@@ -148,6 +150,7 @@ export async function getStudentProgressReport(
       totalMaxScore: a.exam.totalMaxScore,
       normalizedScore10,
       teacherComment: a.teacherComment,
+      autoComment: a.autoComment,
       submittedAt: (a.submittedAt ?? a.startedAt).toISOString(),
     };
   });
@@ -195,6 +198,7 @@ export interface TeacherExamSubmissionRowDto {
   totalScore: number | null;
   totalMaxScore: number;
   teacherComment: string | null;
+  autoComment: string | null;
   submittedAt: string;
 }
 
@@ -345,6 +349,7 @@ export async function getTeacherExamAnalytics(
       essayScore: true,
       totalScore: true,
       teacherComment: true,
+      autoComment: true,
       submittedAt: true,
       startedAt: true,
       user: { select: { fullName: true, phone: true, schoolGrade: true } },
@@ -442,6 +447,7 @@ export async function getTeacherExamAnalytics(
       totalScore: a.totalScore,
       totalMaxScore: exam.totalMaxScore,
       teacherComment: a.teacherComment,
+      autoComment: a.autoComment,
       submittedAt: (a.submittedAt ?? a.startedAt).toISOString(),
     })),
     missingStudents,
@@ -681,6 +687,7 @@ export async function exportGradebookExcelBuffer(
             essayScore: true,
             totalScore: true,
             teacherComment: true,
+            autoComment: true,
             user: { select: { fullName: true, phone: true, schoolGrade: true } },
             classGroup: { select: { name: true } },
           },
@@ -734,7 +741,7 @@ export async function exportGradebookExcelBuffer(
     if (!bestScoreByStudentExam.has(key)) {
       bestScoreByStudentExam.set(key, {
         score: att.totalScore ?? att.autoScore,
-        comment: att.teacherComment,
+        comment: att.teacherComment || att.autoComment,
       });
     }
   }

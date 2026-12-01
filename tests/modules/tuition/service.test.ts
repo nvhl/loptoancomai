@@ -16,6 +16,7 @@ import {
 } from "@/modules/tuition/errors";
 import { getStudentClassPaywallState } from "@/modules/tuition/paywall";
 import {
+  adjustTuitionInvoice,
   approveTuitionInvoices,
   createBillingCycleAndInvoices,
   deriveTuitionStatusBreakdown,
@@ -636,5 +637,123 @@ describe("tuition/service (billing cycles, invoices, VietQR, receipts, approval 
     ]);
     expect(reopenRace.filter((r) => r.status === "fulfilled")).toHaveLength(1);
     expect(reopenRace.filter((r) => r.status === "rejected")).toHaveLength(1);
+  });
+
+  it("adjusts individual unsettled invoice amount & note, resets UNPAID QR pin on change, blocks settled invoices & cross-tenant access", async () => {
+    const tenant = await createTenant("adjust");
+    const otherTenant = await createTenant("adjust-iso");
+    const student = await createStudent(tenant.id, "Nguyễn Giảm Học Phí");
+
+    const { defaultClassGroup } = await createCourse(db, {
+      tenantId: tenant.id,
+      title: "Toán 9 - Nhóm điều chỉnh",
+    });
+    const bank = await createBankAccount(db, {
+      tenantId: tenant.id,
+      bankBin: "970422",
+      bankShortName: "MBBank",
+      accountNumber: "0909888777",
+      accountHolder: "CO MAI",
+      priorityOrder: 1,
+    });
+    await updateClassGroup(db, {
+      tenantId: tenant.id,
+      classGroupId: defaultClassGroup.id,
+      billingMode: BillingMode.ONE_TIME,
+      tuitionAmount: 1_000_000,
+      bankRoutingMode: BankRoutingMode.FIXED,
+      fixedBankAccountId: bank.id,
+    });
+    await db.enrollment.create({
+      data: {
+        userId: student.id,
+        classGroupId: defaultClassGroup.id,
+        status: EnrollmentStatus.ACTIVE,
+      },
+    });
+
+    await ensureStudentTuitionInvoices(db, {
+      tenantId: tenant.id,
+      userId: student.id,
+    });
+    const inv = await db.tuitionInvoice.findFirstOrThrow({
+      where: { tenantId: tenant.id, userId: student.id },
+    });
+
+    // Pin VietQR before adjusting amount
+    await getStudentInvoiceQr(db, {
+      tenantId: tenant.id,
+      userId: student.id,
+      invoiceId: inv.id,
+    });
+    const pinnedBefore = await db.tuitionInvoice.findUniqueOrThrow({
+      where: { id: inv.id },
+    });
+    expect(pinnedBefore.qrPinnedAt).not.toBeNull();
+
+    // Cross-tenant adjustment must fail 404
+    await expect(
+      adjustTuitionInvoice(db, {
+        tenantId: otherTenant.id,
+        invoiceId: inv.id,
+        amount: 750_000,
+        adjustmentNote: "Trùng khác không gian",
+      })
+    ).rejects.toThrow(TuitionNotFoundError);
+
+    // Invalid amount or empty note rejected
+    await expect(
+      adjustTuitionInvoice(db, {
+        tenantId: tenant.id,
+        invoiceId: inv.id,
+        amount: 500,
+        adjustmentNote: "Quá nhỏ",
+      })
+    ).rejects.toThrow(TuitionValidationError);
+    await expect(
+      adjustTuitionInvoice(db, {
+        tenantId: tenant.id,
+        invoiceId: inv.id,
+        amount: 750_000,
+        adjustmentNote: " ",
+      })
+    ).rejects.toThrow(TuitionValidationError);
+
+    // Valid adjustment updates amount & note and resets QR pin
+    const adjusted = await adjustTuitionInvoice(db, {
+      tenantId: tenant.id,
+      invoiceId: inv.id,
+      amount: 750_000,
+      adjustmentNote: "Nghỉ 2 buổi có phép",
+    });
+    expect(adjusted.amount).toBe(750_000);
+    expect(adjusted.adjustmentNote).toBe("Nghỉ 2 buổi có phép");
+    expect(adjusted.qrPinnedAt).toBeNull();
+
+    const [teacherList, studentList] = await Promise.all([
+      listTeacherTuitionInvoices(db, { tenantId: tenant.id }),
+      listStudentTuitionInvoices(db, { tenantId: tenant.id, userId: student.id }),
+    ]);
+    expect(teacherList.invoices.find((i) => i.id === inv.id)?.adjustmentNote).toBe(
+      "Nghỉ 2 buổi có phép"
+    );
+    expect(studentList.invoices.find((i) => i.id === inv.id)?.adjustmentNote).toBe(
+      "Nghỉ 2 buổi có phép"
+    );
+
+    // Settled invoice cannot be adjusted without reopening first
+    await settleTuitionInvoiceManually(db, {
+      tenantId: tenant.id,
+      invoiceId: inv.id,
+      status: InvoiceStatus.PAID_OFFLINE,
+    });
+    await expect(
+      adjustTuitionInvoice(db, {
+        tenantId: tenant.id,
+        invoiceId: inv.id,
+        amount: 600_000,
+        adjustmentNote: "Thử sửa sau khi duyệt",
+      })
+    ).rejects.toThrow(TuitionValidationError);
   });
 });

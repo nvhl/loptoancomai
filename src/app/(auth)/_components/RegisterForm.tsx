@@ -101,7 +101,8 @@ export function RegisterForm() {
           htmlFor="register-phone"
           className="mb-1.5 block text-sm font-medium text-slate-700"
         >
-          Số điện thoại <span className="text-red-500">*</span>
+          Số điện thoại phụ huynh (đăng nhập &amp; Zalo){" "}
+          <span className="text-red-500">*</span>
         </label>
         <div className="relative">
           <Phone className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
@@ -117,6 +118,9 @@ export function RegisterForm() {
             className="w-full rounded-xl border border-slate-300 bg-white py-2.5 pl-9 pr-3.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
           />
         </div>
+        <p className="mt-1 text-xs text-slate-500">
+          Dùng chung SĐT phụ huynh nếu học sinh chưa có điện thoại riêng để nhận báo vắng và phiếu điểm Zalo.
+        </p>
       </div>
 
       <div>

@@ -363,6 +363,42 @@ export function ExamResultSummary({
         ) : null}
       </section>
 
+      {(attempt.teacherComment && attempt.teacherComment.trim()) ||
+      (attempt.autoComment && attempt.autoComment.trim()) ? (
+        <section className="overflow-hidden rounded-xl border border-[#E4E3DD] bg-white">
+          <div className="flex items-center gap-2 border-b border-[#E4E3DD] px-5 py-3.5">
+            <MessageSquareText className="h-4 w-4 shrink-0 text-[#1D4ED8]" />
+            <h2 className="text-base font-semibold tracking-[-0.01em] text-[#18181B]">
+              Nhận xét bài làm
+            </h2>
+          </div>
+
+          <div className="space-y-3 p-5">
+            {attempt.teacherComment && attempt.teacherComment.trim() ? (
+              <div className="rounded-lg border border-[#BFDBFE] bg-[#EFF6FF]/60 p-4">
+                <p className="text-xs font-semibold text-[#1D4ED8]">
+                  Lời phê của cô giáo
+                </p>
+                <p className="mt-1.5 whitespace-pre-line text-sm leading-relaxed text-[#18181B]">
+                  {attempt.teacherComment}
+                </p>
+              </div>
+            ) : null}
+
+            {attempt.autoComment && attempt.autoComment.trim() ? (
+              <div className="rounded-lg border border-[#E4E3DD] bg-[#F8F7F4] p-4">
+                <p className="text-xs font-semibold text-[#52525B]">
+                  Nhận xét tự động của hệ thống
+                </p>
+                <p className="mt-1.5 whitespace-pre-line text-sm leading-relaxed text-[#18181B]">
+                  {attempt.autoComment}
+                </p>
+              </div>
+            ) : null}
+          </div>
+        </section>
+      ) : null}
+
       {grading.hasPart4 ? (
         <section className="overflow-hidden rounded-xl border border-[#E4E3DD] bg-white">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E4E3DD] px-5 py-3.5">
@@ -429,18 +465,6 @@ export function ExamResultSummary({
                     </div>
                   );
                 })}
-              </div>
-            ) : null}
-
-            {attempt.teacherComment && attempt.teacherComment.trim() ? (
-              <div className="rounded-lg border border-[#BFDBFE] bg-[#EFF6FF]/60 p-4">
-                <div className="flex items-center gap-2 text-xs font-semibold text-[#1D4ED8]">
-                  <MessageSquareText className="h-4 w-4 shrink-0" />
-                  <span>Lời phê của cô</span>
-                </div>
-                <p className="mt-1.5 whitespace-pre-line text-sm leading-relaxed text-[#18181B]">
-                  {attempt.teacherComment}
-                </p>
               </div>
             ) : null}
 

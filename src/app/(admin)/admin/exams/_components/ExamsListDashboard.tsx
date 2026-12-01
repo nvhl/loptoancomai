@@ -455,7 +455,7 @@ export function ExamsListDashboard({
                           : "text-[#52525B]"
                       }`}
                     />
-                    <span>Chấm bài</span>
+                    <span>{exam.hasPart4 ? "Chấm bài" : "Xem bài & Nhận xét"}</span>
                     {exam.waitingEssayCount > 0 && (
                       <span
                         className={`tabular-nums rounded border px-1.5 py-0.5 text-[11px] font-semibold ${BADGE_CLASSES.pending}`}

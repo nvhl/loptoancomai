@@ -90,7 +90,7 @@ export default async function RegisterPage() {
     <AuthShell
       brandLabel={brandName}
       title={`Đăng ký — ${brandName}`}
-      subtitle="Tạo tài khoản học sinh bằng số điện thoại để tham gia lớp học."
+      subtitle="Đăng ký tài khoản học sinh bằng số điện thoại phụ huynh (Zalo liên hệ)."
       footer={
         <>
           Đã có tài khoản?{" "}

@@ -19,6 +19,7 @@ export interface StudentProgressItemClientDto {
   totalMaxScore: number;
   normalizedScore10: number | null;
   teacherComment: string | null;
+  autoComment: string | null;
   submittedAt: string;
 }
 
@@ -244,10 +245,24 @@ export function StudentProgressPanel({
                       </span>
                     </div>
                     {attempt.teacherComment && (
-                      <div className="flex items-start gap-2 rounded-lg bg-[#F8F7F4] px-3 py-2 text-xs text-[#18181B]">
+                      <div className="flex items-start gap-2 rounded-lg border border-[#BFDBFE] bg-[#EFF6FF]/60 px-3 py-2 text-xs text-[#18181B]">
                         <MessageSquareText className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#1D4ED8]" />
                         <p className="whitespace-pre-line">
+                          <span className="font-semibold text-[#1D4ED8]">
+                            Lời phê cô giáo:{" "}
+                          </span>
                           {attempt.teacherComment}
+                        </p>
+                      </div>
+                    )}
+                    {attempt.autoComment && (
+                      <div className="flex items-start gap-2 rounded-lg bg-[#F8F7F4] px-3 py-2 text-xs text-[#52525B]">
+                        <MessageSquareText className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#52525B]" />
+                        <p className="whitespace-pre-line">
+                          <span className="font-semibold text-[#18181B]">
+                            Hệ thống nhận xét:{" "}
+                          </span>
+                          {attempt.autoComment}
                         </p>
                       </div>
                     )}
@@ -277,6 +292,7 @@ export function StudentProgressPanel({
                           essayScore: attempt.essayScore,
                           totalMaxScore: attempt.totalMaxScore,
                           teacherComment: attempt.teacherComment,
+                          autoComment: attempt.autoComment,
                           submittedAt: attempt.submittedAt,
                         })
                       }

@@ -173,15 +173,18 @@ export function ExamPdfViewerPane({
         </div>
       ) : (
         <div
-          className={`relative bg-[#F8F7F4] transition-[height] duration-150 lg:h-[calc(100vh-13.5rem)] lg:min-h-[540px] ${
+          className={`relative flex flex-col bg-[#F8F7F4] transition-[height] duration-150 lg:h-[calc(100vh-13.5rem)] lg:min-h-[540px] ${
             mobileExpanded ? "h-[74vh]" : "h-[46vh]"
           }`}
         >
+          <div className="border-b border-[#FDE68A] bg-[#FFFBEB] px-3 py-1.5 text-[11px] font-medium text-[#92400E] lg:hidden">
+            Mẹo xem đề trên điện thoại: Nếu trình duyệt Zalo không hiển thị rõ PDF, hãy mở web bằng Safari hoặc Chrome.
+          </div>
           <iframe
             src={iframeSrc ?? undefined}
             title={`Đề thi: ${title}`}
             data-exam-pdf-frame="true"
-            className={`h-full w-full bg-white ${
+            className={`min-h-0 flex-1 w-full bg-white ${
               isResizing ? "pointer-events-none" : ""
             }`}
           />

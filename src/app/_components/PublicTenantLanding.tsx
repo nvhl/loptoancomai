@@ -15,6 +15,7 @@ import {
   UserPlus,
 } from "lucide-react";
 import { LogoutButton } from "@/app/(auth)/_components/LogoutButton";
+import { WeeklyScheduleTable } from "@/components/schedule/WeeklyScheduleTable";
 import type { PublicTenantHomepageDto } from "@/modules/branding/service";
 
 interface PublicTenantLandingProps {
@@ -30,7 +31,8 @@ export function PublicTenantLanding({
   data,
   loggedInUser,
 }: PublicTenantLandingProps) {
-  const { branding, enrollingClasses, honorRoll, trialExams } = data;
+  const { branding, enrollingClasses, scheduledClasses, honorRoll, trialExams } =
+    data;
   const accentColor = branding.primaryColor || "#1d4ed8";
 
   const resourcesByGrade = new Map<string, typeof branding.freeResources>();
@@ -72,6 +74,13 @@ export function PublicTenantLanding({
           </Link>
 
           <div className="flex shrink-0 items-center gap-2">
+            <Link
+              href="/lich-hoc"
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[#E4E3DD] bg-[#F8F7F4] px-3 py-2 text-xs font-semibold text-[#18181B] hover:bg-[#F2F0EA] sm:text-sm"
+            >
+              <CalendarClock className="h-4 w-4" style={{ color: accentColor }} />
+              <span>Lịch học</span>
+            </Link>
             {loggedInUser ? (
               <>
                 <Link
@@ -221,66 +230,104 @@ export function PublicTenantLanding({
           )}
         </section>
 
-        {/* Enrolling Classes & Weekly Schedule */}
-        {enrollingClasses.length > 0 && (
-          <section id="lich-hoc" className="space-y-4">
-            <div>
-              <h2 className="text-xl font-bold tracking-[-0.02em] text-[#18181B]">
-                Lớp đang tuyển sinh &amp; Lịch học tuần
-              </h2>
-              <p className="mt-1 text-sm text-[#52525B]">
-                Lịch học cố định theo từng ca học — phụ huynh &amp; học sinh đăng ký nhận mã lớp hoặc nhắn Zalo cô để được xếp ca phù hợp.
-              </p>
-            </div>
-
-            <div className="grid gap-4 md:grid-cols-2">
-              {enrollingClasses.map((cls) => (
-                <article
-                  key={cls.id}
-                  className="flex flex-col justify-between gap-3 rounded-xl border border-[#E4E3DD] bg-white p-5"
-                >
-                  <div className="space-y-1.5">
-                    <div className="flex flex-wrap items-center gap-2">
-                      {cls.gradeLevel && (
-                        <span className="rounded border border-[#BFDBFE] bg-[#EFF6FF] px-2 py-0.5 text-[11px] font-semibold text-[#1D4ED8]">
-                          {cls.gradeLevel}
-                        </span>
-                      )}
-                      <span className="rounded border border-[#A7F3D0] bg-[#ECFDF5] px-2 py-0.5 text-[11px] font-semibold text-[#047857]">
-                        Đang tuyển sinh
-                      </span>
-                    </div>
-                    <h3 className="text-base font-bold text-[#18181B]">
-                      {cls.courseTitle} — {cls.name}
-                    </h3>
-                    {cls.scheduleText ? (
-                      <p className="flex items-center gap-1.5 text-sm font-medium text-[#1D4ED8]">
-                        <CalendarClock className="h-4 w-4 shrink-0" />
-                        <span>{cls.scheduleText}</span>
-                      </p>
-                    ) : (
-                      <p className="text-xs text-[#52525B]">
-                        Liên hệ giáo viên để xem khung giờ chi tiết.
-                      </p>
-                    )}
+        {/* Weekly Schedule Table (Math House style) & Enrolling Highlights */}
+        {(scheduledClasses.length > 0 || enrollingClasses.length > 0) && (
+          <section id="lich-hoc" className="space-y-6">
+            {scheduledClasses.length > 0 ? (
+              <div className="space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="inline-flex items-center gap-1.5 rounded-full border border-[#BFDBFE] bg-[#EFF6FF] px-3 py-1 text-xs font-semibold text-[#1D4ED8]">
+                    <CalendarClock className="h-3.5 w-3.5" />
+                    <span>Thời khóa biểu năm học</span>
                   </div>
+                  <Link
+                    href="/lich-hoc"
+                    className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[#E4E3DD] bg-white px-3.5 py-2 text-xs font-semibold text-[#1D4ED8] hover:bg-[#EFF6FF]"
+                  >
+                    <span>Xem trang thời khóa biểu đầy đủ</span>
+                    <ArrowRight className="h-3.5 w-3.5" />
+                  </Link>
+                </div>
 
-                  <div className="flex items-center justify-between border-t border-[#E4E3DD] pt-3">
-                    <span className="font-mono text-xs text-[#52525B]">
-                      Mã lớp:{" "}
-                      <strong className="text-[#18181B]">{cls.joinCode}</strong>
-                    </span>
-                    <Link
-                      href={loggedInUser ? "/student" : "/register"}
-                      className="inline-flex min-h-[36px] items-center gap-1 rounded-lg bg-[#EFF6FF] px-3 py-1.5 text-xs font-semibold text-[#1D4ED8] hover:bg-[#DBEAFE]"
+                <WeeklyScheduleTable
+                  title={branding.scheduleTitle}
+                  subtitle={branding.scheduleSubtitle}
+                  classes={scheduledClasses}
+                  accentColor={accentColor}
+                  registerHref={
+                    loggedInUser ? loggedInUser.dashboardHref : "/register"
+                  }
+                  showJoinCodes={true}
+                />
+              </div>
+            ) : (
+              <div>
+                <h2 className="text-xl font-bold tracking-[-0.02em] text-[#18181B]">
+                  Lớp đang tuyển sinh &amp; Lịch học tuần
+                </h2>
+                <p className="mt-1 text-sm text-[#52525B]">
+                  Lịch học cố định theo từng ca học — phụ huynh &amp; học sinh đăng ký nhận mã lớp hoặc nhắn Zalo cô để được xếp ca phù hợp.
+                </p>
+              </div>
+            )}
+
+            {enrollingClasses.length > 0 && (
+              <div className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-sm font-bold uppercase tracking-wider text-[#52525B]">
+                    Lớp đang mở tuyển sinh · Mã vào lớp nhanh
+                  </h3>
+                </div>
+                <div className="grid gap-4 md:grid-cols-2">
+                  {enrollingClasses.map((cls) => (
+                    <article
+                      key={cls.id}
+                      className="flex flex-col justify-between gap-3 rounded-xl border border-[#E4E3DD] bg-white p-5"
                     >
-                      <span>Đăng ký lớp</span>
-                      <ArrowRight className="h-3.5 w-3.5" />
-                    </Link>
-                  </div>
-                </article>
-              ))}
-            </div>
+                      <div className="space-y-1.5">
+                        <div className="flex flex-wrap items-center gap-2">
+                          {cls.gradeLevel && (
+                            <span className="rounded border border-[#BFDBFE] bg-[#EFF6FF] px-2 py-0.5 text-[11px] font-semibold text-[#1D4ED8]">
+                              {cls.gradeLevel}
+                            </span>
+                          )}
+                          <span className="rounded border border-[#A7F3D0] bg-[#ECFDF5] px-2 py-0.5 text-[11px] font-semibold text-[#047857]">
+                            Đang tuyển sinh
+                          </span>
+                        </div>
+                        <h4 className="text-base font-bold text-[#18181B]">
+                          {cls.courseTitle} — {cls.name}
+                        </h4>
+                        {cls.scheduleText ? (
+                          <p className="flex items-center gap-1.5 text-sm font-medium text-[#1D4ED8]">
+                            <CalendarClock className="h-4 w-4 shrink-0" />
+                            <span>{cls.scheduleText}</span>
+                          </p>
+                        ) : (
+                          <p className="text-xs text-[#52525B]">
+                            Liên hệ giáo viên để xem khung giờ chi tiết.
+                          </p>
+                        )}
+                      </div>
+
+                      <div className="flex items-center justify-between border-t border-[#E4E3DD] pt-3">
+                        <span className="font-mono text-xs text-[#52525B]">
+                          Mã lớp:{" "}
+                          <strong className="text-[#18181B]">{cls.joinCode}</strong>
+                        </span>
+                        <Link
+                          href={loggedInUser ? "/student" : "/register"}
+                          className="inline-flex min-h-[36px] items-center gap-1 rounded-lg bg-[#EFF6FF] px-3 py-1.5 text-xs font-semibold text-[#1D4ED8] hover:bg-[#DBEAFE]"
+                        >
+                          <span>Đăng ký lớp</span>
+                          <ArrowRight className="h-3.5 w-3.5" />
+                        </Link>
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              </div>
+            )}
           </section>
         )}
 
@@ -471,6 +518,21 @@ export function PublicTenantLanding({
                   Nhắn Zalo hoặc gọi trực tiếp để được tư vấn lộ trình học và xếp ca phù hợp.
                 </p>
               </div>
+
+              {branding.addressText && (
+                <div className="flex items-start gap-2.5 rounded-xl border border-[#E4E3DD] bg-[#F8F7F4] p-3.5 text-sm text-[#18181B]">
+                  <MapPin
+                    className="mt-0.5 h-4 w-4 shrink-0"
+                    style={{ color: accentColor }}
+                  />
+                  <div>
+                    <p className="text-xs font-semibold uppercase tracking-wider text-[#52525B]">
+                      Địa chỉ lớp học trực tiếp
+                    </p>
+                    <p className="mt-0.5 font-medium">{branding.addressText}</p>
+                  </div>
+                </div>
+              )}
 
               <div className="flex flex-wrap gap-2.5">
                 {branding.hotlinePhone && (

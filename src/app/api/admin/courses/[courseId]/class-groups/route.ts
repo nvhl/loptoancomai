@@ -21,6 +21,12 @@ const createClassGroupSchema = z.object({
     )
     .nullable()
     .optional(),
+  zaloGroupUrl: z
+    .string()
+    .trim()
+    .max(300, "Link nhóm Zalo lớp tối đa 300 ký tự.")
+    .nullable()
+    .optional(),
   autoApproveJoin: z.boolean().optional(),
 });
 

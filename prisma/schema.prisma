@@ -109,6 +109,7 @@ model User {
   id                 String   @id @default(cuid())
   tenantId           String?
   phone              String?
+  parentPhone        String?
   passwordHash       String?
   googleId           String?
   fullName           String
@@ -164,7 +165,10 @@ model SiteSetting {
   zaloPhone           String?
   zaloQrKey           String?
   facebookUrl         String?
+  addressText         String?
   googleMapEmbedUrl   String?
+  scheduleTitle       String?
+  scheduleSubtitle    String?
   primaryColor        String   @default("#1d4ed8")
   enrollmentBanner    String?
   kpiItemsJson        Json?
@@ -205,6 +209,7 @@ model ClassGroup {
   name               String
   joinCode           String
   scheduleText       String?
+  zaloGroupUrl       String?
   isEnrolling        Boolean         @default(false)
   autoApproveJoin    Boolean         @default(false)
   billingMode        BillingMode     @default(FREE)
@@ -385,6 +390,7 @@ model ExamAttempt {
   essayPhotoKeysJson Json?
   essayScoresJson    Json?
   teacherComment     String?
+  autoComment        String?
   autoScore          Float?
   essayScore         Float?
   totalScore         Float?
@@ -451,6 +457,7 @@ model TuitionInvoice {
   pinnedHistoryJson Json?
   receiptImageKey   String?
   rejectReason      String?
+  adjustmentNote    String?
   approvedAt        DateTime?
   createdAt         DateTime      @default(now())
   updatedAt         DateTime      @updatedAt

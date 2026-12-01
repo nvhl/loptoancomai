@@ -39,10 +39,10 @@ sudo ufw enable
 1. **Tên miền chính & Subdomain tự động:**
    - Tạo bản ghi `A` cho `webchambai.vn` → `<IP_VPS>`.
    - Tạo bản ghi `A` wildcard `*.webchambai.vn` → `<IP_VPS>`.
-2. **Tên miền riêng cho từng giáo viên (ví dụ `loptoancomai.vn`):**
-   - Giáo viên trỏ bản ghi `A` của `loptoancomai.vn` → `<IP_VPS>` (hoặc `CNAME` → `webchambai.vn`).
-   - Super Admin nhập `customDomain = "loptoancomai.vn"` cho tenant tương ứng trong `/super`.
-   - Khi có người truy cập lần đầu, Caddy sẽ gọi nội bộ `http://web:3000/api/internal/caddy-ask?domain=loptoancomai.vn`. Nếu tên miền thuộc tenant đang `isActive = true`, Caddy tự động cấp và gia hạn chứng chỉ SSL miễn phí. Các tên miền lạ bị từ chối (`403`) để chống lạm dụng cấp chứng chỉ.
+2. **Tên miền riêng cho từng giáo viên (ví dụ `loptoancomai.vn` và `loptoancokimnga.vn`):**
+   - Mỗi giáo viên trỏ bản ghi `A` của tên miền riêng (`loptoancomai.vn`, `loptoancokimnga.vn`, hoặc subdomain dạng `loptoancokimnga.tenmienchinh.vn`) → `<IP_VPS>` (hoặc `CNAME` → `webchambai.vn`).
+   - Super Admin nhập `customDomain` tương ứng trong `/super`, hoặc dùng script bootstrap 2 giáo viên thực tế ở Mục 5.
+   - Khi có người truy cập lần đầu, Caddy sẽ gọi nội bộ `http://web:3000/api/internal/caddy-ask?domain=<host>`. Nếu tên miền thuộc tenant đang `isActive = true`, Caddy tự động cấp và gia hạn chứng chỉ SSL miễn phí. Các tên miền lạ bị từ chối (`403`) để chống lạm dụng cấp chứng chỉ.
 
 ---
 
@@ -82,6 +82,17 @@ Nếu cần chạy seed tài khoản Super Admin / Tenant ban đầu:
 ```bash
 docker compose exec web npx tsx prisma/seed.ts
 ```
+
+Để khởi tạo đồng thời 2 không gian thực tế độc lập cho **Cô Mai** (`loptoancomai` / `0983528303`) và **Cô Kim Nga** (`loptoancokimnga` / `0768247153`) kèm thông tin liên hệ/địa chỉ sẵn sàng cho production:
+```bash
+docker compose exec \
+  -e CO_MAI_DOMAIN="loptoancomai.vn" \
+  -e CO_KIM_NGA_DOMAIN="loptoancokimnga.vn" \
+  -e CO_MAI_INITIAL_PASSWORD="<mat-khau-ban-dau-co-mai>" \
+  -e CO_KIM_NGA_INITIAL_PASSWORD="<mat-khau-ban-dau-co-kim-nga>" \
+  web npm run db:seed:teachers
+```
+*(Script chạy idempotent, không ghi đè mật khẩu giáo viên đã đổi trừ khi truyền thêm `FORCE_RESET_PASSWORD=true`.)*
 
 Kiểm tra nhanh ứng dụng đang hoạt động:
 ```bash

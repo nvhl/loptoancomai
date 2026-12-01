@@ -107,6 +107,7 @@ export interface SubmittedAttemptResultClientDto {
     essayScore: number | null;
     totalScore: number | null;
     teacherComment: string | null;
+    autoComment: string | null;
     tabSwitchCount: number;
   };
   grading: {
@@ -145,6 +146,8 @@ export interface AttemptSummaryClientDto {
   autoScore: number | null;
   essayScore: number | null;
   totalScore: number | null;
+  teacherComment?: string | null;
+  autoComment?: string | null;
   tabSwitchCount: number;
   createdAt: string;
 }

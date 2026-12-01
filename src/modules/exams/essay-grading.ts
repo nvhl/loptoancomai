@@ -8,6 +8,7 @@ import {
   AUTO_SUBMIT_SERVER_GRACE_MS,
   finalizeExpiredOrphanAttempts,
 } from "@/modules/exams/attempts";
+import { buildAttemptAutoCommentFromDb } from "@/modules/exams/auto-comment";
 import {
   ExamAccessError,
   ExamConflictError,
@@ -30,6 +31,7 @@ import {
   FINISHED_ATTEMPT_STATUSES,
   OPEN_ATTEMPT_STATUSES,
   UNSAFE_OBJECT_KEYS,
+  normalizeAnswerKeyFromDb,
   normalizeEssayPhotoKeysFromDb,
   normalizeEssayScoresFromDb,
   normalizeQuestionsSchemaFromDb,
@@ -93,6 +95,7 @@ export interface TeacherSubmissionSummaryDto {
   essayPhotoCount: number;
   tabSwitchCount: number;
   hasTeacherComment: boolean;
+  autoComment: string | null;
 }
 
 export interface TeacherExamSubmissionsListDto {
@@ -131,6 +134,7 @@ export interface TeacherSubmissionDetailDto {
   part4Questions: ExamPart4Question[];
   essayScores: Record<string, number> | null;
   teacherComment: string | null;
+  autoComment: string | null;
   essayPhotoKeys: string[];
   essayPhotoUrls: EssayPhotoUrlDto[];
 }
@@ -154,11 +158,14 @@ const TEACHER_EXAM_SELECT = {
   mode: true,
   totalMaxScore: true,
   questionsSchemaJson: true,
+  answerKeyJson: true,
+  trueFalseScoringMode: true,
 } as const;
 
 const TEACHER_SUBMISSION_SCALAR_SELECT = {
   id: true,
   examId: true,
+  userId: true,
   status: true,
   startedAt: true,
   submittedAt: true,
@@ -167,8 +174,10 @@ const TEACHER_SUBMISSION_SCALAR_SELECT = {
   essayScore: true,
   totalScore: true,
   tabSwitchCount: true,
+  answersJson: true,
   essayScoresJson: true,
   teacherComment: true,
+  autoComment: true,
   essayPhotoKeysJson: true,
 } as const;
 
@@ -568,6 +577,7 @@ function validateAndNormalizeEssayScoresInput(
 }
 
 async function buildTeacherSubmissionDetailDto(
+  database: ExamDbClient,
   tenantId: string,
   exam: Prisma.ExamGetPayload<{ select: typeof TEACHER_EXAM_SELECT }>,
   row: Prisma.ExamAttemptGetPayload<{
@@ -586,6 +596,26 @@ async function buildTeacherSubmissionDetailDto(
     tenantId,
     essayPhotoKeys
   );
+  let resolvedAutoComment = row.autoComment;
+  if (!resolvedAutoComment && FINISHED_STATUS_SET.has(row.status)) {
+    try {
+      resolvedAutoComment = await buildAttemptAutoCommentFromDb(database, {
+        tenantId,
+        userId: row.userId,
+        attemptId: row.id,
+        status: row.status,
+        questionsSchema,
+        answerKey: normalizeAnswerKeyFromDb(exam.answerKeyJson),
+        trueFalseScoringMode: exam.trueFalseScoringMode,
+        studentAnswers: row.answersJson,
+        essayScore: row.essayScore,
+        essayPhotoCount: essayPhotoKeys.length,
+        totalMaxScore: exam.totalMaxScore,
+      });
+    } catch {
+      resolvedAutoComment = null;
+    }
+  }
 
   return {
     attemptId: row.id,
@@ -608,6 +638,7 @@ async function buildTeacherSubmissionDetailDto(
     part4Questions: breakdown.part4Questions,
     essayScores: normalizeEssayScoresFromDb(row.essayScoresJson),
     teacherComment: row.teacherComment,
+    autoComment: resolvedAutoComment,
     essayPhotoKeys,
     essayPhotoUrls,
   };
@@ -703,6 +734,7 @@ export async function listTeacherExamSubmissions(
         essayPhotoKeysJson: true,
         tabSwitchCount: true,
         teacherComment: true,
+        autoComment: true,
         ...TEACHER_SUBMISSION_RELATIONS_SELECT,
       },
     }),
@@ -746,6 +778,7 @@ export async function listTeacherExamSubmissions(
       hasTeacherComment:
         typeof row.teacherComment === "string" &&
         row.teacherComment.trim().length > 0,
+      autoComment: row.autoComment,
     });
   }
 
@@ -837,13 +870,13 @@ export async function getTeacherSubmissionDetail(
     );
   }
 
-  return buildTeacherSubmissionDetailDto(tenantId, exam, attempt);
+  return buildTeacherSubmissionDetailDto(database, tenantId, exam, attempt);
 }
 
 /**
- * Validate per-question Part IV scores and optional teacher comment, finalize
- * expired orphan attempts if needed, and atomically transition a finished attempt
- * to `GRADED` with updated `essayScore` and `totalScore`.
+ * Validate per-question Part IV scores (when present) and optional teacher
+ * comment, finalize expired orphan attempts if needed, recompute `autoComment`,
+ * and atomically save on any finished attempt (`GRADED`).
  */
 export async function gradeTeacherEssaySubmission(
   database: PrismaClient,
@@ -851,7 +884,7 @@ export async function gradeTeacherEssaySubmission(
     tenantId: string;
     examId: string;
     attemptId: string;
-    essayScores: Record<string, number>;
+    essayScores?: Record<string, number>;
     teacherComment?: string | null;
     now?: Date;
   }
@@ -865,10 +898,11 @@ export async function gradeTeacherEssaySubmission(
     input.attemptId,
     "Không tìm thấy bài nộp trong không gian của bạn."
   );
+  const rawEssayScores = input.essayScores ?? {};
   if (
-    !input.essayScores ||
-    typeof input.essayScores !== "object" ||
-    Array.isArray(input.essayScores)
+    !rawEssayScores ||
+    typeof rawEssayScores !== "object" ||
+    Array.isArray(rawEssayScores)
   ) {
     throw new ExamValidationError(
       "Bảng điểm tự luận không hợp lệ.",
@@ -892,17 +926,25 @@ export async function gradeTeacherEssaySubmission(
   const questionsSchema = normalizeQuestionsSchemaFromDb(
     exam.questionsSchemaJson
   );
-  if (!hasPart4Questions(questionsSchema)) {
-    throw new ExamValidationError(
-      "Đề thi này không có phần Tự luận (Phần IV).",
-      "EXAM_HAS_NO_PART4"
-    );
-  }
+  const hasPart4 = hasPart4Questions(questionsSchema);
+  let normalizedScores: Record<string, number> | undefined;
+  let gradedEssayScore: number | null = null;
 
-  const { normalizedScores, essayScore } = validateAndNormalizeEssayScoresInput(
-    input.essayScores,
-    questionsSchema.part4
-  );
+  if (!hasPart4) {
+    if (Object.keys(rawEssayScores).length > 0) {
+      throw new ExamValidationError(
+        "Đề thi này không có phần Tự luận (Phần IV).",
+        "EXAM_HAS_NO_PART4"
+      );
+    }
+  } else {
+    const validated = validateAndNormalizeEssayScoresInput(
+      rawEssayScores,
+      questionsSchema.part4
+    );
+    normalizedScores = validated.normalizedScores;
+    gradedEssayScore = validated.essayScore;
+  }
 
   await finalizeExpiredOrphanAttempts(database, {
     tenantId,
@@ -919,8 +961,12 @@ export async function gradeTeacherEssaySubmission(
     },
     select: {
       id: true,
+      userId: true,
       status: true,
       autoScore: true,
+      totalScore: true,
+      answersJson: true,
+      essayPhotoKeysJson: true,
       ...TEACHER_SUBMISSION_RELATIONS_SELECT,
     },
   });
@@ -933,13 +979,32 @@ export async function gradeTeacherEssaySubmission(
 
   if (!FINISHED_STATUS_SET.has(attempt.status)) {
     throw new ExamConflictError(
-      "Học sinh chưa nộp bài, chưa thể chấm điểm tự luận.",
+      hasPart4
+        ? "Học sinh chưa nộp bài, chưa thể chấm điểm tự luận."
+        : "Học sinh chưa nộp bài, chưa thể lưu nhận xét.",
       "ATTEMPT_NOT_SUBMITTED"
     );
   }
 
   const effectiveAutoScore = roundScore(attempt.autoScore ?? 0);
-  const totalScore = roundScore(effectiveAutoScore + essayScore);
+  const totalScore = hasPart4
+    ? roundScore(effectiveAutoScore + (gradedEssayScore ?? 0))
+    : attempt.totalScore ?? effectiveAutoScore;
+
+  const autoComment = await buildAttemptAutoCommentFromDb(database, {
+    tenantId,
+    userId: attempt.userId,
+    attemptId: attempt.id,
+    status: AttemptStatus.GRADED,
+    questionsSchema,
+    answerKey: normalizeAnswerKeyFromDb(exam.answerKeyJson),
+    trueFalseScoringMode: exam.trueFalseScoringMode,
+    studentAnswers: attempt.answersJson,
+    essayScore: hasPart4 ? gradedEssayScore : null,
+    essayPhotoCount: normalizeEssayPhotoKeysFromDb(attempt.essayPhotoKeysJson)
+      .length,
+    totalMaxScore: exam.totalMaxScore,
+  });
 
   const [updated] = await database.examAttempt.updateManyAndReturn({
     where: {
@@ -949,10 +1014,16 @@ export async function gradeTeacherEssaySubmission(
       status: { in: FINISHED_ATTEMPT_STATUSES },
     },
     data: {
-      essayScoresJson: normalizedScores as unknown as Prisma.InputJsonValue,
-      essayScore,
+      ...(hasPart4 && normalizedScores !== undefined
+        ? {
+            essayScoresJson:
+              normalizedScores as unknown as Prisma.InputJsonValue,
+            essayScore: gradedEssayScore,
+          }
+        : {}),
       totalScore,
       teacherComment,
+      autoComment,
       status: AttemptStatus.GRADED,
     },
     select: TEACHER_SUBMISSION_SCALAR_SELECT,
@@ -964,7 +1035,7 @@ export async function gradeTeacherEssaySubmission(
     );
   }
 
-  return buildTeacherSubmissionDetailDto(tenantId, exam, {
+  return buildTeacherSubmissionDetailDto(database, tenantId, exam, {
     ...updated,
     user: attempt.user,
     classGroup: attempt.classGroup,

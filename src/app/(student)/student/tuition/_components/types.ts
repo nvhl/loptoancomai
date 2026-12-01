@@ -16,6 +16,7 @@ export interface StudentInvoiceDto {
   receiptImageKey: string | null;
   receiptImageUrl: string | null;
   rejectReason: string | null;
+  adjustmentNote: string | null;
   qrPinnedAt: string | null;
   approvedAt: string | null;
   createdAt: string;

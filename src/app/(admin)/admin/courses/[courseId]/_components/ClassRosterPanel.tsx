@@ -8,10 +8,12 @@ import {
   Clock,
   Copy,
   Download,
+  ExternalLink,
   FileSpreadsheet,
   KeyRound,
   Loader2,
   Pencil,
+  Phone,
   Plus,
   Search,
   Upload,
@@ -90,6 +92,9 @@ export function ClassRosterPanel({
   const [newGroupName, setNewGroupName] = useState("");
   const [newGroupCode, setNewGroupCode] = useState("");
   const [newGroupScheduleText, setNewGroupScheduleText] = useState("");
+  const [newSlot1, setNewSlot1] = useState("");
+  const [newSlot2, setNewSlot2] = useState("");
+  const [newGroupZaloGroupUrl, setNewGroupZaloGroupUrl] = useState("");
   const [newGroupAutoApprove, setNewGroupAutoApprove] = useState(false);
   const [savingNewGroup, setSavingNewGroup] = useState(false);
 
@@ -98,6 +103,9 @@ export function ClassRosterPanel({
   const [editGroupName, setEditGroupName] = useState("");
   const [editGroupCode, setEditGroupCode] = useState("");
   const [editGroupScheduleText, setEditGroupScheduleText] = useState("");
+  const [editSlot1, setEditSlot1] = useState("");
+  const [editSlot2, setEditSlot2] = useState("");
+  const [editGroupZaloGroupUrl, setEditGroupZaloGroupUrl] = useState("");
   const [editGroupAutoApprove, setEditGroupAutoApprove] = useState(false);
   const [editGroupActive, setEditGroupActive] = useState(true);
   const [editBillingMode, setEditBillingMode] = useState<BillingMode>(
@@ -110,11 +118,15 @@ export function ClassRosterPanel({
   const [bankAccounts, setBankAccounts] = useState<BankAccountOption[]>([]);
   const [savingEditGroup, setSavingEditGroup] = useState(false);
 
-  // Manual access inline state
+  // Manual access & parentPhone inline state
   const [manualAccessEnrollmentId, setManualAccessEnrollmentId] = useState<
     string | null
   >(null);
   const [manualAccessDateInput, setManualAccessDateInput] = useState("");
+  const [editingParentPhoneId, setEditingParentPhoneId] = useState<
+    string | null
+  >(null);
+  const [parentPhoneDraft, setParentPhoneDraft] = useState("");
 
   // Roster list & filters
   const [enrollments, setEnrollments] = useState<EnrollmentItemDto[]>([]);
@@ -264,6 +276,7 @@ export function ClassRosterPanel({
           name: newGroupName,
           joinCode: newGroupCode.trim() || undefined,
           scheduleText: newGroupScheduleText.trim() || null,
+          zaloGroupUrl: newGroupZaloGroupUrl.trim() || null,
           autoApproveJoin: newGroupAutoApprove,
         }),
       });
@@ -281,6 +294,9 @@ export function ClassRosterPanel({
       setNewGroupName("");
       setNewGroupCode("");
       setNewGroupScheduleText("");
+      setNewSlot1("");
+      setNewSlot2("");
+      setNewGroupZaloGroupUrl("");
       setNewGroupAutoApprove(false);
       setShowAddGroup(false);
       setFeedbackMessage(`Đã tạo ca học "${data.classGroup.name}".`);
@@ -314,6 +330,7 @@ export function ClassRosterPanel({
           name: editGroupName,
           joinCode: editGroupCode,
           scheduleText: editGroupScheduleText.trim() || null,
+          zaloGroupUrl: editGroupZaloGroupUrl.trim() || null,
           autoApproveJoin: editGroupAutoApprove,
           isActive: editGroupActive,
           billingMode: editBillingMode,
@@ -340,6 +357,42 @@ export function ClassRosterPanel({
       );
     } finally {
       setSavingEditGroup(false);
+    }
+  }
+
+  async function handleSaveParentPhone(enrollmentId: string) {
+    if (!activeGroup) return;
+    setErrorMessage(null);
+    setFeedbackMessage(null);
+    setBusyKey(`parent-${enrollmentId}`);
+
+    try {
+      const res = await fetch(
+        `/api/admin/class-groups/${activeGroup.id}/enrollments`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            enrollmentId,
+            parentPhone: parentPhoneDraft.trim() || null,
+          }),
+        }
+      );
+      if (!res.ok) {
+        setErrorMessage(
+          await extractApiError(res, "Không thể cập nhật SĐT phụ huynh.")
+        );
+        return;
+      }
+      setEditingParentPhoneId(null);
+      await loadEnrollments(activeGroup.id, statusFilter, appliedSearch);
+      setFeedbackMessage("Đã cập nhật SĐT phụ huynh.");
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error ? err.message : "Lỗi cập nhật SĐT phụ huynh."
+      );
+    } finally {
+      setBusyKey(null);
     }
   }
 
@@ -669,12 +722,63 @@ export function ClassRosterPanel({
               />
             </div>
 
+            <div className="grid gap-3 sm:grid-cols-2 sm:col-span-2">
+              <div>
+                <label
+                  htmlFor="new-group-slot1"
+                  className="block text-xs font-medium text-[#52525B]"
+                >
+                  Buổi 1 / tuần (tùy chọn)
+                </label>
+                <input
+                  id="new-group-slot1"
+                  type="text"
+                  maxLength={95}
+                  value={newSlot1}
+                  onChange={(e) => {
+                    const next = e.target.value;
+                    setNewSlot1(next);
+                    const combined = [next.trim(), newSlot2.trim()]
+                      .filter(Boolean)
+                      .join(" | ");
+                    setNewGroupScheduleText(combined.slice(0, 200));
+                  }}
+                  placeholder="VD: Thứ 2 · 17h30"
+                  className="mt-1 w-full min-h-[44px] rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm text-[#18181B]"
+                />
+              </div>
+              <div>
+                <label
+                  htmlFor="new-group-slot2"
+                  className="block text-xs font-medium text-[#52525B]"
+                >
+                  Buổi 2 / tuần (tùy chọn)
+                </label>
+                <input
+                  id="new-group-slot2"
+                  type="text"
+                  maxLength={95}
+                  value={newSlot2}
+                  onChange={(e) => {
+                    const next = e.target.value;
+                    setNewSlot2(next);
+                    const combined = [newSlot1.trim(), next.trim()]
+                      .filter(Boolean)
+                      .join(" | ");
+                    setNewGroupScheduleText(combined.slice(0, 200));
+                  }}
+                  placeholder="VD: Thứ 5 · 17h30"
+                  className="mt-1 w-full min-h-[44px] rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm text-[#18181B]"
+                />
+              </div>
+            </div>
+
             <div className="sm:col-span-2">
               <label
                 htmlFor="new-group-schedule"
                 className="block text-sm font-medium text-[#18181B]"
               >
-                Lịch học cố định hàng tuần (tùy chọn, tối đa 200 ký tự)
+                Lịch học cố định hàng tuần (tổng hợp tự động hoặc nhập trực tiếp, tối đa 200 ký tự)
               </label>
               <input
                 id="new-group-schedule"
@@ -682,7 +786,25 @@ export function ClassRosterPanel({
                 maxLength={200}
                 value={newGroupScheduleText}
                 onChange={(e) => setNewGroupScheduleText(e.target.value)}
-                placeholder="VD: Thứ 2 & Thứ 5 · 17:30–19:30 · Phòng 2"
+                placeholder="VD: Thứ 2 · 17:30 | Thứ 5 · 17:30 · Phòng 2"
+                className="mt-1.5 w-full min-h-[44px] rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm text-[#18181B]"
+              />
+            </div>
+
+            <div className="sm:col-span-2">
+              <label
+                htmlFor="new-group-zalo"
+                className="block text-sm font-medium text-[#18181B]"
+              >
+                Link nhóm Zalo lớp (tùy chọn, https://zalo.me/...)
+              </label>
+              <input
+                id="new-group-zalo"
+                type="url"
+                maxLength={300}
+                value={newGroupZaloGroupUrl}
+                onChange={(e) => setNewGroupZaloGroupUrl(e.target.value)}
+                placeholder="https://zalo.me/g/..."
                 className="mt-1.5 w-full min-h-[44px] rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm text-[#18181B]"
               />
             </div>
@@ -808,6 +930,19 @@ export function ClassRosterPanel({
                   Lịch học tuần: {activeGroup.scheduleText}
                 </p>
               )}
+              {activeGroup.zaloGroupUrl && (
+                <p className="text-xs">
+                  <a
+                    href={activeGroup.zaloGroupUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 font-medium text-[#1D4ED8] hover:underline"
+                  >
+                    <ExternalLink className="h-3 w-3" />
+                    <span>Nhóm Zalo lớp</span>
+                  </a>
+                </p>
+              )}
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
@@ -816,7 +951,15 @@ export function ClassRosterPanel({
                 onClick={() => {
                   setEditGroupName(activeGroup.name);
                   setEditGroupCode(activeGroup.joinCode);
-                  setEditGroupScheduleText(activeGroup.scheduleText ?? "");
+                  const rawSchedule = activeGroup.scheduleText ?? "";
+                  setEditGroupScheduleText(rawSchedule);
+                  const splitParts = rawSchedule
+                    .split(/\s*[|;\n]+\s*/)
+                    .map((p) => p.trim())
+                    .filter(Boolean);
+                  setEditSlot1(splitParts[0] ?? "");
+                  setEditSlot2(splitParts[1] ?? "");
+                  setEditGroupZaloGroupUrl(activeGroup.zaloGroupUrl ?? "");
                   setEditGroupAutoApprove(activeGroup.autoApproveJoin);
                   setEditGroupActive(activeGroup.isActive);
                   setEditBillingMode(activeGroup.billingMode);
@@ -892,12 +1035,60 @@ export function ClassRosterPanel({
                     className="mt-1.5 w-full min-h-[44px] rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 font-mono text-sm uppercase text-[#18181B]"
                   />
                 </div>
+                <div>
+                  <label
+                    htmlFor="edit-group-slot1"
+                    className="block text-xs font-medium text-[#52525B]"
+                  >
+                    Buổi 1 / tuần (tùy chọn)
+                  </label>
+                  <input
+                    id="edit-group-slot1"
+                    type="text"
+                    maxLength={95}
+                    value={editSlot1}
+                    onChange={(e) => {
+                      const next = e.target.value;
+                      setEditSlot1(next);
+                      const combined = [next.trim(), editSlot2.trim()]
+                        .filter(Boolean)
+                        .join(" | ");
+                      setEditGroupScheduleText(combined.slice(0, 200));
+                    }}
+                    placeholder="VD: Thứ 2 · 17h30"
+                    className="mt-1 w-full min-h-[44px] rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm text-[#18181B]"
+                  />
+                </div>
+                <div>
+                  <label
+                    htmlFor="edit-group-slot2"
+                    className="block text-xs font-medium text-[#52525B]"
+                  >
+                    Buổi 2 / tuần (tùy chọn)
+                  </label>
+                  <input
+                    id="edit-group-slot2"
+                    type="text"
+                    maxLength={95}
+                    value={editSlot2}
+                    onChange={(e) => {
+                      const next = e.target.value;
+                      setEditSlot2(next);
+                      const combined = [editSlot1.trim(), next.trim()]
+                        .filter(Boolean)
+                        .join(" | ");
+                      setEditGroupScheduleText(combined.slice(0, 200));
+                    }}
+                    placeholder="VD: Thứ 5 · 17h30"
+                    className="mt-1 w-full min-h-[44px] rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm text-[#18181B]"
+                  />
+                </div>
                 <div className="sm:col-span-2">
                   <label
                     htmlFor="edit-group-schedule"
                     className="block text-sm font-medium text-[#18181B]"
                   >
-                    Lịch học cố định hàng tuần (tùy chọn, tối đa 200 ký tự)
+                    Lịch học cố định hàng tuần (tổng hợp hoặc sửa trực tiếp, tối đa 200 ký tự)
                   </label>
                   <input
                     id="edit-group-schedule"
@@ -905,7 +1096,24 @@ export function ClassRosterPanel({
                     maxLength={200}
                     value={editGroupScheduleText}
                     onChange={(e) => setEditGroupScheduleText(e.target.value)}
-                    placeholder="VD: Thứ 2 & Thứ 5 · 17:30–19:30 · Phòng 2"
+                    placeholder="VD: Thứ 2 · 17:30 | Thứ 5 · 17:30 · Phòng 2"
+                    className="mt-1.5 w-full min-h-[44px] rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm text-[#18181B]"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label
+                    htmlFor="edit-group-zalo"
+                    className="block text-sm font-medium text-[#18181B]"
+                  >
+                    Link nhóm Zalo lớp (tùy chọn, https://zalo.me/...)
+                  </label>
+                  <input
+                    id="edit-group-zalo"
+                    type="url"
+                    maxLength={300}
+                    value={editGroupZaloGroupUrl}
+                    onChange={(e) => setEditGroupZaloGroupUrl(e.target.value)}
+                    placeholder="https://zalo.me/g/..."
                     className="mt-1.5 w-full min-h-[44px] rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm text-[#18181B]"
                   />
                 </div>
@@ -1288,7 +1496,10 @@ export function ClassRosterPanel({
                       busyKey === `approve-${item.id}` ||
                       busyKey === `status-${item.id}` ||
                       busyKey === `reset-${item.userId}` ||
-                      busyKey === `manual-${item.id}`;
+                      busyKey === `manual-${item.id}` ||
+                      busyKey === `parent-${item.id}`;
+                    const isEditingParentPhone =
+                      editingParentPhoneId === item.id;
 
                     return (
                       <tr key={item.id} className="hover:bg-[#F8F7F4]/50">
@@ -1300,8 +1511,65 @@ export function ClassRosterPanel({
                             </span>
                           )}
                         </td>
-                        <td className="font-mono tabular-nums px-4 py-3 text-[#18181B]">
-                          {item.student.phone ?? "Chưa cập nhật"}
+                        <td className="px-4 py-3 text-[#18181B]">
+                          <div className="font-mono tabular-nums">
+                            {item.student.phone ?? "Chưa cập nhật"}
+                          </div>
+                          {isEditingParentPhone ? (
+                            <div className="mt-1.5 flex items-center gap-1.5">
+                              <input
+                                type="tel"
+                                maxLength={20}
+                                value={parentPhoneDraft}
+                                onChange={(e) =>
+                                  setParentPhoneDraft(e.target.value)
+                                }
+                                placeholder="SĐT phụ huynh"
+                                className="min-h-[36px] w-32 rounded border border-[#E4E3DD] bg-white px-2 font-mono text-xs text-[#18181B]"
+                              />
+                              <button
+                                type="button"
+                                disabled={rowBusy}
+                                onClick={() =>
+                                  void handleSaveParentPhone(item.id)
+                                }
+                                className="min-h-[36px] rounded bg-[#1D4ED8] px-2 text-xs font-medium text-white hover:bg-[#1E40AF] disabled:opacity-50"
+                              >
+                                Lưu
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setEditingParentPhoneId(null)}
+                                className="min-h-[36px] px-1.5 text-xs text-[#52525B]"
+                              >
+                                Hủy
+                              </button>
+                            </div>
+                          ) : (
+                            <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-[#52525B]">
+                              {item.student.parentPhone ? (
+                                <span className="inline-flex items-center gap-1 font-mono text-[#047857]">
+                                  <Phone className="h-3 w-3" />
+                                  PH: {item.student.parentPhone}
+                                </span>
+                              ) : null}
+                              <button
+                                type="button"
+                                disabled={rowBusy}
+                                onClick={() => {
+                                  setParentPhoneDraft(
+                                    item.student.parentPhone ?? ""
+                                  );
+                                  setEditingParentPhoneId(item.id);
+                                }}
+                                className="text-[11px] font-medium text-[#1D4ED8] hover:underline"
+                              >
+                                {item.student.parentPhone
+                                  ? "Sửa SĐT PH"
+                                  : "+ SĐT PH riêng"}
+                              </button>
+                            </div>
+                          )}
                         </td>
                         <td className="px-4 py-3 text-[#52525B]">
                           {item.student.schoolGrade ?? "Chưa ghi chú"}

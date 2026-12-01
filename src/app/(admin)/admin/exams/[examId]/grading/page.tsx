@@ -39,6 +39,7 @@ function serializeDetail(
     part4Questions: detail.part4Questions,
     essayScores: detail.essayScores,
     teacherComment: detail.teacherComment,
+    autoComment: detail.autoComment,
     essayPhotoKeys: detail.essayPhotoKeys,
     essayPhotoUrls: detail.essayPhotoUrls,
   };
@@ -113,6 +114,7 @@ export default async function AdminExamGradingPage({
       essayPhotoCount: item.essayPhotoCount,
       tabSwitchCount: item.tabSwitchCount,
       hasTeacherComment: item.hasTeacherComment,
+      autoComment: item.autoComment,
     })),
   };
 

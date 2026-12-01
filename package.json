@@ -7,7 +7,8 @@
     "build": "next build --turbopack",
     "start": "next start",
     "test": "vitest run",
-    "db:local": "tsx scripts/dev-db.ts"
+    "db:local": "tsx scripts/dev-db.ts",
+    "db:seed:teachers": "tsx scripts/seed-production-tenants.ts"
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"

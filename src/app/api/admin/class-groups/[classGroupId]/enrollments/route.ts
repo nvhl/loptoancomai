@@ -11,6 +11,7 @@ import {
   approveEnrollments,
   listClassEnrollments,
   updateEnrollmentStatus,
+  updateStudentParentPhone,
 } from "@/modules/courses/roster";
 import {
   courseErrorResponse,
@@ -25,7 +26,8 @@ const approveEnrollmentsSchema = z.object({
 
 const updateEnrollmentSchema = z.object({
   enrollmentId: z.string().trim().min(1, "Thiếu mã ghi danh."),
-  status: enrollmentStatusSchema,
+  status: enrollmentStatusSchema.optional(),
+  parentPhone: z.string().max(20).nullable().optional(),
 });
 
 export async function GET(
@@ -103,11 +105,52 @@ export async function PATCH(
       );
     }
 
-    const enrollment = await updateEnrollmentStatus(db, {
-      tenantId: auth.tenant.id,
-      enrollmentId: target.id,
-      status: body.status,
-    });
+    let enrollment;
+    if (body.parentPhone !== undefined) {
+      enrollment = await updateStudentParentPhone(db, {
+        tenantId: auth.tenant.id,
+        classGroupId,
+        enrollmentId: target.id,
+        parentPhone: body.parentPhone,
+      });
+    }
+    if (body.status !== undefined) {
+      enrollment = await updateEnrollmentStatus(db, {
+        tenantId: auth.tenant.id,
+        enrollmentId: target.id,
+        status: body.status,
+      });
+    }
+    if (!enrollment) {
+      const current = await db.enrollment.findFirstOrThrow({
+        where: { id: target.id, classGroup: { tenantId: auth.tenant.id } },
+        include: {
+          user: {
+            select: {
+              id: true,
+              fullName: true,
+              phone: true,
+              parentPhone: true,
+              schoolGrade: true,
+              role: true,
+              mustChangePassword: true,
+              isActive: true,
+              createdAt: true,
+            },
+          },
+        },
+      });
+      enrollment = {
+        id: current.id,
+        userId: current.userId,
+        classGroupId: current.classGroupId,
+        status: current.status,
+        manualAccessUntil: current.manualAccessUntil,
+        joinedAt: current.joinedAt,
+        updatedAt: current.updatedAt,
+        student: current.user,
+      };
+    }
     return NextResponse.json({ enrollment });
   } catch (error) {
     return courseErrorResponse(error);

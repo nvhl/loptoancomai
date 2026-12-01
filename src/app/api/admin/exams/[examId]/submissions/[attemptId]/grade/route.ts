@@ -14,13 +14,16 @@ const NO_STORE_HEADERS = {
 } as const;
 
 const gradeSubmissionBodySchema = z.object({
-  essayScores: z.record(
-    z.string(),
-    z
-      .number({ message: "Điểm tự luận phải là số hợp lệ." })
-      .finite("Điểm tự luận phải là số hữu hạn hợp lệ."),
-    { message: "Bảng điểm tự luận không hợp lệ." }
-  ),
+  essayScores: z
+    .record(
+      z.string(),
+      z
+        .number({ message: "Điểm tự luận phải là số hợp lệ." })
+        .finite("Điểm tự luận phải là số hữu hạn hợp lệ."),
+      { message: "Bảng điểm tự luận không hợp lệ." }
+    )
+    .optional()
+    .default({}),
   teacherComment: z
     .string({ message: "Nhận xét của giáo viên phải là chuỗi ký tự." })
     .nullable()

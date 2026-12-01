@@ -54,6 +54,14 @@ const COLUMN_ALIASES = {
     "school-grade",
     "school",
   ]),
+  parentPhone: new Set([
+    "sdt-phu-huynh",
+    "so-dien-thoai-phu-huynh",
+    "sdt-phu-huynh-neu-khac",
+    "phu-huynh",
+    "parent-phone",
+    "zalo-phu-huynh",
+  ]),
   password: new Set(["mat-khau-ban-dau", "mat-khau", "mk", "password"]),
 } as const;
 
@@ -61,6 +69,7 @@ const STUDENT_SAFE_SELECT = {
   id: true,
   fullName: true,
   phone: true,
+  parentPhone: true,
   schoolGrade: true,
   role: true,
   mustChangePassword: true,
@@ -181,6 +190,7 @@ export interface ClassEnrollmentStudent {
   id: string;
   fullName: string;
   phone: string | null;
+  parentPhone: string | null;
   schoolGrade: string | null;
   role: UserRole;
   mustChangePassword: boolean;
@@ -253,6 +263,7 @@ interface ExcelColumnMap {
   fullNameCol: number;
   phoneCol: number;
   schoolGradeCol?: number;
+  parentPhoneCol?: number;
   passwordCol?: number;
 }
 
@@ -260,6 +271,7 @@ interface ValidatedExcelStudentRow {
   rowNumber: number;
   fullName: string;
   phone: string;
+  parentPhone: string | null;
   schoolGrade: string | null;
   password: string | null;
 }
@@ -803,14 +815,16 @@ export async function buildStudentImportTemplateBuffer(): Promise<Buffer> {
     { header: "Số điện thoại", width: 18 },
     { header: "Trường / Lớp", width: 26 },
     { header: "Mật khẩu ban đầu", width: 20 },
+    { header: "SĐT Phụ huynh (nếu khác)", width: 24 },
   ];
 
   sheet.getColumn(2).numFmt = "@";
+  sheet.getColumn(5).numFmt = "@";
   sheet.getRow(1).font = { bold: true };
 
   const sampleRows = [
-    ["Nguyễn Văn An", "0912345678", "12A1 - THPT Chu Văn An", ""],
-    ["Trần Thị Bình", "0987654321", "12A2 - THPT Lê Quý Đôn", "MatKhau123"],
+    ["Nguyễn Văn An", "0912345678", "12A1 - THPT Chu Văn An", "", ""],
+    ["Trần Thị Bình", "0987654321", "12A2 - THPT Lê Quý Đôn", "MatKhau123", ""],
   ];
 
   for (const rowData of sampleRows) {
@@ -818,6 +832,9 @@ export async function buildStudentImportTemplateBuffer(): Promise<Buffer> {
     const phoneCell = added.getCell(2);
     phoneCell.value = rowData[1];
     phoneCell.numFmt = "@";
+    const parentPhoneCell = added.getCell(5);
+    parentPhoneCell.value = rowData[4];
+    parentPhoneCell.numFmt = "@";
   }
 
   const rawBuffer = await workbook.xlsx.writeBuffer();
@@ -874,6 +891,7 @@ function normalizeExcelPhone(rawPhone: string): string {
 function matchHeaderColumn(headerSlug: string): keyof Omit<ExcelColumnMap, "headerRowNumber"> | null {
   if (COLUMN_ALIASES.fullName.has(headerSlug)) return "fullNameCol";
   if (COLUMN_ALIASES.phone.has(headerSlug)) return "phoneCol";
+  if (COLUMN_ALIASES.parentPhone.has(headerSlug)) return "parentPhoneCol";
   if (COLUMN_ALIASES.schoolGrade.has(headerSlug)) return "schoolGradeCol";
   if (COLUMN_ALIASES.password.has(headerSlug)) return "passwordCol";
   return null;
@@ -949,6 +967,7 @@ async function parseStudentExcelRows(buffer: Buffer): Promise<{
     rowNumber: number;
     fullName: string;
     rawPhone: string;
+    rawParentPhone: string;
     schoolGrade: string;
     rawPassword: string;
   }> = [];
@@ -957,6 +976,9 @@ async function parseStudentExcelRows(buffer: Buffer): Promise<{
     const row = worksheet.getRow(rowNumber);
     const fullName = extractCellText(row.getCell(cols.fullNameCol).value).trim();
     const rawPhone = extractCellText(row.getCell(cols.phoneCol).value).trim();
+    const rawParentPhone = cols.parentPhoneCol
+      ? extractCellText(row.getCell(cols.parentPhoneCol).value).trim()
+      : "";
     const schoolGrade = cols.schoolGradeCol
       ? extractCellText(row.getCell(cols.schoolGradeCol).value).trim()
       : "";
@@ -964,11 +986,18 @@ async function parseStudentExcelRows(buffer: Buffer): Promise<{
       ? extractCellText(row.getCell(cols.passwordCol).value).trim()
       : "";
 
-    if (!fullName && !rawPhone && !schoolGrade && !rawPassword) {
+    if (!fullName && !rawPhone && !rawParentPhone && !schoolGrade && !rawPassword) {
       continue;
     }
 
-    rawRows.push({ rowNumber, fullName, rawPhone, schoolGrade, rawPassword });
+    rawRows.push({
+      rowNumber,
+      fullName,
+      rawPhone,
+      rawParentPhone,
+      schoolGrade,
+      rawPassword,
+    });
   }
 
   if (rawRows.length > MAX_EXCEL_IMPORT_ROWS) {
@@ -1025,11 +1054,30 @@ async function parseStudentExcelRows(buffer: Buffer): Promise<{
       continue;
     }
 
+    let normalizedParentPhone: string | null = null;
+    if (row.rawParentPhone.length > 0) {
+      try {
+        normalizedParentPhone = normalizeExcelPhone(row.rawParentPhone);
+      } catch (error) {
+        const reason =
+          error instanceof InvalidPhoneError
+            ? `SĐT phụ huynh: ${error.message}`
+            : "Số điện thoại phụ huynh không hợp lệ.";
+        errors.push({
+          row: row.rowNumber,
+          phone: row.rawParentPhone,
+          reason,
+        });
+        continue;
+      }
+    }
+
     seenPhones.add(normalizedPhone);
     validRows.push({
       rowNumber: row.rowNumber,
       fullName: row.fullName,
       phone: normalizedPhone,
+      parentPhone: normalizedParentPhone,
       schoolGrade: row.schoolGrade || null,
       password: row.rawPassword || null,
     });
@@ -1154,6 +1202,7 @@ export async function importStudentsFromExcelBuffer(
       data: {
         tenantId,
         phone: row.phone,
+        parentPhone: row.parentPhone,
         fullName: row.fullName,
         schoolGrade: row.schoolGrade,
         passwordHash,
@@ -1295,4 +1344,75 @@ export async function importStudentsFromExcelBuffer(
     skippedDuplicateInFileCount: parsed.skippedDuplicateInFileCount,
     errors,
   };
+}
+
+/**
+ * Update (or clear) a student's `parentPhone` (normalized 10-digit VN phone)
+ * scoped to `tenantId` and verified against `classGroupId`.
+ */
+export async function updateStudentParentPhone(
+  database: PrismaClient,
+  input: {
+    tenantId: string;
+    classGroupId: string;
+    enrollmentId: string;
+    parentPhone: string | null;
+  }
+): Promise<ClassEnrollmentItem> {
+  const tenantId = requireTenantId(input.tenantId);
+  const classGroupId = requireEntityId(
+    input.classGroupId,
+    "Không tìm thấy lớp học trong không gian của bạn.",
+    "CLASS_GROUP_NOT_FOUND"
+  );
+  const enrollmentId = requireEntityId(
+    input.enrollmentId,
+    "Không tìm thấy ghi danh trong lớp học này.",
+    "ENROLLMENT_NOT_FOUND"
+  );
+
+  let normalizedParentPhone: string | null = null;
+  if (input.parentPhone !== null && input.parentPhone.trim().length > 0) {
+    try {
+      normalizedParentPhone = normalizeVnPhone(input.parentPhone.trim());
+    } catch (error) {
+      throw new CourseValidationError(
+        error instanceof InvalidPhoneError
+          ? error.message
+          : "Số điện thoại phụ huynh không hợp lệ.",
+        "INVALID_PARENT_PHONE",
+        400
+      );
+    }
+  }
+
+  return database.$transaction(async (tx) => {
+    const target = await tx.enrollment.findFirst({
+      where: {
+        id: enrollmentId,
+        classGroupId,
+        classGroup: { tenantId },
+        user: { tenantId, role: UserRole.STUDENT },
+      },
+      select: { id: true, userId: true },
+    });
+
+    if (!target) {
+      throw new CourseNotFoundError(
+        "Không tìm thấy học sinh trong lớp học này.",
+        "ENROLLMENT_NOT_FOUND"
+      );
+    }
+
+    await tx.user.updateMany({
+      where: { id: target.userId, tenantId, role: UserRole.STUDENT },
+      data: { parentPhone: normalizedParentPhone },
+    });
+
+    const refreshed = await tx.enrollment.findFirstOrThrow({
+      where: { id: target.id, classGroupId, classGroup: { tenantId } },
+      select: CLASS_ENROLLMENT_SELECT,
+    });
+    return mapClassEnrollmentItem(refreshed);
+  });
 }

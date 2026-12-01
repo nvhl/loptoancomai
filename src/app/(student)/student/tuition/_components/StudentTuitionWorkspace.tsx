@@ -257,6 +257,12 @@ export function StudentTuitionWorkspace({
                       </p>
                     )}
 
+                    {inv.adjustmentNote && (
+                      <p className="mt-1.5 rounded-lg border border-[#BFDBFE] bg-[#EFF6FF] px-3 py-2 text-xs text-[#1E3A8A]">
+                        <strong>Ghi chú điều chỉnh học phí:</strong> {inv.adjustmentNote}
+                      </p>
+                    )}
+
                     {inv.rejectReason && inv.status === InvoiceStatus.REJECTED && (
                       <div className="mt-2 rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-3 py-2 text-xs text-[#B91C1C]">
                         <strong>Lý do từ chối từ giáo viên:</strong>{" "}

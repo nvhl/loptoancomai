@@ -17,6 +17,7 @@ import {
   RotateCcw,
   RotateCw,
   Search,
+  SlidersHorizontal,
   Table2,
   X,
   ZoomIn,
@@ -103,6 +104,9 @@ export function TuitionReviewTable({
   const [rejectReason, setRejectReason] = useState("");
   const [showReopenBox, setShowReopenBox] = useState(false);
   const [reopenReason, setReopenReason] = useState("");
+  const [showAdjustBox, setShowAdjustBox] = useState(false);
+  const [adjustAmountStr, setAdjustAmountStr] = useState("");
+  const [adjustNote, setAdjustNote] = useState("");
 
   const activeInvoice = useMemo(
     () => invoices.find((inv) => inv.id === activeInvoiceId) ?? null,
@@ -132,6 +136,9 @@ export function TuitionReviewTable({
     setRejectReason("");
     setShowReopenBox(false);
     setReopenReason("");
+    setShowAdjustBox(false);
+    setAdjustAmountStr(String(invoice.amount));
+    setAdjustNote(invoice.adjustmentNote ?? "");
     setErrorMessage(null);
   }
 
@@ -141,6 +148,9 @@ export function TuitionReviewTable({
     setRejectReason("");
     setShowReopenBox(false);
     setReopenReason("");
+    setShowAdjustBox(false);
+    setAdjustAmountStr("");
+    setAdjustNote("");
   }
 
   function toggleSelect(invoiceId: string) {
@@ -167,6 +177,7 @@ export function TuitionReviewTable({
       | { action: "PAID_OFFLINE" }
       | { action: "WAIVED" }
       | { action: "REOPEN"; reason: string }
+      | { action: "ADJUST"; amount: number; adjustmentNote: string }
   ) {
     setErrorMessage(null);
     setFeedbackMessage(null);
@@ -192,6 +203,7 @@ export function TuitionReviewTable({
       setRejectReason("");
       setShowReopenBox(false);
       setReopenReason("");
+      setShowAdjustBox(false);
 
       const successMap: Record<typeof payload.action, string> = {
         APPROVE: "Đã xác nhận thanh toán học phí (mở khóa học liệu tự động).",
@@ -199,6 +211,7 @@ export function TuitionReviewTable({
         PAID_OFFLINE: "Đã ghi nhận thu học phí tiền mặt / chuyển khoản ngoài.",
         WAIVED: "Đã đánh dấu miễn học phí cho khoản thu này.",
         REOPEN: "Đã điều chỉnh lại trạng thái hóa đơn kèm lý do.",
+        ADJUST: "Đã điều chỉnh số tiền hóa đơn học phí.",
       };
       setFeedbackMessage(successMap[payload.action]);
     } catch (err) {
@@ -1048,6 +1061,13 @@ export function TuitionReviewTable({
                     </div>
                   </div>
 
+                  {activeInvoice.adjustmentNote && (
+                    <div className="mt-3 rounded-lg border border-[#BFDBFE] bg-[#EFF6FF] px-3 py-2 text-xs text-[#1E3A8A]">
+                      <strong>Ghi chú điều chỉnh học phí:</strong>{" "}
+                      {activeInvoice.adjustmentNote}
+                    </div>
+                  )}
+
                   {activeInvoice.rejectReason && (
                     <div className="mt-3 rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-3 py-2 text-xs text-[#B91C1C]">
                       <strong>Ghi chú / Lý do từ chối:</strong>{" "}
@@ -1215,6 +1235,26 @@ export function TuitionReviewTable({
                           <Gift className="h-3.5 w-3.5 text-[#1D4ED8]" />
                           <span>Miễn học phí</span>
                         </button>
+                        <button
+                          type="button"
+                          disabled={busyKey !== null}
+                          onClick={() => {
+                            setShowAdjustBox((prev) => {
+                              const next = !prev;
+                              if (next) {
+                                setAdjustAmountStr(String(activeInvoice.amount));
+                                setAdjustNote(activeInvoice.adjustmentNote ?? "");
+                              }
+                              return next;
+                            });
+                            setShowRejectBox(false);
+                            setShowReopenBox(false);
+                          }}
+                          className="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-lg border border-[#BFDBFE] bg-[#EFF6FF] px-3 py-1.5 text-xs font-medium text-[#1D4ED8] hover:bg-[#DBEAFE] sm:min-h-[40px]"
+                        >
+                          <SlidersHorizontal className="h-3.5 w-3.5" />
+                          <span>Điều chỉnh số tiền</span>
+                        </button>
                       </>
                     )}
 
@@ -1225,6 +1265,7 @@ export function TuitionReviewTable({
                         onClick={() => {
                           setShowReopenBox((prev) => !prev);
                           setShowRejectBox(false);
+                          setShowAdjustBox(false);
                         }}
                         className="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-lg border border-[#FDE68A] bg-[#FFFBEB] px-3 py-1.5 text-xs font-medium text-[#B45309] hover:bg-[#FEF3C7] sm:min-h-[40px]"
                       >
@@ -1241,6 +1282,76 @@ export function TuitionReviewTable({
                       Đóng cửa sổ
                     </button>
                   </div>
+
+                  {showAdjustBox && !isSettled(activeInvoice.status) && (
+                    <div className="space-y-3 rounded-lg border border-[#BFDBFE] bg-[#EFF6FF]/60 p-3">
+                      <div className="grid gap-3 sm:grid-cols-[180px_1fr]">
+                        <div>
+                          <label
+                            htmlFor="adjust-amount-input"
+                            className="block text-xs font-semibold text-[#1E3A8A]"
+                          >
+                            Số tiền mới (VNĐ)
+                          </label>
+                          <input
+                            id="adjust-amount-input"
+                            type="number"
+                            min={1000}
+                            max={100000000}
+                            step={1000}
+                            value={adjustAmountStr}
+                            onChange={(e) => setAdjustAmountStr(e.target.value)}
+                            className="mt-1 min-h-[40px] w-full rounded-lg border border-[#BFDBFE] bg-white px-3 text-sm font-mono font-semibold text-[#18181B] tabular-nums"
+                          />
+                        </div>
+                        <div>
+                          <label
+                            htmlFor="adjust-note-input"
+                            className="block text-xs font-semibold text-[#1E3A8A]"
+                          >
+                            Ghi chú điều chỉnh (học sinh sẽ nhìn thấy)
+                          </label>
+                          <textarea
+                            id="adjust-note-input"
+                            rows={2}
+                            maxLength={300}
+                            value={adjustNote}
+                            onChange={(e) => setAdjustNote(e.target.value)}
+                            placeholder="VD: Nghỉ 2 buổi có phép / Giảm học phí anh chị em..."
+                            className="mt-1 w-full rounded-lg border border-[#BFDBFE] bg-white px-3 py-2 text-sm text-[#18181B]"
+                          />
+                        </div>
+                      </div>
+                      <div className="flex justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setShowAdjustBox(false)}
+                          className="min-h-[44px] cursor-pointer rounded-md px-3 py-1 text-xs font-medium text-[#52525B] sm:min-h-[36px]"
+                        >
+                          Hủy
+                        </button>
+                        <button
+                          type="button"
+                          disabled={
+                            busyKey !== null ||
+                            adjustNote.trim().length < 2 ||
+                            !Number.isInteger(Number(adjustAmountStr)) ||
+                            Number(adjustAmountStr) < 1000
+                          }
+                          onClick={() =>
+                            void handleInvoiceAction(activeInvoice.id, {
+                              action: "ADJUST",
+                              amount: Number(adjustAmountStr),
+                              adjustmentNote: adjustNote.trim(),
+                            })
+                          }
+                          className="min-h-[44px] cursor-pointer rounded-md bg-[#1D4ED8] px-3.5 py-1 text-xs font-semibold text-white hover:bg-[#1E40AF] disabled:opacity-50 sm:min-h-[36px]"
+                        >
+                          Lưu điều chỉnh số tiền
+                        </button>
+                      </div>
+                    </div>
+                  )}
 
                   {showReopenBox && (
                     <div className="space-y-2 rounded-lg border border-[#FDE68A] bg-[#FFFBEB] p-3">

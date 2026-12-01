@@ -10,6 +10,7 @@ import {
   type ObjectiveGradingItemResult,
   gradeExamObjectiveAnswers,
 } from "@/modules/exams/grading";
+import { buildAttemptAutoCommentFromDb } from "@/modules/exams/auto-comment";
 import {
   ExamAccessError,
   ExamConflictError,
@@ -91,6 +92,7 @@ const ATTEMPT_DETAIL_SELECT = {
   ...ATTEMPT_SESSION_SELECT,
   essayScoresJson: true,
   teacherComment: true,
+  autoComment: true,
 } as const;
 
 const ATTEMPT_SUMMARY_SELECT = {
@@ -106,6 +108,8 @@ const ATTEMPT_SUMMARY_SELECT = {
   autoScore: true,
   essayScore: true,
   totalScore: true,
+  teacherComment: true,
+  autoComment: true,
   tabSwitchCount: true,
   createdAt: true,
 } as const;
@@ -150,6 +154,7 @@ export interface SubmittedAttemptResultDto {
     essayScore: number | null;
     totalScore: number | null;
     teacherComment: string | null;
+    autoComment: string | null;
     tabSwitchCount: number;
   };
   grading: {
@@ -196,6 +201,8 @@ export interface StudentExamAttemptSummaryDto {
   autoScore: number | null;
   essayScore: number | null;
   totalScore: number | null;
+  teacherComment: string | null;
+  autoComment: string | null;
   tabSwitchCount: number;
   createdAt: Date;
 }
@@ -477,9 +484,11 @@ export async function finalizeExpiredOrphanAttempts(
       mcqDeadlineAt: true,
       essayDeadlineAt: true,
       mcqLockedAt: true,
+      essayPhotoKeysJson: true,
       answersJson: true,
       exam: {
         select: {
+          totalMaxScore: true,
           questionsSchemaJson: true,
           answerKeyJson: true,
           trueFalseScoringMode: true,
@@ -505,12 +514,30 @@ export async function finalizeExpiredOrphanAttempts(
     const answerKey = normalizeAnswerKeyFromDb(attempt.exam.answerKeyJson);
     const hasPart4 = hasPart4Questions(questionsSchema);
     const studentAnswers = normalizeStudentAnswersFromDb(attempt.answersJson);
+    const essayPhotoCount = normalizeEssayPhotoKeysFromDb(
+      attempt.essayPhotoKeysJson
+    ).length;
 
     const grading = gradeExamObjectiveAnswers({
       questionsSchema,
       answerKey,
       studentAnswers,
       trueFalseScoringMode: attempt.exam.trueFalseScoringMode,
+    });
+    const finalStatus = hasPart4
+      ? AttemptStatus.WAITING_ESSAY
+      : AttemptStatus.GRADED;
+    const autoComment = await buildAttemptAutoCommentFromDb(database, {
+      tenantId,
+      userId: attempt.userId,
+      attemptId: attempt.id,
+      status: finalStatus,
+      questionsSchema,
+      answerKey,
+      trueFalseScoringMode: attempt.exam.trueFalseScoringMode,
+      studentAnswers,
+      essayPhotoCount,
+      totalMaxScore: attempt.exam.totalMaxScore,
     });
 
     const result = await database.examAttempt.updateMany({
@@ -521,13 +548,12 @@ export async function finalizeExpiredOrphanAttempts(
         exam: { tenantId },
       },
       data: {
-        status: hasPart4
-          ? AttemptStatus.WAITING_ESSAY
-          : AttemptStatus.GRADED,
+        status: finalStatus,
         mcqLockedAt: attempt.mcqLockedAt ?? attempt.mcqDeadlineAt ?? now,
         submittedAt: now,
         autoScore: grading.autoScore,
         totalScore: hasPart4 ? null : grading.autoScore,
+        autoComment,
       },
     });
 
@@ -1030,6 +1056,7 @@ async function buildSubmittedAttemptResult(
       essayScore: committed.essayScore,
       totalScore: committed.totalScore,
       teacherComment: committed.teacherComment,
+      autoComment: committed.autoComment,
       tabSwitchCount: committed.tabSwitchCount,
     },
     grading: {
@@ -1072,6 +1099,9 @@ async function finalizeOpenAttemptToDb(
   const finalStatus = context.hasPart4
     ? AttemptStatus.WAITING_ESSAY
     : AttemptStatus.GRADED;
+  const essayPhotoCount = normalizeEssayPhotoKeysFromDb(
+    current.essayPhotoKeysJson
+  ).length;
 
   if (
     input.answers !== undefined &&
@@ -1083,6 +1113,18 @@ async function finalizeOpenAttemptToDb(
       answerKey: context.answerKey,
       studentAnswers: validatedAnswers,
       trueFalseScoringMode: context.exam.trueFalseScoringMode,
+    });
+    const autoComment = await buildAttemptAutoCommentFromDb(database, {
+      tenantId,
+      userId: studentId,
+      attemptId: current.id,
+      status: finalStatus,
+      questionsSchema: context.questionsSchema,
+      answerKey: context.answerKey,
+      trueFalseScoringMode: context.exam.trueFalseScoringMode,
+      studentAnswers: validatedAnswers,
+      essayPhotoCount,
+      totalMaxScore: context.exam.totalMaxScore,
     });
 
     const updateResult = await database.examAttempt.updateMany({
@@ -1098,6 +1140,7 @@ async function finalizeOpenAttemptToDb(
         submittedAt: now,
         autoScore: grading.autoScore,
         totalScore: context.hasPart4 ? null : grading.autoScore,
+        autoComment,
         answersJson: validatedAnswers as unknown as Prisma.InputJsonValue,
       },
     });
@@ -1133,6 +1176,18 @@ async function finalizeOpenAttemptToDb(
     studentAnswers: persistedAnswers,
     trueFalseScoringMode: context.exam.trueFalseScoringMode,
   });
+  const autoComment = await buildAttemptAutoCommentFromDb(database, {
+    tenantId,
+    userId: studentId,
+    attemptId: current.id,
+    status: finalStatus,
+    questionsSchema: context.questionsSchema,
+    answerKey: context.answerKey,
+    trueFalseScoringMode: context.exam.trueFalseScoringMode,
+    studentAnswers: persistedAnswers,
+    essayPhotoCount,
+    totalMaxScore: context.exam.totalMaxScore,
+  });
 
   await database.examAttempt.updateMany({
     where: {
@@ -1147,6 +1202,7 @@ async function finalizeOpenAttemptToDb(
       submittedAt: now,
       autoScore: grading.autoScore,
       totalScore: context.hasPart4 ? null : grading.autoScore,
+      autoComment,
     },
   });
 
@@ -1547,10 +1603,12 @@ export async function recordAttemptTabEvent(
         status: true,
         mcqLockedAt: true,
         answersJson: true,
+        essayPhotoKeysJson: true,
         tabSwitchCount: true,
         tabSwitchLogsJson: true,
         exam: {
           select: {
+            totalMaxScore: true,
             maxTabSwitches: true,
             autoSubmitOnMaxTab: true,
             questionsSchemaJson: true,
@@ -1632,6 +1690,7 @@ export async function recordAttemptTabEvent(
           submittedAt: Date;
           autoScore: number;
           totalScore: number | null;
+          autoComment: string;
         }
       | undefined;
 
@@ -1644,14 +1703,29 @@ export async function recordAttemptTabEvent(
         studentAnswers,
         trueFalseScoringMode: attempt.exam.trueFalseScoringMode,
       });
+      const finalStatus = hasPart4
+        ? AttemptStatus.WAITING_ESSAY
+        : AttemptStatus.GRADED;
+      const autoComment = await buildAttemptAutoCommentFromDb(tx, {
+        tenantId,
+        userId: student.id,
+        attemptId,
+        status: finalStatus,
+        questionsSchema,
+        answerKey,
+        trueFalseScoringMode: attempt.exam.trueFalseScoringMode,
+        studentAnswers,
+        essayPhotoCount: normalizeEssayPhotoKeysFromDb(attempt.essayPhotoKeysJson)
+          .length,
+        totalMaxScore: attempt.exam.totalMaxScore,
+      });
       autoSubmitFields = {
-        status: hasPart4
-          ? AttemptStatus.WAITING_ESSAY
-          : AttemptStatus.GRADED,
+        status: finalStatus,
         mcqLockedAt: attempt.mcqLockedAt ?? now,
         submittedAt: now,
         autoScore: grading.autoScore,
         totalScore: hasPart4 ? null : grading.autoScore,
+        autoComment,
       };
     }
 
@@ -1768,6 +1842,8 @@ export async function listStudentExamAttempts(
       autoScore: row.autoScore,
       essayScore: row.essayScore,
       totalScore: row.totalScore,
+      teacherComment: row.teacherComment,
+      autoComment: row.autoComment,
       tabSwitchCount: row.tabSwitchCount,
       createdAt: row.createdAt,
     });

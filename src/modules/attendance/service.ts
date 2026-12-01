@@ -47,6 +47,7 @@ export interface ClassSessionRecordItemDto {
   studentId: string;
   studentName: string;
   studentPhone: string | null;
+  studentParentPhone: string | null;
   schoolGrade: string | null;
   status: AttendanceStatus;
   note: string | null;
@@ -64,6 +65,7 @@ export interface ClassSessionDetailDto {
   courseId: string;
   courseTitle: string;
   scheduleText: string | null;
+  zaloGroupUrl: string | null;
   sessionDate: string;
   lesson: {
     id: string;
@@ -433,6 +435,7 @@ async function buildSessionDetailDto(
           name: true,
           courseId: true,
           scheduleText: true,
+          zaloGroupUrl: true,
           course: { select: { title: true } },
         },
       },
@@ -457,6 +460,7 @@ async function buildSessionDetailDto(
             select: {
               fullName: true,
               phone: true,
+              parentPhone: true,
               schoolGrade: true,
             },
           },
@@ -510,6 +514,7 @@ async function buildSessionDetailDto(
       studentId: row.studentId,
       studentName: row.student.fullName,
       studentPhone: row.student.phone,
+      studentParentPhone: row.student.parentPhone,
       schoolGrade: row.student.schoolGrade,
       status: row.status,
       note: row.note,
@@ -528,6 +533,7 @@ async function buildSessionDetailDto(
     courseId: session.classGroup.courseId,
     courseTitle: session.classGroup.course.title,
     scheduleText: session.classGroup.scheduleText,
+    zaloGroupUrl: session.classGroup.zaloGroupUrl,
     sessionDate: formatDbDateToVnString(session.sessionDate),
     lesson: session.lesson
       ? {

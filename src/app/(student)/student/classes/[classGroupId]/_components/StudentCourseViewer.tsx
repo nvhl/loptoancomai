@@ -7,6 +7,7 @@ import {
   ArrowLeft,
   ArrowRight,
   BookOpen,
+  CalendarClock,
   ChevronDown,
   ChevronUp,
   ClipboardList,
@@ -14,10 +15,12 @@ import {
   FileText,
   Loader2,
   Lock,
+  MessageCircle,
   PlayCircle,
   Wallet,
   X,
 } from "lucide-react";
+import { parseClassScheduleSlots } from "@/modules/branding/schedule";
 import type { PaywallReason } from "@/modules/tuition/paywall";
 
 export interface StudentDocumentDto {
@@ -86,6 +89,8 @@ export interface StudentCurriculumDto {
     id: string;
     name: string;
     joinCode: string;
+    scheduleText: string | null;
+    zaloGroupUrl: string | null;
   };
   course: {
     id: string;
@@ -385,6 +390,74 @@ export function StudentCourseViewer({
               {curriculum.course.description}
             </p>
           )}
+
+          {(() => {
+            const slots = parseClassScheduleSlots(
+              curriculum.classGroup.scheduleText
+            );
+            return (
+              <div className="mt-4 flex flex-col gap-3 rounded-xl border border-[#E4E3DD] bg-[#F8F7F4] p-3.5 sm:flex-row sm:items-center sm:justify-between">
+                <div className="min-w-0 space-y-1.5">
+                  <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[#52525B]">
+                    <CalendarClock className="h-4 w-4 text-[#1D4ED8]" />
+                    <span>Thời khóa biểu lớp học</span>
+                  </div>
+                  {slots.session1 ? (
+                    <div className="flex flex-wrap items-center gap-2 text-xs">
+                      <span className="inline-flex items-center gap-1.5 rounded-lg border border-[#BFDBFE] bg-white px-2.5 py-1 font-medium text-[#18181B] tabular-nums">
+                        <span className="font-semibold text-[#1D4ED8]">
+                          Buổi 1:
+                        </span>
+                        {slots.session1}
+                      </span>
+                      {slots.session2 && (
+                        <span className="inline-flex items-center gap-1.5 rounded-lg border border-[#BFDBFE] bg-white px-2.5 py-1 font-medium text-[#18181B] tabular-nums">
+                          <span className="font-semibold text-[#1D4ED8]">
+                            Buổi 2:
+                          </span>
+                          {slots.session2}
+                        </span>
+                      )}
+                      {slots.extra.map((extraSlot, idx) => (
+                        <span
+                          key={idx}
+                          className="inline-flex items-center rounded-lg border border-[#E4E3DD] bg-white px-2.5 py-1 font-medium text-[#52525B] tabular-nums"
+                        >
+                          {extraSlot}
+                        </span>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-xs text-[#52525B]">
+                      {curriculum.classGroup.scheduleText ||
+                        "Liên hệ giáo viên để xem lịch học tuần."}
+                    </p>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  {curriculum.classGroup.zaloGroupUrl && (
+                    <a
+                      href={curriculum.classGroup.zaloGroupUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg bg-[#1D4ED8] px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#1E40AF] sm:min-h-[38px]"
+                    >
+                      <MessageCircle className="h-4 w-4" />
+                      <span>Nhóm Zalo lớp</span>
+                    </a>
+                  )}
+                  <Link
+                    href="/lich-hoc"
+                    className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-[#E4E3DD] bg-white px-3.5 py-2 text-xs font-semibold text-[#18181B] transition-colors hover:bg-[#F2F0EA] sm:min-h-[38px]"
+                  >
+                    <CalendarClock className="h-4 w-4 text-[#52525B]" />
+                    <span>Xem TKB tất cả lớp</span>
+                  </Link>
+                </div>
+              </div>
+            );
+          })()}
         </div>
 
         {!curriculum.paywall.unlocked && (
@@ -763,6 +836,12 @@ export function StudentCourseViewer({
                             </button>
                           </div>
                         </div>
+
+                        {!activeDocumentIsImage && activeDocument.allowDownload && (
+                          <p className="mt-2 rounded-lg border border-[#FDE68A] bg-[#FFFBEB] px-3 py-1.5 text-xs text-[#92400E] lg:hidden">
+                            Nếu mở từ Zalo không xem được PDF trực tiếp, bấm nút &ldquo;Mở hoặc tải tài liệu&rdquo; ở trên để mở bằng Safari / Chrome.
+                          </p>
+                        )}
 
                         <div className="mt-3">
                           {activeDocumentIsImage ? (

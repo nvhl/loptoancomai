@@ -19,6 +19,7 @@ import {
   listStudentEnrollments,
   resetStudentPasswordToDefault,
   updateEnrollmentStatus,
+  updateStudentParentPhone,
 } from "@/modules/courses/roster";
 
 describe("courses roster, join codes, password reset & Excel import", () => {
@@ -1081,6 +1082,73 @@ describe("courses roster, join codes, password reset & Excel import", () => {
         },
       });
       expect(studentEnrollment.status).toBe(EnrollmentStatus.ACTIVE);
+    });
+
+    it("supports optional 5th template column 'SĐT Phụ huynh (nếu khác)' on import and inline updateStudentParentPhone", async () => {
+      const workbook = new ExcelJS.Workbook();
+      const tpl = await buildStudentImportTemplateBuffer();
+      await workbook.xlsx.load(
+        tpl as unknown as Parameters<ExcelJS.Xlsx["load"]>[0]
+      );
+      const sheet = workbook.worksheets[0]!;
+      expect(sheet.getRow(1).getCell(5).value).toBe("SĐT Phụ huynh (nếu khác)");
+
+      const tenant = await createTenant("parent-phone-a");
+      const otherTenant = await createTenant("parent-phone-b");
+      const { defaultClassGroup } = await createCourse(db, {
+        tenantId: tenant.id,
+        title: "Khóa SĐT Phụ huynh",
+      });
+
+      const importBuf = await buildWorkbookBuffer((ws) => {
+        ws.addRow([
+          "Họ tên",
+          "Số điện thoại",
+          "Trường / Lớp",
+          "Mật khẩu ban đầu",
+          "SĐT Phụ huynh (nếu khác)",
+        ]);
+        ws.addRow(["Nguyễn Học Sinh", "0912340001", "8A1", "", "0988 123 456"]);
+      });
+
+      const res = await importStudentsFromExcelBuffer(db, {
+        tenantId: tenant.id,
+        classGroupId: defaultClassGroup.id,
+        buffer: importBuf,
+      });
+      expect(res.createdCount).toBe(1);
+
+      const enrolledList = await listClassEnrollments(db, {
+        tenantId: tenant.id,
+        classGroupId: defaultClassGroup.id,
+      });
+      expect(enrolledList).toHaveLength(1);
+      expect(enrolledList[0]?.student.parentPhone).toBe("0988123456");
+
+      const updated = await updateStudentParentPhone(db, {
+        tenantId: tenant.id,
+        classGroupId: defaultClassGroup.id,
+        enrollmentId: enrolledList[0]!.id,
+        parentPhone: "+84 977 654 321",
+      });
+      expect(updated.student.parentPhone).toBe("0977654321");
+
+      const cleared = await updateStudentParentPhone(db, {
+        tenantId: tenant.id,
+        classGroupId: defaultClassGroup.id,
+        enrollmentId: enrolledList[0]!.id,
+        parentPhone: "   ",
+      });
+      expect(cleared.student.parentPhone).toBeNull();
+
+      await expect(
+        updateStudentParentPhone(db, {
+          tenantId: otherTenant.id,
+          classGroupId: defaultClassGroup.id,
+          enrollmentId: enrolledList[0]!.id,
+          parentPhone: "0988000111",
+        })
+      ).rejects.toThrow(CourseNotFoundError);
     });
   });
 });
