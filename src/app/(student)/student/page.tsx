@@ -4,6 +4,7 @@ import { ArrowRight, BookOpen, CalendarClock, Wallet } from "lucide-react";
 import { db } from "@/lib/db";
 import { getStudentAttendanceHistory } from "@/modules/attendance/service";
 import { listStudentEnrollments } from "@/modules/courses/roster";
+import { getStudentProgressReport } from "@/modules/reports/service";
 import { requireActiveTenantShell } from "@/modules/tenant/context";
 import {
   getStudentClassPaywallState,
@@ -11,6 +12,7 @@ import {
 } from "@/modules/tuition/paywall";
 import { JoinClassForm } from "@/app/(student)/student/_components/JoinClassForm";
 import { StudentAttendancePanel } from "@/app/(student)/student/_components/StudentAttendancePanel";
+import { StudentProgressPanel } from "@/app/(student)/student/_components/StudentProgressPanel";
 
 export const dynamic = "force-dynamic";
 
@@ -37,12 +39,16 @@ const ENROLLMENT_STATUS_UI: Record<
 
 export default async function StudentDashboardPage() {
   const { tenant, session } = await requireActiveTenantShell("/student");
-  const [enrollments, attendanceHistory] = await Promise.all([
+  const [enrollments, attendanceHistory, progressReport] = await Promise.all([
     listStudentEnrollments(db, {
       tenantId: tenant.id,
       userId: session.user.id,
     }),
     getStudentAttendanceHistory(db, {
+      tenantId: tenant.id,
+      userId: session.user.id,
+    }),
+    getStudentProgressReport(db, {
       tenantId: tenant.id,
       userId: session.user.id,
     }),
@@ -214,6 +220,8 @@ export default async function StudentDashboardPage() {
           </div>
         )}
       </section>
+
+      <StudentProgressPanel report={progressReport} />
 
       <StudentAttendancePanel initialHistory={attendanceHistory} />
     </div>

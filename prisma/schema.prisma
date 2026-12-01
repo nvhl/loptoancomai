@@ -74,6 +74,13 @@ enum AttendanceStatus {
   MAKEUP
 }
 
+enum TrialLeadStatus {
+  NEW
+  CONTACTED
+  ENROLLED
+  ARCHIVED
+}
+
 model Tenant {
   id           String   @id @default(cuid())
   slug         String   @unique
@@ -91,9 +98,11 @@ model Tenant {
   exams           Exam[]
   bankAccounts      BankAccount[]
   tuitionInvoices   TuitionInvoice[]
-  honorEntries      HonorEntry[]
-  classSessions     ClassSession[]
-  attendanceRecords AttendanceRecord[]
+  honorEntries         HonorEntry[]
+  classSessions        ClassSession[]
+  attendanceRecords    AttendanceRecord[]
+  trialLeads           TrialLead[]
+  trialExamSubmissions TrialExamSubmission[]
 }
 
 model User {
@@ -144,18 +153,27 @@ model Session {
 }
 
 model SiteSetting {
-  id               String   @id @default(cuid())
-  tenantId         String   @unique
-  brandName        String
-  logoKey          String?
-  teacherName      String
-  teacherBio       String?
-  teacherAvatarKey String?
-  zaloPhone        String?
-  facebookUrl      String?
-  primaryColor     String   @default("#1d4ed8")
-  enrollmentBanner String?
-  updatedAt        DateTime @updatedAt
+  id                  String   @id @default(cuid())
+  tenantId            String   @unique
+  brandName           String
+  logoKey             String?
+  teacherName         String
+  teacherBio          String?
+  teacherAvatarKey    String?
+  hotlinePhone        String?
+  zaloPhone           String?
+  zaloQrKey           String?
+  facebookUrl         String?
+  googleMapEmbedUrl   String?
+  primaryColor        String   @default("#1d4ed8")
+  enrollmentBanner    String?
+  kpiItemsJson        Json?
+  activityGalleryJson Json?
+  freeResourcesJson   Json?
+  honorRollConfigJson Json?
+  honorShowFullName   Boolean  @default(false)
+  honorShowAvatar     Boolean  @default(false)
+  updatedAt           DateTime @updatedAt
 
   tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 }
@@ -187,6 +205,7 @@ model ClassGroup {
   name               String
   joinCode           String
   scheduleText       String?
+  isEnrolling        Boolean         @default(false)
   autoApproveJoin    Boolean         @default(false)
   billingMode        BillingMode     @default(FREE)
   tuitionAmount      Int             @default(0)
@@ -327,9 +346,10 @@ model Exam {
   tenant         Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   course         Course?             @relation(fields: [courseId], references: [id], onDelete: SetNull)
   lesson         Lesson?             @relation(fields: [lessonId], references: [id], onDelete: SetNull)
-  classOverrides ClassExamOverride[]
-  attempts       ExamAttempt[]
-  honorEntries   HonorEntry[]
+  classOverrides       ClassExamOverride[]
+  attempts             ExamAttempt[]
+  honorEntries         HonorEntry[]
+  trialExamSubmissions TrialExamSubmission[]
 
   @@index([tenantId, isPublicTrial, isPublished])
 }
@@ -447,21 +467,71 @@ model TuitionInvoice {
 }
 
 model HonorEntry {
-  id          String   @id @default(cuid())
-  tenantId    String
-  studentName String
-  achievement String
-  scoreLabel  String
-  avatarKey   String?
-  examId      String?
-  sortOrder   Int      @default(0)
-  isPublished Boolean  @default(true)
-  createdAt   DateTime @default(now())
+  id           String   @id @default(cuid())
+  tenantId     String
+  studentName  String
+  classLabel   String?
+  achievement  String
+  scoreLabel   String
+  avatarKey    String?
+  examId       String?
+  showFullName Boolean?
+  sortOrder    Int      @default(0)
+  isPublished  Boolean  @default(true)
+  createdAt    DateTime @default(now())
 
   tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   exam   Exam?  @relation(fields: [examId], references: [id], onDelete: SetNull)
 
   @@index([tenantId])
+}
+
+model TrialLead {
+  id              String          @id @default(cuid())
+  tenantId        String
+  fullName        String
+  phone           String
+  schoolGrade     String?
+  consentAccepted Boolean         @default(true)
+  status          TrialLeadStatus @default(NEW)
+  teacherNote     String?
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+
+  tenant      Tenant                @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  submissions TrialExamSubmission[]
+
+  @@unique([tenantId, phone])
+  @@index([tenantId, status, createdAt])
+}
+
+model TrialExamSubmission {
+  id              String   @id @default(cuid())
+  tenantId        String
+  examId          String
+  leadId          String?
+  accessTokenHash String   @unique
+  answersJson     Json
+  autoScore       Float
+  totalMaxScore   Float
+  itemResultsJson Json
+  clientIpHash    String?
+  submittedAt     DateTime @default(now())
+
+  tenant Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  exam   Exam       @relation(fields: [examId], references: [id], onDelete: Cascade)
+  lead   TrialLead? @relation(fields: [leadId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, examId, submittedAt])
+  @@index([tenantId, leadId])
+}
+
+model PublicRateLimitBucket {
+  key       String   @id
+  count     Int      @default(1)
+  expiresAt DateTime
+
+  @@index([expiresAt])
 }
 
 model ClassSession {
