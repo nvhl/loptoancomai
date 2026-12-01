@@ -1,5 +1,6 @@
 import { db } from "@/lib/db";
 import { getCurrentVnMonthString } from "@/modules/attendance/dates";
+import { getTeacherExamProgressMatrix } from "@/modules/reports/matrix";
 import {
   getTeacherExamAnalytics,
   getTeacherReportCatalog,
@@ -18,18 +19,26 @@ export default async function AdminReportsPage() {
     listTeacherTrialLeads(db, { tenantId: tenant.id }),
   ]);
 
-  const initialAnalytics =
+  const [initialAnalytics, initialMatrix] = await Promise.all([
     catalog.exams.length > 0
-      ? await getTeacherExamAnalytics(db, {
+      ? getTeacherExamAnalytics(db, {
           tenantId: tenant.id,
           examId: catalog.exams[0].id,
         })
-      : null;
+      : Promise.resolve(null),
+    catalog.courses.length > 0
+      ? getTeacherExamProgressMatrix(db, {
+          tenantId: tenant.id,
+          courseId: catalog.courses[0].id,
+        })
+      : Promise.resolve(null),
+  ]);
 
   return (
     <ReportsAdminWorkspace
       catalog={catalog}
       initialAnalytics={initialAnalytics}
+      initialMatrix={initialMatrix}
       initialLeads={initialLeads}
       defaultMonth={getCurrentVnMonthString()}
     />
