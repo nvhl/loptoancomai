@@ -1,8 +1,8 @@
 # Project Status
 
-- **Current Phase:** Phase 6A — Trang chủ Thương hiệu Cô giáo, Bảng tin ảnh lớp & Kho đề thi thử Freemium
-- **Status:** Phase 5.5 đã hoàn tất, hardening & merge sạch vào `main` (sẵn sàng triển khai Phase 6A)
-- **Last Updated:** 2026-11-30
+- **Current Phase:** Phase 6 hoàn tất (6A–6D) & chuẩn bị chỉnh sửa bổ sung theo yêu cầu mới của giáo viên
+- **Status:** Đang tích hợp & kiểm chứng toàn diện Phase 1–6 trên nhánh `feat/phase-6-integrated`
+- **Last Updated:** 2026-12-01
 
 ## Lộ trình Tổng quan
 - [x] **Phase 1:** Foundation, Core Schema, Auth (SĐT + Google OAuth, tối đa 2 thiết bị HS), R2 Presigned Storage, Seed và Protected Shells (`/admin`, `/student`)
@@ -11,9 +11,15 @@
 - [x] **Phase 3:** Tạo đề PDF, Regex đáp án, Bộ chấm điểm GDPT 2018, Ngưỡng đạt `ON_PASS_OR_MAX_ATTEMPTS` & Đề thi thử Freemium
 - [x] **Phase 4:** Phòng thi 2 khung, Đồng hồ 2 pha, Nút `±` Phần III, Thanh tiến độ dính đáy mobile, Chống gian lận, Upload ảnh Tự luận WebP & Giao diện Cô chấm 3 cột *(Phase 4A + Phase 4B hoàn tất)*
 - [x] **Phase 5:** Học phí VietQR đa tài khoản và Khóa/Mở học liệu *(Hoàn tất & hardening trên `main`)*
-- [x] **Phase 5.5:** Điểm danh Lớp Offline (`ClassSession` / `AttendanceRecord`), Lịch học tuần (`scheduleText`) & Quản lý Chuyên cần
-- [ ] **Phase 6:** Thương hiệu Cô giáo (KPI, Lịch học, Bảng vàng che tên, Bảng tin, QR Zalo/Map), Đề thi thử Freemium, Tiến bộ HS, Phiếu điểm Zalo, Excel & Docker VPS
+- [x] **Phase 5.5:** Điểm danh Lớp Offline (`ClassSession` / `AttendanceRecord`), Lịch học tuần (`scheduleText`) & Quản lý Chuyên cần *(Hoàn tất & hardening trên `main`)*
+- [x] **Phase 6:** Thương hiệu Cô giáo (KPI, Lịch học, Bảng vàng che tên, Thư viện ảnh, QR Zalo/Map), Đề thi thử Freemium & Leads, Tiến bộ HS, Phiếu điểm Zalo PNG, Excel kèm chuyên cần & Docker VPS *(Hoàn tất 6A–6D, đang kiểm chứng hợp nhất)*
 
+## Tóm tắt Phase 6 (Migration `0004_phase6_branding_trials_and_rate_limits`)
+- **Schema & Migration (`0004`):** Mở rộng `SiteSetting` (bio, KPI JSON, thư viện ảnh R2, tài liệu miễn phí `https://`, Hotline/Zalo/Facebook/Map embed, cấu hình Bảng vàng Top N & cờ quyền riêng tư `honorShowFullName`/`honorShowAvatar` mặc định `false`), thêm `ClassGroup.isEnrolling`, `HonorEntry.classLabel`/`showFullName`, thêm bảng `TrialLead`, `TrialExamSubmission`, `PublicRateLimitBucket` (rate limit PostgreSQL không cần Redis).
+- **6A Thương hiệu & Trang chủ (`src/modules/branding/*`, `src/modules/security/rate-limit.ts`):** Trang chủ công khai theo tenant (`src/app/page.tsx`, `PublicTenantLanding`) kèm SEO/Open Graph, Bảng vàng che tên mặc định (`maskStudentName`), kiểm tra XSS & Google Maps embed, và trang quản trị `/admin/branding`.
+- **6B Đề thi thử Freemium & Leads (`src/modules/trials/*`):** Phòng thi thử không cần đăng nhập `/trial-exams/[examId]` chấm điểm GDPT 2018 tức thì, khóa cứng đáp án/PDF/YouTube phía server đến khi điền thông tin + đồng ý liên hệ, lưu tách biệt khỏi `ExamAttempt`, quản lý học sinh tiềm năng & xuất CSV chống formula injection tại `/admin/reports`.
+- **6C Báo cáo, Tiến bộ, Excel & Phiếu điểm PNG (`src/modules/reports/*`, `BrandedScoreCardModal`):** Biểu đồ SVG tiến bộ & nhận xét trên `/student`, phân tích phổ điểm/tỷ lệ đúng từng câu/lọc học sinh chưa nộp + Copy nhắc Zalo trên `/admin/reports`, xuất Excel `.xlsx` theo Đề/Chương/Học kỳ kèm cột & sheet Chuyên cần Phase 5.5 (chống formula injection), và tải Phiếu báo điểm PNG gửi Zalo bằng `html-to-image`.
+- **6D Production Docker VPS:** `Dockerfile` multi-stage non-root (`entrypoint.sh` chạy `prisma migrate deploy`), `docker-compose.yml` (`caddy` On-Demand TLS xác thực qua `/api/internal/caddy-ask`, `web`, `db` không mở cổng 5432, `backup` cron `03:00` `Asia/Ho_Chi_Minh` lên Cloudflare R2 giữ 14 bản + `restore.sh`), `docker-compose.dev.yml`, `.env.example`, và hướng dẫn vận hành [docs/DEPLOYMENT_VPS.md](DEPLOYMENT_VPS.md).
 ## Tóm tắt Phase 5.5 (Migration `0003_attendance_and_class_schedule`)
 - **Schema & Migration (`0003`):** Thêm enum `AttendanceStatus` (`PRESENT`, `ABSENT`, `EXCUSED`, `LATE`, `MAKEUP`), cột `ClassGroup.scheduleText` (tối đa 200 ký tự), bảng `ClassSession` (`@@unique([classGroupId, sessionDate])`, ngày `DATE` theo `Asia/Ho_Chi_Minh`) và `AttendanceRecord` (`@@unique([sessionId, studentId])`, composite FK đảm bảo `tenantId` trùng khớp với `ClassSession`, `CHECK` độ dài ghi chú `<= 200`).
 - **Key Module Exports (`src/modules/attendance/*`):**

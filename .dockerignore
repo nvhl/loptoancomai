@@ -1,0 +1,13 @@
+.git
+.gitignore
+.env
+.env.*
+!.env.example
+.next
+.pglite-data
+node_modules
+npm-debug.log*
+coverage
+tests
+docs
+cau-hoi-khao-sat-co-giao.html
