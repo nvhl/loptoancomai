@@ -87,6 +87,11 @@ export function LoginForm({
               className="w-full rounded-xl border border-slate-300 bg-white py-2.5 pl-9 pr-3.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
             />
           </div>
+          {!isSuperAdmin && (
+            <p className="mt-1 text-xs text-slate-500">
+              Học sinh đăng nhập bằng SĐT phụ huynh đã đăng ký.
+            </p>
+          )}
         </div>
 
         <div>

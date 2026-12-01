@@ -83,6 +83,7 @@ interface ExamAnalyticsDto {
     totalScore: number | null;
     totalMaxScore: number;
     teacherComment: string | null;
+    autoComment: string | null;
     submittedAt: string;
   }>;
   missingStudents: Array<{
@@ -624,7 +625,7 @@ export function ReportsAdminWorkspace({
                                   {row.totalMaxScore}
                                 </td>
                                 <td className="max-w-xs truncate px-4 py-3 text-xs text-[#52525B]">
-                                  {row.teacherComment || "—"}
+                                  {row.teacherComment || row.autoComment || "—"}
                                 </td>
                                 <td className="px-4 py-3 text-right">
                                   <button
@@ -643,6 +644,7 @@ export function ReportsAdminWorkspace({
                                         essayScore: row.essayScore,
                                         totalMaxScore: row.totalMaxScore,
                                         teacherComment: row.teacherComment,
+                                        autoComment: row.autoComment,
                                         submittedAt: row.submittedAt,
                                       })
                                     }

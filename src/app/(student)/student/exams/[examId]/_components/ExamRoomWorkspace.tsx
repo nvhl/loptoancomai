@@ -189,6 +189,8 @@ export function ExamRoomWorkspace({
             autoScore: fallbackSubmitted.attempt.autoScore,
             essayScore: fallbackSubmitted.attempt.essayScore,
             totalScore: fallbackSubmitted.attempt.totalScore,
+            teacherComment: fallbackSubmitted.attempt.teacherComment,
+            autoComment: fallbackSubmitted.attempt.autoComment,
             tabSwitchCount: fallbackSubmitted.attempt.tabSwitchCount,
             createdAt: fallbackSubmitted.attempt.startedAt,
           };

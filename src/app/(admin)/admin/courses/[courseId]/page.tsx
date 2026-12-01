@@ -43,6 +43,7 @@ export default async function AdminCourseDetailPage({
       name: group.name,
       joinCode: group.joinCode,
       scheduleText: group.scheduleText,
+      zaloGroupUrl: group.zaloGroupUrl,
       autoApproveJoin: group.autoApproveJoin,
       billingMode: group.billingMode,
       tuitionAmount: group.tuitionAmount,

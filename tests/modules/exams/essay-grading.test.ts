@@ -1671,5 +1671,109 @@ describe("Part IV essay photo R2 management & student API (Task 1)", () => {
         "X-Amz-Signature"
       );
     });
+
+    it("unlocks manual teacherComment on MCQ-only exams (with empty essayScores: {}) while rejecting non-empty essayScores, and persists/recomputes autoComment", async () => {
+      const tenant = await createTenant("t2-mcq-comment");
+      const student = await createUser({ tenantId: tenant.id });
+
+      const mcqOnlySchema: ExamQuestionsSchema = {
+        part1: [
+          { questionNumber: 1, maxScore: 0.5 },
+          { questionNumber: 2, maxScore: 0.5 },
+        ],
+        part2: [{ questionNumber: 1, maxScore: 1 }],
+        part3: [{ questionNumber: 1, maxScore: 1 }],
+        part4: [],
+      };
+      const mcqOnlyKey: ExamAnswerKey = {
+        part1: { "1": "A", "2": "B" },
+        part2: { "1": [true, false, true, false] },
+        part3: { "1": ["42"] },
+      };
+
+      const mcqExam = await createExam(db, {
+        tenantId: tenant.id,
+        title: "Đề trắc nghiệm toàn phần",
+        mode: ExamMode.PRACTICE,
+        isPublicTrial: true,
+        examPdfKey: `tenants/${tenant.id}/exams/2026/12/mcq-only.pdf`,
+        questionsSchema: mcqOnlySchema,
+        answerKey: mcqOnlyKey,
+        isPublished: true,
+      });
+
+      const att = await startOrResumeExamAttempt(db, {
+        tenantId: tenant.id,
+        userId: student.id,
+        examId: mcqExam.id,
+        now: new Date("2026-12-01T10:00:00Z"),
+      });
+
+      const submitted = await submitExamAttempt(db, {
+        tenantId: tenant.id,
+        userId: student.id,
+        attemptId: att.id,
+        answers: {
+          part1: { "1": "A", "2": "C" },
+          part2: { "1": [false, true, false, true] },
+          part3: { "1": "0" },
+        },
+        now: new Date("2026-12-01T10:05:00Z"),
+      });
+
+      expect(submitted.attempt.status).toBe(AttemptStatus.GRADED);
+      expect(submitted.attempt.autoComment).toBeTruthy();
+
+      // Non-empty essayScores on !hasPart4 must still fail with EXAM_HAS_NO_PART4
+      await expectError(
+        gradeTeacherEssaySubmission(db, {
+          tenantId: tenant.id,
+          examId: mcqExam.id,
+          attemptId: att.id,
+          essayScores: { "1": 1 },
+          teacherComment: "Không hợp lệ",
+        }),
+        ExamValidationError,
+        400,
+        "EXAM_HAS_NO_PART4"
+      );
+
+      // Empty essayScores: {} saves manual teacherComment cleanly on !hasPart4
+      const commented = await gradeTeacherEssaySubmission(db, {
+        tenantId: tenant.id,
+        examId: mcqExam.id,
+        attemptId: att.id,
+        essayScores: {},
+        teacherComment: "Cần ôn kỹ phần Đúng/Sai và trả lời ngắn nhé.",
+      });
+      expect(commented.teacherComment).toBe(
+        "Cần ôn kỹ phần Đúng/Sai và trả lời ngắn nhé."
+      );
+      expect(commented.autoComment).toBeTruthy();
+
+      const submissionDetail = await getTeacherSubmissionDetail(db, {
+        tenantId: tenant.id,
+        examId: mcqExam.id,
+        attemptId: att.id,
+      });
+      expect(submissionDetail.hasPart4).toBe(false);
+      expect(submissionDetail.teacherComment).toBe(
+        "Cần ôn kỹ phần Đúng/Sai và trả lời ngắn nhé."
+      );
+      expect(submissionDetail.autoComment).toBeTruthy();
+
+      const studentDetail = await getStudentExamAttemptDetail(db, {
+        tenantId: tenant.id,
+        userId: student.id,
+        attemptId: att.id,
+      });
+      expect(studentDetail.kind).toBe("SUBMITTED");
+      if (studentDetail.kind === "SUBMITTED") {
+        expect(studentDetail.result.attempt.teacherComment).toBe(
+          "Cần ôn kỹ phần Đúng/Sai và trả lời ngắn nhé."
+        );
+        expect(studentDetail.result.attempt.autoComment).toBeTruthy();
+      }
+    });
   });
 });

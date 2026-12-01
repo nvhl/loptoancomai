@@ -25,6 +25,7 @@ export default async function StudentTuitionPage() {
     receiptImageKey: inv.receiptImageKey,
     receiptImageUrl: inv.receiptImageUrl,
     rejectReason: inv.rejectReason,
+    adjustmentNote: inv.adjustmentNote,
     qrPinnedAt: inv.qrPinnedAt ? inv.qrPinnedAt.toISOString() : null,
     approvedAt: inv.approvedAt ? inv.approvedAt.toISOString() : null,
     createdAt: inv.createdAt.toISOString(),

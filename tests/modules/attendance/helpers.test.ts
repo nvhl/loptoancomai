@@ -12,10 +12,13 @@ import { AttendanceValidationError } from "@/modules/attendance/errors";
 import {
   CONSECUTIVE_ABSENCE_WARNING_THRESHOLD,
   EXCUSED_BREAKS_ABSENCE_STREAK,
+  buildZaloDirectLink,
   computeConsecutiveAbsences,
   doesStatusBreakUnexcusedStreak,
+  formatIndividualParentZaloMessage,
   formatZaloAttendanceReport,
   isAttendedStatus,
+  resolveParentZaloPhone,
   summarizeMonthlyAttendance,
 } from "@/modules/attendance/helpers";
 
@@ -206,5 +209,40 @@ describe("attendance/helpers (streaks, EXCUSED rule, monthly counts, Zalo format
       ],
     });
     expect(blankNote).not.toContain("Nội dung:");
+  });
+
+  it("resolves parent Zalo phone (parentPhone preferred, studentPhone fallback), builds zalo link, and formats individual parent message", () => {
+    expect(resolveParentZaloPhone("0911111111", "0988777666")).toBe("0988777666");
+    expect(resolveParentZaloPhone("0911111111", null)).toBe("0911111111");
+    expect(resolveParentZaloPhone("  ", "   ")).toBeNull();
+
+    expect(buildZaloDirectLink("0988 777 666")).toBe("https://zalo.me/0988777666");
+    expect(buildZaloDirectLink("123")).toBeNull();
+
+    const absentMsg = formatIndividualParentZaloMessage({
+      studentName: "Nguyễn Minh Khang",
+      classGroupName: "9A1",
+      courseTitle: "Toán 9",
+      sessionDate: "2026-12-01",
+      status: AttendanceStatus.ABSENT,
+      lessonTitle: "Hệ thức Vi-ét",
+      sessionNote: "Luyện đề cuối chương",
+      studentNote: "Chưa thấy xin phép trước giờ học",
+    });
+    expect(absentMsg).toContain("Nguyễn Minh Khang");
+    expect(absentMsg).toContain("Toán 9 (9A1)");
+    expect(absentMsg).toContain("01/12/2026");
+    expect(absentMsg).toContain("vắng mặt không phép");
+    expect(absentMsg).toContain("Hệ thức Vi-ét");
+    expect(absentMsg).toContain("Luyện đề cuối chương");
+    expect(absentMsg).toContain("Chưa thấy xin phép trước giờ học");
+
+    const lateMsg = formatIndividualParentZaloMessage({
+      studentName: "Lê Bảo Ngọc",
+      classGroupName: "8A2",
+      sessionDate: "2026-12-02",
+      status: AttendanceStatus.LATE,
+    });
+    expect(lateMsg).toContain("đi học muộn");
   });
 });

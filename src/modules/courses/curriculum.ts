@@ -325,6 +325,8 @@ export interface StudentCourseCurriculum {
     id: string;
     name: string;
     joinCode: string;
+    scheduleText: string | null;
+    zaloGroupUrl: string | null;
   };
   course: {
     id: string;
@@ -1169,6 +1171,8 @@ export async function getStudentCourseCurriculum(
       tenantId: true,
       name: true,
       joinCode: true,
+      scheduleText: true,
+      zaloGroupUrl: true,
       isActive: true,
       course: {
         select: {
@@ -1354,6 +1358,8 @@ export async function getStudentCourseCurriculum(
       id: classGroup.id,
       name: classGroup.name,
       joinCode: classGroup.joinCode,
+      scheduleText: classGroup.scheduleText,
+      zaloGroupUrl: classGroup.zaloGroupUrl,
     },
     course: {
       id: classGroup.course.id,

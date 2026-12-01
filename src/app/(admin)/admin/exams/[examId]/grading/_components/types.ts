@@ -57,6 +57,7 @@ export interface TeacherSubmissionSummaryClientDto {
   essayPhotoCount: number;
   tabSwitchCount: number;
   hasTeacherComment: boolean;
+  autoComment?: string | null;
 }
 
 export interface TeacherExamSubmissionsListClientDto {
@@ -95,6 +96,7 @@ export interface TeacherSubmissionDetailClientDto {
   part4Questions: ExamPart4Question[];
   essayScores: Record<string, number> | null;
   teacherComment: string | null;
+  autoComment?: string | null;
   essayPhotoKeys: string[];
   essayPhotoUrls: EssayPhotoUrlClientDto[];
 }

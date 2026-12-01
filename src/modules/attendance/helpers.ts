@@ -226,3 +226,78 @@ export function formatZaloAttendanceReport(input: {
 
   return lines.join("\n");
 }
+
+/**
+ * Pick parent Zalo contact phone (`parentPhone` first, falling back to `studentPhone`).
+ */
+export function resolveParentZaloPhone(
+  studentPhone: string | null | undefined,
+  parentPhone: string | null | undefined
+): string | null {
+  const cleanedParent = parentPhone?.replace(/[^0-9]/g, "") ?? "";
+  if (cleanedParent.length >= 9) {
+    return cleanedParent;
+  }
+  const cleanedStudent = studentPhone?.replace(/[^0-9]/g, "") ?? "";
+  return cleanedStudent.length >= 9 ? cleanedStudent : null;
+}
+
+/**
+ * Build a safe `https://zalo.me/<digits>` deep link for a phone number.
+ */
+export function buildZaloDirectLink(phone: string | null | undefined): string | null {
+  const digits = phone?.replace(/[^0-9]/g, "") ?? "";
+  if (digits.length < 9) {
+    return null;
+  }
+  return `https://zalo.me/${digits}`;
+}
+
+/**
+ * Generate a polite, personalized Vietnamese Zalo message for an individual
+ * student's parent when the student is ABSENT, EXCUSED, or LATE.
+ */
+export function formatIndividualParentZaloMessage(input: {
+  studentName: string;
+  classGroupName: string;
+  courseTitle?: string;
+  sessionDate: string;
+  status: AttendanceStatus;
+  lessonTitle?: string | null;
+  sessionNote?: string | null;
+  studentNote?: string | null;
+}): string {
+  const displayDate = formatVnDisplayDate(input.sessionDate);
+  const classLabel = input.courseTitle
+    ? `${input.courseTitle} (${input.classGroupName})`
+    : input.classGroupName;
+
+  const statusPhrase =
+    input.status === AttendanceStatus.ABSENT
+      ? `vắng mặt không phép`
+      : input.status === AttendanceStatus.EXCUSED
+        ? `vắng mặt (có xin phép)`
+        : input.status === AttendanceStatus.LATE
+          ? `đi học muộn`
+          : `tham gia buổi học`;
+
+  const lines: string[] = [
+    `Kính gửi Quý phụ huynh em ${input.studentName},`,
+    `Cô xin thông báo buổi học ngày ${displayDate} lớp ${classLabel}, em ${input.studentName} ${statusPhrase}.`,
+  ];
+
+  if (input.lessonTitle && input.lessonTitle.trim()) {
+    lines.push(
+      `Bài học hôm nay: ${input.lessonTitle.trim()} (phụ huynh nhắc em đăng nhập website để xem lại bài giảng/tài liệu bù).`
+    );
+  }
+  if (input.sessionNote && input.sessionNote.trim()) {
+    lines.push(`Nội dung buổi dạy: ${input.sessionNote.trim()}.`);
+  }
+  if (input.studentNote && input.studentNote.trim()) {
+    lines.push(`Ghi chú thêm của cô: ${input.studentNote.trim()}.`);
+  }
+
+  lines.push("Trân trọng cảm ơn Quý phụ huynh đã phối hợp cùng cô!");
+  return lines.join("\n");
+}

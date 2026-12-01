@@ -83,6 +83,7 @@ export interface TeacherTuitionInvoiceDto extends TuitionStatusBreakdown {
   receiptImageKey: string | null;
   receiptImageUrl: string | null;
   rejectReason: string | null;
+  adjustmentNote: string | null;
   qrPinnedAt: Date | null;
   approvedAt: Date | null;
   createdAt: Date;
@@ -136,6 +137,7 @@ export interface StudentTuitionInvoiceDto extends TuitionStatusBreakdown {
   receiptImageKey: string | null;
   receiptImageUrl: string | null;
   rejectReason: string | null;
+  adjustmentNote: string | null;
   qrPinnedAt: Date | null;
   approvedAt: Date | null;
   createdAt: Date;
@@ -822,6 +824,7 @@ export async function listStudentTuitionInvoices(
         status: true,
         receiptImageKey: true,
         rejectReason: true,
+        adjustmentNote: true,
         qrPinnedAt: true,
         approvedAt: true,
         createdAt: true,
@@ -875,6 +878,7 @@ export async function listStudentTuitionInvoices(
       receiptImageKey: row.receiptImageKey,
       receiptImageUrl: await safeSignReceiptUrl(tenantId, row.receiptImageKey),
       rejectReason: row.rejectReason,
+      adjustmentNote: row.adjustmentNote,
       qrPinnedAt: row.qrPinnedAt,
       approvedAt: row.approvedAt,
       createdAt: row.createdAt,
@@ -1184,6 +1188,7 @@ export async function listTeacherTuitionInvoices(
         status: true,
         receiptImageKey: true,
         rejectReason: true,
+        adjustmentNote: true,
         qrPinnedAt: true,
         approvedAt: true,
         createdAt: true,
@@ -1266,6 +1271,7 @@ export async function listTeacherTuitionInvoices(
       receiptImageKey: row.receiptImageKey,
       receiptImageUrl: await safeSignReceiptUrl(tenantId, row.receiptImageKey),
       rejectReason: row.rejectReason,
+      adjustmentNote: row.adjustmentNote,
       qrPinnedAt: row.qrPinnedAt,
       approvedAt: row.approvedAt,
       createdAt: row.createdAt,
@@ -1644,6 +1650,114 @@ export async function reopenTuitionInvoice(
         amount: true,
         status: true,
         rejectReason: true,
+        approvedAt: true,
+        updatedAt: true,
+      },
+    });
+
+    if (!row) {
+      throw new TuitionValidationError(
+        "Trạng thái hóa đơn đã thay đổi, vui lòng tải lại.",
+        "INVOICE_STATUS_CONFLICT",
+        409
+      );
+    }
+
+    return row;
+  });
+
+  return {
+    ...updated,
+    ...deriveTuitionStatusBreakdown(updated.status),
+  };
+}
+
+/**
+ * Adjust the VND amount and note of an unsettled individual tuition invoice.
+ * Clears an active UNPAID bank QR pin when the amount changes so the next
+ * VietQR payload and bank rotation cap reflect the updated figure cleanly.
+ */
+export async function adjustTuitionInvoice(
+  database: PrismaClient,
+  input: {
+    tenantId: string;
+    invoiceId: string;
+    amount: number;
+    adjustmentNote: string;
+  }
+) {
+  const tenantId = requireTenantId(input.tenantId);
+  const invoiceId = requireEntityId(
+    input.invoiceId,
+    "Không tìm thấy hóa đơn học phí trong không gian của bạn."
+  );
+
+  const amount = Number(input.amount);
+  if (!Number.isInteger(amount) || amount < 1000 || amount > 100_000_000) {
+    throw new TuitionValidationError(
+      "Số tiền điều chỉnh phải là số nguyên từ 1.000 đ đến 100.000.000 đ.",
+      "INVALID_AMOUNT"
+    );
+  }
+
+  const adjustmentNote =
+    typeof input.adjustmentNote === "string" ? input.adjustmentNote.trim() : "";
+  if (adjustmentNote.length < 2 || adjustmentNote.length > 300) {
+    throw new TuitionValidationError(
+      "Vui lòng nhập ghi chú điều chỉnh học phí (2–300 ký tự).",
+      "ADJUSTMENT_NOTE_REQUIRED"
+    );
+  }
+
+  const updated = await database.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`tuition-invoice:${tenantId}:${invoiceId}`}))`;
+
+    const existing = await tx.tuitionInvoice.findFirst({
+      where: { id: invoiceId, tenantId },
+      select: {
+        id: true,
+        amount: true,
+        status: true,
+        bankAccountId: true,
+        qrPinnedAt: true,
+      },
+    });
+
+    if (!existing) {
+      throw new TuitionNotFoundError(
+        "Không tìm thấy hóa đơn học phí trong không gian của bạn."
+      );
+    }
+
+    if (SETTLED_INVOICE_STATUSES.has(existing.status)) {
+      throw new TuitionValidationError(
+        "Không thể điều chỉnh số tiền của hóa đơn đã xác nhận thanh toán. Hãy mở lại trạng thái trước.",
+        "INVALID_INVOICE_TRANSITION"
+      );
+    }
+
+    const shouldResetQrPin =
+      existing.status === InvoiceStatus.UNPAID && existing.amount !== amount;
+
+    const [row] = await tx.tuitionInvoice.updateManyAndReturn({
+      where: {
+        id: invoiceId,
+        tenantId,
+        status: { notIn: Array.from(SETTLED_INVOICE_STATUSES) },
+      },
+      data: {
+        amount,
+        adjustmentNote,
+        ...(shouldResetQrPin ? { bankAccountId: null, qrPinnedAt: null } : {}),
+      },
+      select: {
+        id: true,
+        transferCode: true,
+        amount: true,
+        adjustmentNote: true,
+        status: true,
+        rejectReason: true,
+        qrPinnedAt: true,
         approvedAt: true,
         updatedAt: true,
       },

@@ -74,13 +74,24 @@ export default async function StudentDashboardPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-xl font-semibold tracking-[-0.02em] text-[#18181B] sm:text-2xl">
-          Lớp học của tôi
-        </h1>
-        <p className="mt-1 text-sm text-[#52525B]">
-          Nhập mã lớp từ giáo viên để đăng ký hoặc chọn lớp đang học để xem bài giảng và tài liệu.
-        </p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-semibold tracking-[-0.02em] text-[#18181B] sm:text-2xl">
+            Lớp học của tôi
+          </h1>
+          <p className="mt-1 text-sm text-[#52525B]">
+            Nhập mã lớp từ giáo viên để đăng ký hoặc chọn lớp đang học để xem bài giảng và tài liệu.
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Link
+            href="/lich-hoc"
+            className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-[#E4E3DD] bg-white px-3.5 py-2 text-sm font-medium text-[#18181B] transition-colors hover:bg-[#F2F0EA] sm:min-h-[38px]"
+          >
+            <CalendarClock className="h-4 w-4 text-[#1D4ED8]" />
+            <span>Xem thời khóa biểu chung</span>
+          </Link>
+        </div>
       </div>
 
       <JoinClassForm />

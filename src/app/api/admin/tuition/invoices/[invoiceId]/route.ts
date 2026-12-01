@@ -5,6 +5,7 @@ import { parseRequiredJson } from "@/modules/courses/admin-http";
 import { requireTeacherApiSession } from "@/modules/tenant/api-auth";
 import { tuitionErrorResponse } from "@/modules/tuition/errors";
 import {
+  adjustTuitionInvoice,
   approveTuitionInvoices,
   rejectTuitionInvoice,
   reopenTuitionInvoice,
@@ -36,6 +37,19 @@ const patchInvoiceSchema = z.discriminatedUnion("action", [
       .string()
       .trim()
       .min(2, "Vui lòng nhập lý do điều chỉnh trạng thái hóa đơn."),
+  }),
+  z.object({
+    action: z.literal("ADJUST"),
+    amount: z
+      .number({ invalid_type_error: "Số tiền học phí không hợp lệ." })
+      .int("Số tiền học phí phải là số nguyên.")
+      .min(1000, "Số tiền tối thiểu là 1.000 đ.")
+      .max(100_000_000, "Số tiền vượt quá giới hạn cho phép."),
+    adjustmentNote: z
+      .string()
+      .trim()
+      .min(2, "Vui lòng nhập ghi chú điều chỉnh (2–300 ký tự).")
+      .max(300, "Ghi chú điều chỉnh tối đa 300 ký tự."),
   }),
 ]);
 
@@ -80,6 +94,15 @@ export async function PATCH(
           tenantId: auth.tenant.id,
           invoiceId,
           reason: body.reason,
+        });
+        return NextResponse.json({ invoice }, { headers: NO_STORE_HEADERS });
+      }
+      case "ADJUST": {
+        const invoice = await adjustTuitionInvoice(db, {
+          tenantId: auth.tenant.id,
+          invoiceId,
+          amount: body.amount,
+          adjustmentNote: body.adjustmentNote,
         });
         return NextResponse.json({ invoice }, { headers: NO_STORE_HEADERS });
       }

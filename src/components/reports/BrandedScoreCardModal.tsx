@@ -16,6 +16,7 @@ export interface ScoreCardPayload {
   essayScore: number | null;
   totalMaxScore: number;
   teacherComment?: string | null;
+  autoComment?: string | null;
   submittedAt: string;
 }
 
@@ -155,13 +156,15 @@ export function BrandedScoreCardModal({
               )}
             </div>
 
-            {payload.teacherComment && (
+            {(payload.teacherComment || payload.autoComment) && (
               <div className="rounded-xl border border-[#E4E3DD] bg-white p-4">
                 <p className="text-xs font-semibold text-[#52525B]">
-                  Nhận xét của {payload.teacherName}
+                  {payload.teacherComment
+                    ? `Nhận xét của ${payload.teacherName}`
+                    : "Nhận xét hệ thống"}
                 </p>
                 <p className="mt-1.5 whitespace-pre-line text-sm leading-relaxed text-[#18181B]">
-                  {payload.teacherComment}
+                  {payload.teacherComment || payload.autoComment}
                 </p>
               </div>
             )}

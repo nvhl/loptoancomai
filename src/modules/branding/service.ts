@@ -77,6 +77,16 @@ export interface PublicEnrollingClassItem {
   joinCode: string;
 }
 
+export interface PublicScheduleClassItem {
+  id: string;
+  name: string;
+  courseTitle: string;
+  gradeLevel: string | null;
+  scheduleText: string | null;
+  joinCode: string;
+  isEnrolling: boolean;
+}
+
 export interface PublicTrialExamSummary {
   id: string;
   title: string;
@@ -100,7 +110,10 @@ export interface PublicTenantHomepageDto {
     hotlinePhone: string | null;
     zaloPhone: string | null;
     facebookUrl: string | null;
+    addressText: string | null;
     googleMapEmbedUrl: string | null;
+    scheduleTitle: string | null;
+    scheduleSubtitle: string | null;
     logoUrl: string | null;
     teacherAvatarUrl: string | null;
     zaloQrUrl: string | null;
@@ -109,8 +122,29 @@ export interface PublicTenantHomepageDto {
     freeResources: FreeResourceItem[];
   };
   enrollingClasses: PublicEnrollingClassItem[];
+  scheduledClasses: PublicScheduleClassItem[];
   honorRoll: PublicHonorItem[];
   trialExams: PublicTrialExamSummary[];
+}
+
+export interface PublicTenantSchedulePageDto {
+  tenant: {
+    id: string;
+    slug: string;
+    name: string;
+  };
+  branding: {
+    brandName: string;
+    teacherName: string;
+    primaryColor: string;
+    hotlinePhone: string | null;
+    zaloPhone: string | null;
+    addressText: string | null;
+    scheduleTitle: string | null;
+    scheduleSubtitle: string | null;
+    logoUrl: string | null;
+  };
+  classes: PublicScheduleClassItem[];
 }
 
 function requireTenantId(rawTenantId: string): string {
@@ -331,26 +365,50 @@ export async function getPublicTenantHomepageData(
   const showAvatarGlobal = setting?.honorShowAvatar === true;
   const honorConfig = normalizeHonorRollConfig(setting?.honorRollConfigJson);
 
-  const [enrollingClasses, manualHonors, trialExams, autoExamAttempts] =
-    await Promise.all([
-      database.classGroup.findMany({
-        where: {
-          tenantId,
-          isActive: true,
-          isEnrolling: true,
-          course: { isPublished: true },
+  const [
+    enrollingClasses,
+    scheduledClasses,
+    manualHonors,
+    trialExams,
+    autoExamAttempts,
+  ] = await Promise.all([
+    database.classGroup.findMany({
+      where: {
+        tenantId,
+        isActive: true,
+        isEnrolling: true,
+        course: { isPublished: true },
+      },
+      orderBy: [{ course: { sortOrder: "asc" } }, { createdAt: "asc" }],
+      select: {
+        id: true,
+        name: true,
+        joinCode: true,
+        scheduleText: true,
+        course: {
+          select: { title: true, gradeLevel: true },
         },
-        orderBy: [{ course: { sortOrder: "asc" } }, { createdAt: "asc" }],
-        select: {
-          id: true,
-          name: true,
-          joinCode: true,
-          scheduleText: true,
-          course: {
-            select: { title: true, gradeLevel: true },
-          },
+      },
+    }),
+    database.classGroup.findMany({
+      where: {
+        tenantId,
+        isActive: true,
+        course: { isPublished: true },
+        OR: [{ isEnrolling: true }, { scheduleText: { not: null } }],
+      },
+      orderBy: [{ course: { sortOrder: "asc" } }, { createdAt: "asc" }],
+      select: {
+        id: true,
+        name: true,
+        joinCode: true,
+        scheduleText: true,
+        isEnrolling: true,
+        course: {
+          select: { title: true, gradeLevel: true },
         },
-      }),
+      },
+    }),
       database.honorEntry.findMany({
         where: { tenantId, isPublished: true },
         orderBy: [{ sortOrder: "asc" }, { createdAt: "desc" }],
@@ -497,7 +555,10 @@ export async function getPublicTenantHomepageData(
       hotlinePhone: setting?.hotlinePhone ?? setting?.zaloPhone ?? null,
       zaloPhone: setting?.zaloPhone ?? null,
       facebookUrl: setting?.facebookUrl ?? null,
+      addressText: setting?.addressText ?? null,
       googleMapEmbedUrl: setting?.googleMapEmbedUrl ?? null,
+      scheduleTitle: setting?.scheduleTitle ?? null,
+      scheduleSubtitle: setting?.scheduleSubtitle ?? null,
       logoUrl,
       teacherAvatarUrl,
       zaloQrUrl,
@@ -521,6 +582,15 @@ export async function getPublicTenantHomepageData(
       scheduleText: g.scheduleText,
       joinCode: g.joinCode,
     })),
+    scheduledClasses: scheduledClasses.map((g) => ({
+      id: g.id,
+      name: g.name,
+      courseTitle: g.course.title,
+      gradeLevel: g.course.gradeLevel,
+      scheduleText: g.scheduleText,
+      joinCode: g.joinCode,
+      isEnrolling: g.isEnrolling,
+    })),
     honorRoll: [...manualHonorItems, ...autoHonorItems],
     trialExams: trialExams.map((exam) => ({
       id: exam.id,
@@ -528,6 +598,82 @@ export async function getPublicTenantHomepageData(
       durationMinutes: exam.durationMinutes,
       totalMaxScore: exam.totalMaxScore,
       questionCount: countExamQuestions(exam.questionsSchemaJson),
+    })),
+  };
+}
+
+/**
+ * Load dedicated public weekly schedule page data for `/lich-hoc`.
+ */
+export async function getPublicTenantSchedulePageData(
+  database: PrismaClient,
+  rawTenantId: string
+): Promise<PublicTenantSchedulePageDto> {
+  const tenantId = requireTenantId(rawTenantId);
+
+  const [tenant, classes] = await Promise.all([
+    database.tenant.findFirst({
+      where: { id: tenantId, isActive: true },
+      select: {
+        id: true,
+        slug: true,
+        name: true,
+        siteSetting: true,
+      },
+    }),
+    database.classGroup.findMany({
+      where: {
+        tenantId,
+        isActive: true,
+        course: { isPublished: true },
+        OR: [{ isEnrolling: true }, { scheduleText: { not: null } }],
+      },
+      orderBy: [{ course: { sortOrder: "asc" } }, { createdAt: "asc" }],
+      select: {
+        id: true,
+        name: true,
+        joinCode: true,
+        scheduleText: true,
+        isEnrolling: true,
+        course: {
+          select: { title: true, gradeLevel: true },
+        },
+      },
+    }),
+  ]);
+
+  if (!tenant) {
+    throw new BrandingNotFoundError("Không tìm thấy không gian giáo viên.");
+  }
+
+  const setting = tenant.siteSetting;
+  const logoUrl = await safeSignBrandingUrl(tenantId, setting?.logoKey);
+
+  return {
+    tenant: {
+      id: tenant.id,
+      slug: tenant.slug,
+      name: tenant.name,
+    },
+    branding: {
+      brandName: setting?.brandName || tenant.name,
+      teacherName: setting?.teacherName || tenant.name,
+      primaryColor: setting?.primaryColor || "#1d4ed8",
+      hotlinePhone: setting?.hotlinePhone ?? setting?.zaloPhone ?? null,
+      zaloPhone: setting?.zaloPhone ?? null,
+      addressText: setting?.addressText ?? null,
+      scheduleTitle: setting?.scheduleTitle ?? null,
+      scheduleSubtitle: setting?.scheduleSubtitle ?? null,
+      logoUrl,
+    },
+    classes: classes.map((g) => ({
+      id: g.id,
+      name: g.name,
+      courseTitle: g.course.title,
+      gradeLevel: g.course.gradeLevel,
+      scheduleText: g.scheduleText,
+      joinCode: g.joinCode,
+      isEnrolling: g.isEnrolling,
     })),
   };
 }
@@ -608,7 +754,10 @@ export async function getTeacherBrandingConfig(
       hotlinePhone: setting?.hotlinePhone ?? "",
       zaloPhone: setting?.zaloPhone ?? "",
       facebookUrl: setting?.facebookUrl ?? "",
+      addressText: setting?.addressText ?? "",
       googleMapEmbedUrl: setting?.googleMapEmbedUrl ?? "",
+      scheduleTitle: setting?.scheduleTitle ?? "",
+      scheduleSubtitle: setting?.scheduleSubtitle ?? "",
       primaryColor: setting?.primaryColor ?? "#1d4ed8",
       enrollmentBanner: setting?.enrollmentBanner ?? "",
       logoKey: setting?.logoKey ?? null,
@@ -651,7 +800,10 @@ export interface UpdateBrandingInput {
   hotlinePhone?: string | null;
   zaloPhone?: string | null;
   facebookUrl?: string | null;
+  addressText?: string | null;
   googleMapEmbedUrl?: string | null;
+  scheduleTitle?: string | null;
+  scheduleSubtitle?: string | null;
   primaryColor?: string;
   enrollmentBanner?: string | null;
   logoKey?: string | null;
@@ -708,8 +860,17 @@ export async function updateTeacherBrandingConfig(
       "Đường dẫn Facebook Fanpage"
     );
   }
+  if (input.addressText !== undefined) {
+    data.addressText = sanitizePlainText(input.addressText, 300);
+  }
   if (input.googleMapEmbedUrl !== undefined) {
     data.googleMapEmbedUrl = validateGoogleMapEmbedUrl(input.googleMapEmbedUrl);
+  }
+  if (input.scheduleTitle !== undefined) {
+    data.scheduleTitle = sanitizePlainText(input.scheduleTitle, 120);
+  }
+  if (input.scheduleSubtitle !== undefined) {
+    data.scheduleSubtitle = sanitizePlainText(input.scheduleSubtitle, 300);
   }
   if (input.primaryColor !== undefined) {
     data.primaryColor = validatePrimaryHexColor(input.primaryColor);
@@ -797,8 +958,17 @@ export async function updateTeacherBrandingConfig(
         ...(typeof data.facebookUrl === "string"
           ? { facebookUrl: data.facebookUrl }
           : {}),
+        ...(typeof data.addressText === "string"
+          ? { addressText: data.addressText }
+          : {}),
         ...(typeof data.googleMapEmbedUrl === "string"
           ? { googleMapEmbedUrl: data.googleMapEmbedUrl }
+          : {}),
+        ...(typeof data.scheduleTitle === "string"
+          ? { scheduleTitle: data.scheduleTitle }
+          : {}),
+        ...(typeof data.scheduleSubtitle === "string"
+          ? { scheduleSubtitle: data.scheduleSubtitle }
           : {}),
         ...(typeof data.primaryColor === "string"
           ? { primaryColor: data.primaryColor }

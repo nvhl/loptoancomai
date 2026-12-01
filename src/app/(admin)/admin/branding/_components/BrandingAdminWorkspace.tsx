@@ -64,7 +64,10 @@ export interface TeacherBrandingConfigDto {
     hotlinePhone: string;
     zaloPhone: string;
     facebookUrl: string;
+    addressText: string;
     googleMapEmbedUrl: string;
+    scheduleTitle: string;
+    scheduleSubtitle: string;
     primaryColor: string;
     enrollmentBanner: string;
     logoKey: string | null;
@@ -166,8 +169,15 @@ export function BrandingAdminWorkspace({
   const [hotlinePhone, setHotlinePhone] = useState(initialConfig.setting.hotlinePhone);
   const [zaloPhone, setZaloPhone] = useState(initialConfig.setting.zaloPhone);
   const [facebookUrl, setFacebookUrl] = useState(initialConfig.setting.facebookUrl);
+  const [addressText, setAddressText] = useState(initialConfig.setting.addressText);
   const [googleMapEmbedUrl, setGoogleMapEmbedUrl] = useState(
     initialConfig.setting.googleMapEmbedUrl
+  );
+  const [scheduleTitle, setScheduleTitle] = useState(
+    initialConfig.setting.scheduleTitle
+  );
+  const [scheduleSubtitle, setScheduleSubtitle] = useState(
+    initialConfig.setting.scheduleSubtitle
   );
 
   const [logoKey, setLogoKey] = useState<string | null>(initialConfig.setting.logoKey);
@@ -254,7 +264,10 @@ export function BrandingAdminWorkspace({
           hotlinePhone: hotlinePhone.trim() || null,
           zaloPhone: zaloPhone.trim() || null,
           facebookUrl: facebookUrl.trim() || null,
+          addressText: addressText.trim() || null,
           googleMapEmbedUrl: googleMapEmbedUrl.trim() || null,
+          scheduleTitle: scheduleTitle.trim() || null,
+          scheduleSubtitle: scheduleSubtitle.trim() || null,
           logoKey,
           teacherAvatarKey,
           zaloQrKey,
@@ -736,6 +749,20 @@ export function BrandingAdminWorkspace({
 
             <div className="space-y-1.5">
               <label className="text-xs font-medium text-[#52525B]">
+                Địa chỉ lớp học trực tiếp (hiển thị trên trang chủ &amp; trang lịch học)
+              </label>
+              <input
+                type="text"
+                value={addressText}
+                onChange={(e) => setAddressText(e.target.value)}
+                maxLength={300}
+                placeholder="VD: 277/26 Nguyễn Hoàng, KP. Thiên Bình, P. Tam Phước, TP. Đồng Nai"
+                className="min-h-[44px] w-full rounded-xl border border-[#E4E3DD] bg-[#F8F7F4] px-3.5 text-sm text-[#18181B] focus:border-[#1D4ED8] focus:bg-white focus:outline-none"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-[#52525B]">
                 Link nhúng Google Maps (hoặc dán nguyên thẻ &lt;iframe&gt; từ Google Maps)
               </label>
               <textarea
@@ -787,13 +814,53 @@ export function BrandingAdminWorkspace({
       {activeTab === "classes" && (
         <div className="grid gap-6 lg:grid-cols-2">
           <section className="space-y-4 rounded-2xl border border-[#E4E3DD] bg-white p-5">
-            <div>
-              <h2 className="text-base font-semibold text-[#18181B]">
-                Lớp đang mở tuyển sinh trên Trang chủ
-              </h2>
-              <p className="mt-1 text-xs text-[#52525B]">
-                Các lớp được tích chọn (và thuộc khóa học đã xuất bản) sẽ hiển thị kèm lịch học cố định.
-              </p>
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <h2 className="text-base font-semibold text-[#18181B]">
+                  Lớp đang mở tuyển sinh &amp; Bảng lịch học
+                </h2>
+                <p className="mt-1 text-xs text-[#52525B]">
+                  Các lớp đã nhập lịch học sẽ tự hiển thị theo bảng Thời khóa biểu chung. Tích chọn bên dưới để gắn nhãn đang tuyển sinh nổi bật trên Trang chủ.
+                </p>
+              </div>
+              <a
+                href="/lich-hoc"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#E4E3DD] bg-[#F8F7F4] px-3 text-xs font-semibold text-[#1D4ED8] hover:bg-[#EFF6FF]"
+              >
+                <ExternalLink className="h-3.5 w-3.5" />
+                Xem trang /lich-hoc
+              </a>
+            </div>
+
+            <div className="grid gap-3 rounded-xl border border-[#E4E3DD] bg-[#F8F7F4] p-3.5">
+              <div className="space-y-1">
+                <label className="text-xs font-medium text-[#52525B]">
+                  Tiêu đề bảng lịch học
+                </label>
+                <input
+                  type="text"
+                  value={scheduleTitle}
+                  onChange={(e) => setScheduleTitle(e.target.value)}
+                  maxLength={120}
+                  placeholder="Lịch học năm học 2026–2027"
+                  className="min-h-[40px] w-full rounded-lg border border-[#E4E3DD] bg-white px-3 text-sm text-[#18181B] focus:border-[#1D4ED8] focus:outline-none"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs font-medium text-[#52525B]">
+                  Mô tả ngắn dưới tiêu đề lịch học
+                </label>
+                <input
+                  type="text"
+                  value={scheduleSubtitle}
+                  onChange={(e) => setScheduleSubtitle(e.target.value)}
+                  maxLength={300}
+                  placeholder="Mỗi lớp học 2 buổi một tuần, lịch cố định suốt năm học. Giờ trong bảng là giờ bắt đầu buổi học."
+                  className="min-h-[40px] w-full rounded-lg border border-[#E4E3DD] bg-white px-3 text-sm text-[#18181B] focus:border-[#1D4ED8] focus:outline-none"
+                />
+              </div>
             </div>
 
             {initialConfig.classGroups.length === 0 ? (

@@ -17,6 +17,7 @@ import {
   createHonorEntry,
   deleteHonorEntry,
   getPublicTenantHomepageData,
+  getPublicTenantSchedulePageData,
   getTeacherBrandingConfig,
   updateHonorEntry,
   updateTeacherBrandingConfig,
@@ -363,5 +364,90 @@ describe("branding/service (PGlite integration: homepage, privacy masking, tenan
     // Tenant B public homepage never contains Tenant A's honor
     const pubB = await getPublicTenantHomepageData(db, tenantB.id);
     expect(pubB.honorRoll).toHaveLength(0);
+  });
+
+  it("persists addressText, scheduleTitle, scheduleSubtitle and scopes getPublicTenantSchedulePageData by tenant", async () => {
+    const tenantA = await seedTenant("schedA");
+    const tenantB = await seedTenant("schedB");
+
+    const courseA = await db.course.create({
+      data: {
+        tenantId: tenantA.id,
+        slug: uniqueSlug("toan-7"),
+        title: "Toán 7 Cơ bản",
+        gradeLevel: "Lớp 7",
+        isPublished: true,
+      },
+    });
+    await db.classGroup.create({
+      data: {
+        tenantId: tenantA.id,
+        courseId: courseA.id,
+        name: "7A",
+        joinCode: uniqueSlug("c7a").slice(0, 12),
+        scheduleText: "Thứ 2 · 18:00 | Thứ 5 · 18:00",
+        isEnrolling: false,
+      },
+    });
+    await db.classGroup.create({
+      data: {
+        tenantId: tenantA.id,
+        courseId: courseA.id,
+        name: "7B (chưa xếp lịch)",
+        joinCode: uniqueSlug("c7b").slice(0, 12),
+        scheduleText: null,
+        isEnrolling: false,
+      },
+    });
+
+    const courseB = await db.course.create({
+      data: {
+        tenantId: tenantB.id,
+        slug: uniqueSlug("toan-b"),
+        title: "Toán 9 B",
+        gradeLevel: "Lớp 9",
+        isPublished: true,
+      },
+    });
+    await db.classGroup.create({
+      data: {
+        tenantId: tenantB.id,
+        courseId: courseB.id,
+        name: "9B",
+        joinCode: uniqueSlug("c9b").slice(0, 12),
+        scheduleText: "Thứ 3 · 19:00 | Thứ 6 · 19:00",
+        isEnrolling: true,
+      },
+    });
+
+    const saved = await updateTeacherBrandingConfig(db, {
+      tenantId: tenantA.id,
+      addressText: "277/26 Nguyễn Hoàng, KP. Thiên Bình, Đồng Nai",
+      scheduleTitle: "Lịch học năm học 2026–2027",
+      scheduleSubtitle: "Mỗi lớp 2 buổi một tuần cố định.",
+    });
+
+    expect(saved.setting.addressText).toBe(
+      "277/26 Nguyễn Hoàng, KP. Thiên Bình, Đồng Nai"
+    );
+    expect(saved.setting.scheduleTitle).toBe("Lịch học năm học 2026–2027");
+    expect(saved.setting.scheduleSubtitle).toBe(
+      "Mỗi lớp 2 buổi một tuần cố định."
+    );
+
+    const homepage = await getPublicTenantHomepageData(db, tenantA.id);
+    expect(homepage.branding.addressText).toBe(
+      "277/26 Nguyễn Hoàng, KP. Thiên Bình, Đồng Nai"
+    );
+    expect(homepage.branding.scheduleTitle).toBe("Lịch học năm học 2026–2027");
+    expect(homepage.scheduledClasses.map((c) => c.name)).toEqual(["7A"]);
+
+    const schedulePage = await getPublicTenantSchedulePageData(db, tenantA.id);
+    expect(schedulePage.tenant.id).toBe(tenantA.id);
+    expect(schedulePage.branding.addressText).toBe(
+      "277/26 Nguyễn Hoàng, KP. Thiên Bình, Đồng Nai"
+    );
+    expect(schedulePage.classes).toHaveLength(1);
+    expect(schedulePage.classes[0]?.name).toBe("7A");
   });
 });

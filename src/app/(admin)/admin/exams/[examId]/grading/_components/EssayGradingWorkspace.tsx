@@ -337,7 +337,7 @@ export function EssayGradingWorkspace({
   }
 
   async function handleSaveGrade(advanceToNext: boolean) {
-    if (saving || detailLoading || !detail || !detail.hasPart4 || isAttemptOpen) {
+    if (saving || detailLoading || !detail || isAttemptOpen) {
       return;
     }
 
@@ -345,7 +345,8 @@ export function EssayGradingWorkspace({
     setSaveError(null);
     setSaveStatus(null);
 
-    if (!part4Validation.isValid || !part4Validation.scores) {
+    const requiresPart4Scores = detail.hasPart4 && detail.part4Questions.length > 0;
+    if (requiresPart4Scores && (!part4Validation.isValid || !part4Validation.scores)) {
       const firstInvalidQuestion = detail.part4Questions.find((q) =>
         Boolean(part4Validation.errors[String(q.questionNumber)])
       );
@@ -383,7 +384,7 @@ export function EssayGradingWorkspace({
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            essayScores: part4Validation.scores,
+            essayScores: requiresPart4Scores ? part4Validation.scores : {},
             teacherComment: trimmedComment.length > 0 ? trimmedComment : null,
           }),
         }
@@ -1140,37 +1141,64 @@ export function EssayGradingWorkspace({
                   </div>
                 )}
 
-                {/* Teacher Comment */}
-                {detail.hasPart4 && (
-                  <div className="space-y-1.5">
+                {/* Auto-generated System Feedback + Manual Teacher Comment (all exams) */}
+                {detail.autoComment && (
+                  <div className="space-y-2 rounded-lg border border-[#E4E3DD] bg-[#F8F7F4] p-3">
                     <div className="flex items-center justify-between gap-2">
-                      <label
-                        htmlFor="teacher-comment-input"
-                        className="text-xs font-semibold text-[#18181B]"
-                      >
-                        Lời phê của cô
-                      </label>
-                      <span className="tabular-nums font-mono text-[11px] text-[#52525B]">
-                        {teacherComment.length}/{MAX_TEACHER_COMMENT_LENGTH}
+                      <span className="text-xs font-semibold text-[#18181B]">
+                        Nhận xét tự động của hệ thống
                       </span>
+                      <button
+                        type="button"
+                        disabled={saving || detailLoading || isAttemptOpen}
+                        onClick={() => {
+                          setTeacherComment((prev) =>
+                            prev.trim().length > 0
+                              ? `${prev.trim()}\n${detail.autoComment}`
+                              : detail.autoComment ?? ""
+                          );
+                          setSaveError(null);
+                          setSaveStatus(null);
+                        }}
+                        className="inline-flex min-h-[32px] items-center rounded-md border border-[#BFDBFE] bg-[#EFF6FF] px-2.5 py-1 text-[11px] font-semibold text-[#1D4ED8] transition-colors hover:bg-[#DBEAFE] disabled:opacity-50"
+                      >
+                        Chèn vào lời phê để sửa
+                      </button>
                     </div>
-
-                    <textarea
-                      id="teacher-comment-input"
-                      rows={4}
-                      maxLength={MAX_TEACHER_COMMENT_LENGTH}
-                      disabled={saving || detailLoading || isAttemptOpen}
-                      value={teacherComment}
-                      onChange={(e) => {
-                        setTeacherComment(e.target.value);
-                        setSaveError(null);
-                        setSaveStatus(null);
-                      }}
-                      placeholder="Ghi nhận xét về hướng làm, bước biến đổi hoặc lỗi cần lưu ý..."
-                      className="w-full rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm text-[#18181B] placeholder:text-[#52525B]/60 disabled:cursor-not-allowed disabled:bg-[#F2F0EA] disabled:opacity-70"
-                    />
+                    <p className="whitespace-pre-line text-xs leading-relaxed text-[#52525B]">
+                      {detail.autoComment}
+                    </p>
                   </div>
                 )}
+
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <label
+                      htmlFor="teacher-comment-input"
+                      className="text-xs font-semibold text-[#18181B]"
+                    >
+                      Lời phê thủ công của cô
+                    </label>
+                    <span className="tabular-nums font-mono text-[11px] text-[#52525B]">
+                      {teacherComment.length}/{MAX_TEACHER_COMMENT_LENGTH}
+                    </span>
+                  </div>
+
+                  <textarea
+                    id="teacher-comment-input"
+                    rows={4}
+                    maxLength={MAX_TEACHER_COMMENT_LENGTH}
+                    disabled={saving || detailLoading || isAttemptOpen}
+                    value={teacherComment}
+                    onChange={(e) => {
+                      setTeacherComment(e.target.value);
+                      setSaveError(null);
+                      setSaveStatus(null);
+                    }}
+                    placeholder="Ghi nhận xét về hướng làm, bước biến đổi hoặc lỗi cần lưu ý..."
+                    className="w-full rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm text-[#18181B] placeholder:text-[#52525B]/60 disabled:cursor-not-allowed disabled:bg-[#F2F0EA] disabled:opacity-70"
+                  />
+                </div>
               </div>
 
               {/* Pinned Action Bar */}
@@ -1193,37 +1221,35 @@ export function EssayGradingWorkspace({
                   </div>
                 )}
 
-                {detail.hasPart4 && (
-                  <div className="grid gap-2">
-                    <button
-                      type="button"
-                      disabled={saving || detailLoading || isAttemptOpen}
-                      onClick={() => handleSaveGrade(true)}
-                      className="inline-flex min-h-[44px] w-full cursor-pointer items-center justify-center gap-2 rounded-lg bg-[#1D4ED8] px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-[#1E40AF] disabled:cursor-not-allowed disabled:opacity-50"
-                    >
-                      {saving ? (
-                        <Loader2 className="h-4 w-4 animate-spin" />
-                      ) : (
-                        <ArrowRight className="h-4 w-4" />
-                      )}
-                      <span>Lưu & Chuyển bài tiếp</span>
-                    </button>
+                <div className="grid gap-2">
+                  <button
+                    type="button"
+                    disabled={saving || detailLoading || isAttemptOpen}
+                    onClick={() => handleSaveGrade(true)}
+                    className="inline-flex min-h-[44px] w-full cursor-pointer items-center justify-center gap-2 rounded-lg bg-[#1D4ED8] px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-[#1E40AF] disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    {saving ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <ArrowRight className="h-4 w-4" />
+                    )}
+                    <span>Lưu &amp; Chuyển bài tiếp</span>
+                  </button>
 
-                    <button
-                      type="button"
-                      disabled={saving || detailLoading || isAttemptOpen}
-                      onClick={() => handleSaveGrade(false)}
-                      className="inline-flex min-h-[44px] w-full cursor-pointer items-center justify-center gap-2 rounded-lg border border-[#E4E3DD] bg-white px-4 py-2 text-sm font-medium text-[#18181B] transition-colors hover:bg-[#F8F7F4] disabled:cursor-not-allowed disabled:opacity-50"
-                    >
-                      {saving ? (
-                        <Loader2 className="h-4 w-4 animate-spin" />
-                      ) : (
-                        <Save className="h-4 w-4 text-[#52525B]" />
-                      )}
-                      <span>Lưu điểm</span>
-                    </button>
-                  </div>
-                )}
+                  <button
+                    type="button"
+                    disabled={saving || detailLoading || isAttemptOpen}
+                    onClick={() => handleSaveGrade(false)}
+                    className="inline-flex min-h-[44px] w-full cursor-pointer items-center justify-center gap-2 rounded-lg border border-[#E4E3DD] bg-white px-4 py-2 text-sm font-medium text-[#18181B] transition-colors hover:bg-[#F8F7F4] disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    {saving ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <Save className="h-4 w-4 text-[#52525B]" />
+                    )}
+                    <span>{detail.hasPart4 ? "Lưu điểm" : "Lưu nhận xét"}</span>
+                  </button>
+                </div>
               </div>
             </>
           )}

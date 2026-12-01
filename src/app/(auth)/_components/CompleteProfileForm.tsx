@@ -103,7 +103,7 @@ export function CompleteProfileForm({
           htmlFor="profile-phone"
           className="mb-1.5 block text-sm font-medium text-slate-700"
         >
-          Số điện thoại <span className="text-red-500">*</span>
+          Số điện thoại phụ huynh <span className="text-red-500">*</span>
         </label>
         <div className="relative">
           <Phone className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
@@ -120,7 +120,7 @@ export function CompleteProfileForm({
           />
         </div>
         <p className="mt-1 text-xs text-slate-500">
-          Dùng để giáo viên xác nhận danh sách lớp và đối chiếu học phí.
+          Ưu tiên nhập SĐT phụ huynh dùng Zalo để giáo viên xác nhận lớp, báo chuyên cần và đối chiếu học phí.
         </p>
       </div>
 

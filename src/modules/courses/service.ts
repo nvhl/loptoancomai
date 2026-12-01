@@ -38,6 +38,7 @@ const CLASS_GROUP_SELECT = {
   name: true,
   joinCode: true,
   scheduleText: true,
+  zaloGroupUrl: true,
   autoApproveJoin: true,
   billingMode: true,
   tuitionAmount: true,
@@ -68,6 +69,7 @@ export interface ClassGroupRecord {
   name: string;
   joinCode: string;
   scheduleText: string | null;
+  zaloGroupUrl: string | null;
   autoApproveJoin: boolean;
   billingMode: BillingMode;
   tuitionAmount: number;
@@ -83,6 +85,7 @@ export interface TeacherCourseClassGroupSummary {
   name: string;
   joinCode: string;
   scheduleText: string | null;
+  zaloGroupUrl: string | null;
   autoApproveJoin: boolean;
   isActive: boolean;
   billingMode: BillingMode;
@@ -200,6 +203,7 @@ export interface CreateClassGroupInput {
   name: string;
   joinCode?: string;
   scheduleText?: string | null;
+  zaloGroupUrl?: string | null;
   autoApproveJoin?: boolean;
 }
 
@@ -209,6 +213,7 @@ export interface UpdateClassGroupInput {
   name?: string;
   joinCode?: string;
   scheduleText?: string | null;
+  zaloGroupUrl?: string | null;
   autoApproveJoin?: boolean;
   isActive?: boolean;
   billingMode?: BillingMode;
@@ -299,6 +304,42 @@ function normalizeScheduleText(raw: string | null | undefined): string | null {
     );
   }
   return normalized;
+}
+
+function normalizeZaloGroupUrl(raw: string | null | undefined): string | null {
+  const normalized = normalizeOptionalText(raw);
+  if (!normalized) {
+    return null;
+  }
+  if (normalized.length > 300) {
+    throw new CourseValidationError(
+      "Link nhóm Zalo lớp không được vượt quá 300 ký tự.",
+      "INVALID_ZALO_GROUP_URL",
+      400
+    );
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(normalized);
+  } catch {
+    throw new CourseValidationError(
+      "Link nhóm Zalo lớp phải là đường dẫn https://zalo.me/... hợp lệ.",
+      "INVALID_ZALO_GROUP_URL",
+      400
+    );
+  }
+  const host = parsed.hostname.toLowerCase();
+  if (
+    parsed.protocol !== "https:" ||
+    (host !== "zalo.me" && host !== "chat.zalo.me")
+  ) {
+    throw new CourseValidationError(
+      "Link nhóm Zalo lớp phải bắt đầu bằng https://zalo.me/ hoặc https://chat.zalo.me/.",
+      "INVALID_ZALO_GROUP_URL",
+      400
+    );
+  }
+  return parsed.toString();
 }
 
 function generateRandomChars(length: number): string {
@@ -544,6 +585,7 @@ export async function listTeacherCourses(
           name: true,
           joinCode: true,
           scheduleText: true,
+          zaloGroupUrl: true,
           autoApproveJoin: true,
           isActive: true,
           billingMode: true,
@@ -635,6 +677,7 @@ export async function listTeacherCourses(
           name: group.name,
           joinCode: group.joinCode,
           scheduleText: group.scheduleText,
+          zaloGroupUrl: group.zaloGroupUrl,
           autoApproveJoin: group.autoApproveJoin,
           isActive: group.isActive,
           billingMode: group.billingMode,
@@ -962,6 +1005,7 @@ export async function createClassGroup(
           name,
           joinCode,
           scheduleText: normalizeScheduleText(input.scheduleText),
+          zaloGroupUrl: normalizeZaloGroupUrl(input.zaloGroupUrl),
           autoApproveJoin: input.autoApproveJoin ?? false,
         },
         select: CLASS_GROUP_SELECT,
@@ -1001,6 +1045,9 @@ export async function updateClassGroup(
   }
   if (input.scheduleText !== undefined) {
     updates.scheduleText = normalizeScheduleText(input.scheduleText);
+  }
+  if (input.zaloGroupUrl !== undefined) {
+    updates.zaloGroupUrl = normalizeZaloGroupUrl(input.zaloGroupUrl);
   }
   if (input.autoApproveJoin !== undefined) {
     updates.autoApproveJoin = input.autoApproveJoin;

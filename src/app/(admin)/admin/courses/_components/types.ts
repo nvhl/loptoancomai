@@ -10,6 +10,7 @@ export interface ClassGroupSummaryDto {
   name: string;
   joinCode: string;
   scheduleText: string | null;
+  zaloGroupUrl?: string | null;
   autoApproveJoin: boolean;
   isActive: boolean;
   billingMode: BillingMode;
@@ -38,6 +39,7 @@ export interface ClassGroupDetailDto {
   name: string;
   joinCode: string;
   scheduleText: string | null;
+  zaloGroupUrl: string | null;
   autoApproveJoin: boolean;
   billingMode: BillingMode;
   tuitionAmount: number;
@@ -132,6 +134,7 @@ export interface EnrollmentItemDto {
     id: string;
     fullName: string;
     phone: string | null;
+    parentPhone: string | null;
     schoolGrade: string | null;
     mustChangePassword: boolean;
     isActive: boolean;

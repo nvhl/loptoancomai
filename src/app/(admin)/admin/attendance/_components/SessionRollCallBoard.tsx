@@ -7,16 +7,22 @@ import {
   BookOpen,
   Check,
   Copy,
+  ExternalLink,
   FileText,
   Loader2,
   MessageSquare,
+  Phone,
   Search,
+  Users,
 } from "lucide-react";
 import { formatVnDisplayDate } from "@/modules/attendance/dates";
 import {
   MAX_ATTENDANCE_NOTE_LENGTH,
   MAX_SESSION_NOTE_LENGTH,
+  buildZaloDirectLink,
+  formatIndividualParentZaloMessage,
   formatZaloAttendanceReport,
+  resolveParentZaloPhone,
 } from "@/modules/attendance/helpers";
 import {
   ATTENDANCE_STATUS_META,
@@ -46,6 +52,9 @@ export function SessionRollCallBoard({
   const [sessionNoteDraft, setSessionNoteDraft] = useState(session.note ?? "");
   const [savingMeta, setSavingMeta] = useState(false);
   const [copiedZalo, setCopiedZalo] = useState(false);
+  const [copiedParentStudentId, setCopiedParentStudentId] = useState<
+    string | null
+  >(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const mutationSeqRef = useRef(0);
@@ -246,6 +255,29 @@ export function SessionRollCallBoard({
     }
   }
 
+  async function handleCopyParentMessage(studentId: string, text: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedParentStudentId(studentId);
+      setTimeout(() => {
+        setCopiedParentStudentId((cur) => (cur === studentId ? null : cur));
+      }, 2500);
+    } catch {
+      setErrorMessage("Trình duyệt không hỗ trợ sao chép clipboard tự động.");
+    }
+  }
+
+  const absentOrLateRecords = useMemo(
+    () =>
+      effectiveRecords.filter(
+        (r) =>
+          r.status === AttendanceStatus.ABSENT ||
+          r.status === AttendanceStatus.EXCUSED ||
+          r.status === AttendanceStatus.LATE
+      ),
+    [effectiveRecords]
+  );
+
   return (
     <div className="space-y-4">
       {/* Top sticky summary strip */}
@@ -312,23 +344,37 @@ export function SessionRollCallBoard({
             )}
           </div>
 
-          <button
-            type="button"
-            onClick={() => void handleCopyZalo()}
-            className="inline-flex min-h-[44px] cursor-pointer items-center gap-2 rounded-lg bg-[#1D4ED8] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#1E40AF]"
-          >
-            {copiedZalo ? (
-              <>
-                <Check className="h-4 w-4" />
-                <span>Đã copy báo vắng Zalo!</span>
-              </>
-            ) : (
-              <>
-                <Copy className="h-4 w-4" />
-                <span>Copy báo vắng / đi muộn Zalo</span>
-              </>
+          <div className="flex flex-wrap items-center gap-2">
+            {session.zaloGroupUrl && (
+              <a
+                href={session.zaloGroupUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-[#BFDBFE] bg-[#EFF6FF] px-3.5 py-2 text-sm font-semibold text-[#1D4ED8] transition-colors hover:bg-[#DBEAFE]"
+              >
+                <Users className="h-4 w-4" />
+                <span>Mở nhóm Zalo lớp</span>
+                <ExternalLink className="h-3.5 w-3.5" />
+              </a>
             )}
-          </button>
+            <button
+              type="button"
+              onClick={() => void handleCopyZalo()}
+              className="inline-flex min-h-[44px] cursor-pointer items-center gap-2 rounded-lg bg-[#1D4ED8] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#1E40AF]"
+            >
+              {copiedZalo ? (
+                <>
+                  <Check className="h-4 w-4" />
+                  <span>Đã copy báo vắng Zalo!</span>
+                </>
+              ) : (
+                <>
+                  <Copy className="h-4 w-4" />
+                  <span>Copy báo vắng / đi muộn Zalo</span>
+                </>
+              )}
+            </button>
+          </div>
         </div>
 
         <div className="mt-3 grid gap-3 md:grid-cols-2">
@@ -552,6 +598,114 @@ export function SessionRollCallBoard({
             );
           })}
         </div>
+      )}
+
+      {/* Personalized Parent Zalo Messaging Panel */}
+      {absentOrLateRecords.length > 0 && (
+        <section className="overflow-hidden rounded-xl border border-[#FDE68A] bg-[#FFFBEB]/40 p-4 sm:p-5">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-semibold text-[#18181B]">
+                Nhắn Zalo riêng từng phụ huynh ({absentOrLateRecords.length} em vắng / đi muộn)
+              </h3>
+              <p className="mt-0.5 text-xs text-[#52525B]">
+                Hệ thống tự lấy SĐT phụ huynh (hoặc SĐT đăng ký của tài khoản) và soạn sẵn lời nhắn cá nhân hóa.
+              </p>
+            </div>
+          </div>
+
+          <div className="space-y-3">
+            {absentOrLateRecords.map((record) => {
+              const targetPhone = resolveParentZaloPhone(
+                record.studentPhone,
+                record.studentParentPhone
+              );
+              const zaloHref = buildZaloDirectLink(targetPhone);
+              const message = formatIndividualParentZaloMessage({
+                studentName: record.studentName,
+                classGroupName: session.classGroupName,
+                courseTitle: session.courseTitle,
+                sessionDate: session.sessionDate,
+                status: record.status,
+                lessonTitle: session.lesson?.title ?? null,
+                sessionNote: session.note,
+                studentNote: record.note,
+              });
+              const meta = ATTENDANCE_STATUS_META[record.status];
+
+              return (
+                <div
+                  key={`zalo-${record.studentId}`}
+                  className="rounded-lg border border-[#E4E3DD] bg-white p-3.5"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-sm font-semibold text-[#18181B]">
+                        {record.studentName}
+                      </span>
+                      <span
+                        className={`rounded-md border px-2 py-0.5 text-[11px] font-semibold ${meta.badgeClass}`}
+                      >
+                        {meta.label}
+                      </span>
+                      {targetPhone ? (
+                        <span className="inline-flex items-center gap-1 font-mono text-xs text-[#52525B]">
+                          <Phone className="h-3 w-3" />
+                          {targetPhone}
+                        </span>
+                      ) : (
+                        <span className="text-xs text-[#B45309]">
+                          Chưa có SĐT phụ huynh
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void handleCopyParentMessage(
+                            record.studentId,
+                            message
+                          )
+                        }
+                        className="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-lg border border-[#E4E3DD] bg-[#F8F7F4] px-3 py-1.5 text-xs font-semibold text-[#18181B] hover:bg-[#F2F0EA] sm:min-h-[36px]"
+                      >
+                        {copiedParentStudentId === record.studentId ? (
+                          <>
+                            <Check className="h-3.5 w-3.5 text-[#047857]" />
+                            <span className="text-[#047857]">Đã copy</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="h-3.5 w-3.5 text-[#52525B]" />
+                            <span>Copy tin nhắn</span>
+                          </>
+                        )}
+                      </button>
+
+                      {zaloHref && (
+                        <a
+                          href={zaloHref}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg bg-[#1D4ED8] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#1E40AF] sm:min-h-[36px]"
+                        >
+                          <span>Mở Zalo phụ huynh</span>
+                          <ExternalLink className="h-3.5 w-3.5" />
+                        </a>
+                      )}
+                    </div>
+                  </div>
+
+                  <p className="mt-2 whitespace-pre-line rounded-md bg-[#F8F7F4] px-3 py-2 text-xs leading-relaxed text-[#52525B]">
+                    {message}
+                  </p>
+                </div>
+              );
+            })}
+          </div>
+        </section>
       )}
     </div>
   );
