@@ -1,7 +1,7 @@
 # Project Status
 
-- **Current Phase:** Phase 6 hoàn tất (6A–6D) & chuẩn bị chỉnh sửa bổ sung theo yêu cầu mới của giáo viên
-- **Status:** Đang tích hợp & kiểm chứng toàn diện Phase 1–6 trên nhánh `feat/phase-6-integrated`
+- **Current Phase:** Toàn bộ Phase 1–6 đã hoàn tất trên `main`; sẵn sàng triển khai gói chỉnh sửa theo yêu cầu mới của giáo viên
+- **Status:** Phase 6 (6A–6D) đã merge sạch vào `main` kèm Phase 5 & Phase 5.5 (`43/43` test files, `330/330` tests pass; `tsc` 0 errors; `next build` exited 0)
 - **Last Updated:** 2026-12-01
 
 ## Lộ trình Tổng quan
@@ -12,7 +12,12 @@
 - [x] **Phase 4:** Phòng thi 2 khung, Đồng hồ 2 pha, Nút `±` Phần III, Thanh tiến độ dính đáy mobile, Chống gian lận, Upload ảnh Tự luận WebP & Giao diện Cô chấm 3 cột *(Phase 4A + Phase 4B hoàn tất)*
 - [x] **Phase 5:** Học phí VietQR đa tài khoản và Khóa/Mở học liệu *(Hoàn tất & hardening trên `main`)*
 - [x] **Phase 5.5:** Điểm danh Lớp Offline (`ClassSession` / `AttendanceRecord`), Lịch học tuần (`scheduleText`) & Quản lý Chuyên cần *(Hoàn tất & hardening trên `main`)*
-- [x] **Phase 6:** Thương hiệu Cô giáo (KPI, Lịch học, Bảng vàng che tên, Thư viện ảnh, QR Zalo/Map), Đề thi thử Freemium & Leads, Tiến bộ HS, Phiếu điểm Zalo PNG, Excel kèm chuyên cần & Docker VPS *(Hoàn tất 6A–6D, đang kiểm chứng hợp nhất)*
+- [x] **Phase 6:** Thương hiệu Cô giáo (KPI, Lịch học, Bảng vàng che tên, Thư viện ảnh, QR Zalo/Map), Đề thi thử Freemium & Leads, Tiến bộ HS, Phiếu điểm Zalo PNG, Excel kèm chuyên cần & Docker VPS *(Hoàn tất 6A–6D trên `main`)*
+
+## Kết quả Kiểm thử hiện tại (Phase 1–6 hoàn tất trên `main`)
+- `npm test`: **43/43 files, 330/330 tests passed** (PGlite socket PostgreSQL)
+- `npx tsc --noEmit`: **0 errors**
+- `npm run build`: **`next build --turbopack` exited 0** (`.next/standalone` generated; 27 static pages + đầy đủ route Admin/Student/Public/API từ Phase 1 đến Phase 6)
 
 ## Tóm tắt Phase 6 (Migration `0004_phase6_branding_trials_and_rate_limits`)
 - **Schema & Migration (`0004`):** Mở rộng `SiteSetting` (bio, KPI JSON, thư viện ảnh R2, tài liệu miễn phí `https://`, Hotline/Zalo/Facebook/Map embed, cấu hình Bảng vàng Top N & cờ quyền riêng tư `honorShowFullName`/`honorShowAvatar` mặc định `false`), thêm `ClassGroup.isEnrolling`, `HonorEntry.classLabel`/`showFullName`, thêm bảng `TrialLead`, `TrialExamSubmission`, `PublicRateLimitBucket` (rate limit PostgreSQL không cần Redis).
@@ -29,10 +34,9 @@
   - `service.ts`: `openOrGetClassSession`, `listClassSessions`, `getClassSessionDetail`, `updateClassSession`, `updateAttendanceRecords`, `updateClassSessionMeta`, `getClassMonthlyAttendanceSummary`, `getStudentAttendanceHistory`
 - **Hardening sau rà soát PR #2 (tích hợp trên `main`):** Thống nhất `updateClassSession` bọc 1 `$transaction` + `pg_advisory_xact_lock` giữ nguyên cảnh báo vắng liên tiếp `>= 2` khi mới mở buổi điểm danh (`PRESENT` mặc định) và giới hạn streak theo mốc cuối tháng (`upToDate`), tích hợp kiểm tra Paywall học phí (`getStudentClassPaywallState` & `isFreePreview`) cho link bài học bù & lọc truy vấn `pendingMakeupLessons` ở DB, trả `sessionNote` trong `formatZaloAttendanceReport` và `/student`, chống stale fetch bằng `AbortController` + hàng đợi tuần tự hóa thao tác 1 chạm trên `SessionRollCallBoard`, thêm ô nhập `scheduleText` khi tạo ca học mới và ô nhập `note` buổi học, giữ nguyên `Paywall` badges ở `/student` và tab `Học phí` ở `AdminSidebarNav`.
 
-## Kết quả Kiểm thử hiện tại (Phase 5.5 hoàn tất & hardening trên `main`)
-- `npm test`: **39/39 files, 314/314 tests passed** (PGlite socket PostgreSQL)
-- `npx tsc --noEmit`: **0 errors**
-- `npm run build`: **`next build --turbopack` exited 0** (`.next/standalone` generated; routes mới Phase 5.5: `/admin/attendance`, `/api/admin/class-groups/[classGroupId]/sessions`, `/api/admin/attendance/sessions/[sessionId]`, `/api/admin/class-groups/[classGroupId]/attendance-summary`, `/api/student/attendance`; routes Phase 5: `/admin/tuition`, `/student/tuition`, `/api/admin/bank-accounts/**`, `/api/admin/class-groups/[classGroupId]/billing-cycles`, `/api/admin/tuition/invoices/**`, `/api/admin/enrollments/[enrollmentId]/manual-access`, `/api/student/tuition/invoices/**`)
+## Hardening & Routes Phase 5 (trên `main`)
+- **Routes Phase 5:** `/admin/tuition`, `/student/tuition`, `/api/admin/bank-accounts/**`, `/api/admin/class-groups/[classGroupId]/billing-cycles`, `/api/admin/tuition/invoices/**`, `/api/admin/enrollments/[enrollmentId]/manual-access`, `/api/student/tuition/invoices/**`
+- **Routes Phase 5.5:** `/admin/attendance`, `/api/admin/class-groups/[classGroupId]/sessions`, `/api/admin/attendance/sessions/[sessionId]`, `/api/admin/class-groups/[classGroupId]/attendance-summary`, `/api/student/attendance`
 - **Hardening trước đó trên `main` (PR #1 Phase 5):** Xử lý sạch `TuitionPaymentRequiredError` ở `/student/exams/[examId]` để hiện lịch sử bài đã nộp + link `/student/tuition` (không 500, không lộ PDF/đáp án), giữ đề đã có lượt nộp trong `getStudentCourseCurriculum` kèm cờ `paywallLocked`, sửa `REJECTED` → `paymentStatus: "UNPAID"`, chặn truy thu đợt hết hạn trước `joinedAt`, lọc hóa đơn `ONE_TIME` theo `billingCycleId = null`, kiểm tra toàn bộ lớp `ACTIVE` của khóa khi mở đề không truyền `classGroupId`, bọc `$transaction` + advisory lock ở `submitTuitionReceipt` & `reopenTuitionInvoice`, chuẩn hóa Zod query, ưu tiên mặc định `PENDING_REVIEW` ở `/admin/tuition`, guard `AbortController` + vùng chạm `>= 44px` trên mobile.
 
 ## Key Module Exports (Phase 5)
@@ -105,7 +109,7 @@ npm test           # Chạy toàn bộ Vitest suite
 npm run build      # Build production standalone (--turbopack)
 ```
 
-## Prompt bắt đầu Phase 6A trong session chat mới
+## Giai đoạn tiếp theo (Yêu cầu bổ sung từ cô giáo sau Phase 6)
 ```text
-Đọc AGENTS.md, docs/COLLABORATOR_GUIDE.md, docs/STATUS.md và Mục 5.8 (Landing Page, Bảng tin, Bảng vàng & Kho đề thi thử Freemium) trong docs/superpowers/specs/2026-11-29-web-cham-bai-design.md. Hãy lập kế hoạch triển khai chi tiết (writing-plans) và thực thi lần lượt từng Task của Phase 6A trên nhánh feature mới tách từ `main`, tuân thủ TDD, khóa chặt mọi truy vấn theo `tenantId`, giữ TypeScript strict, áp dụng Rule #9 cho toàn bộ UI mới và chạy pass `npm test`, `npx tsc --noEmit`, `npm run build` trước khi mở PR về `main`.
+Lập kế hoạch & triển khai gói chỉnh sửa theo phản hồi thực tế của giáo viên trên nhánh feature mới tách từ `main`: nhận xét bài kiểm tra (thủ công mọi đề + tự nhận xét), thời khóa biểu & thông báo ghim trong từng lớp, mẫu bảng lịch học Math House + Google Maps/dữ liệu 2 tenant, tin nhắn Zalo cá nhân hóa cho phụ huynh & QA mobile (Zalo Browser / iOS).
 ```
