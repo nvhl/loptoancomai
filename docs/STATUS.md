@@ -1,7 +1,7 @@
 # Project Status
 
-- **Current Phase:** Toàn bộ Phase 1–6 đã hoàn tất trên `main`; sẵn sàng triển khai gói chỉnh sửa theo yêu cầu mới của giáo viên
-- **Status:** Phase 6 (6A–6D) đã merge sạch vào `main` kèm Phase 5 & Phase 5.5 (`43/43` test files, `330/330` tests pass; `tsc` 0 errors; `next build` exited 0)
+- **Current Phase:** Toàn bộ Phase 1–6 & Phase 6.5 (Gói chỉnh sửa theo yêu cầu thực tế của cô giáo) đã hoàn tất trên `main`; sẵn sàng triển khai VPS cho 2 giáo viên thực tế (`loptoancomai` & `loptoancokimnga`)
+- **Status:** Phase 6.5 đã merge sạch vào `main` (`45/45` test files, `340/340` tests pass; `tsc` 0 errors; `next build --turbopack` exited 0)
 - **Last Updated:** 2026-12-01
 
 ## Lộ trình Tổng quan
@@ -13,11 +13,20 @@
 - [x] **Phase 5:** Học phí VietQR đa tài khoản và Khóa/Mở học liệu *(Hoàn tất & hardening trên `main`)*
 - [x] **Phase 5.5:** Điểm danh Lớp Offline (`ClassSession` / `AttendanceRecord`), Lịch học tuần (`scheduleText`) & Quản lý Chuyên cần *(Hoàn tất & hardening trên `main`)*
 - [x] **Phase 6:** Thương hiệu Cô giáo (KPI, Lịch học, Bảng vàng che tên, Thư viện ảnh, QR Zalo/Map), Đề thi thử Freemium & Leads, Tiến bộ HS, Phiếu điểm Zalo PNG, Excel kèm chuyên cần & Docker VPS *(Hoàn tất 6A–6D trên `main`)*
+- [x] **Phase 6.5:** Gói chỉnh sửa theo phản hồi thực tế của cô giáo (Nhận xét bài làm tự động + thủ công mọi đề, SĐT phụ huynh & nhắn Zalo cá nhân hóa, Bảng TKB Math House + `/lich-hoc` + TKB & link nhóm Zalo từng lớp, Điều chỉnh hóa đơn học phí lẻ, Bootstrap 2 giáo viên production & tối ưu xem PDF mobile/Zalo) *(Hoàn tất trên `main`)*
 
-## Kết quả Kiểm thử hiện tại (Phase 1–6 hoàn tất trên `main`)
-- `npm test`: **43/43 files, 330/330 tests passed** (PGlite socket PostgreSQL)
+## Kết quả Kiểm thử hiện tại (Phase 1–6.5 hoàn tất trên `main`)
+- `npm test`: **45/45 files, 340/340 tests passed** (PGlite socket PostgreSQL)
 - `npx tsc --noEmit`: **0 errors**
-- `npm run build`: **`next build --turbopack` exited 0** (`.next/standalone` generated; 27 static pages + đầy đủ route Admin/Student/Public/API từ Phase 1 đến Phase 6)
+- `npm run build`: **`next build --turbopack` exited 0** (`.next/standalone` generated; 27 static pages + đầy đủ route Admin/Student/Public/API gồm `/lich-hoc`)
+
+## Tóm tắt Phase 6.5 (Migration `0005_teacher_feedback_enhancements`)
+- **Schema & Migration (`0005`):** Thêm `User.parentPhone`, `ClassGroup.zaloGroupUrl`, `SiteSetting.addressText`/`scheduleTitle`/`scheduleSubtitle`, `ExamAttempt.autoComment`, `TuitionInvoice.adjustmentNote` kèm ràng buộc độ dài `CHECK` trong PostgreSQL.
+- **Nhận xét bài làm tự động + thủ công mọi đề (`src/modules/exams/auto-comment.ts`, `attempts.ts`, `essay-grading.ts`, `reports/service.ts`):** Phân tích điểm từng phần GDPT 2018 (I–IV) và xu hướng tiến bộ so với tối đa 5 bài trước để tự sinh `autoComment` miễn phí ngay khi nộp/chấm; mở khóa chấm lời phê thủ công `teacherComment` cho **mọi đề** (kể cả đề trắc nghiệm không có Phần IV), nút *"Chèn vào lời phê để sửa"* 1 chạm, và đồng bộ hiển thị tại trang kết quả HS, biểu đồ tiến bộ, báo cáo Excel và Phiếu điểm Zalo PNG.
+- **SĐT Phụ huynh & Nhắn Zalo cá nhân hóa (`src/modules/courses/roster.ts`, `src/modules/attendance/helpers.ts`):** Chuẩn hóa copy đăng ký/bổ sung hồ sơ nhấn mạnh **SĐT phụ huynh**, hỗ trợ cột Excel tùy chọn thứ 5 `"SĐT Phụ huynh (nếu khác)"` và sửa trực tiếp từng dòng trong danh sách lớp; lưu link `"Nhóm Zalo lớp"` (`zaloGroupUrl`), nút mở nhóm Zalo nhanh và danh sách gửi tin nhắn Zalo riêng từng phụ huynh có học sinh vắng/đi muộn tại `SessionRollCallBoard`.
+- **Thời khóa biểu Math House & TKB từng lớp (`src/modules/branding/schedule.ts`, `WeeklyScheduleTable`, `src/app/lich-hoc/page.tsx`, `StudentCourseViewer`):** Bảng lịch học 3 cột `LỚP | BUỔI 1 | BUỔI 2` gom theo khối, trang chuyên biệt `/lich-hoc`, cấu hình `addressText`/`scheduleTitle`/`scheduleSubtitle` ở `/admin/branding`, hiển thị **Thời khóa biểu lớp học** (Buổi 1 / Buổi 2 + link Nhóm Zalo lớp + link `/lich-hoc`) ngay trong `/student/classes/[classGroupId]` (không dùng bảng thông báo ghim trong lớp theo đúng ý kiến cô).
+- **Điều chỉnh hóa đơn học phí lẻ (`adjustTuitionInvoice`, `PATCH /api/admin/tuition/invoices/[invoiceId]` `ADJUST`):** Cho phép cô sửa số tiền VND và ghi chú (`adjustmentNote`) cho từng học sinh chưa quyết toán (nghỉ có phép, giảm học phí...), tự reset ghim VietQR cũ nếu số tiền thay đổi, và hiển thị ghi chú minh bạch cho học sinh.
+- **Production Bootstrap 2 Giáo viên & Mobile/Zalo PDF:** Thêm script idempotent `scripts/seed-production-tenants.ts` (`npm run db:seed:teachers`) tạo sẵn 2 tenant độc lập cho **Cô Mai** (`loptoancomai` / `0983528303`) và **Cô Kim Nga** (`loptoancokimnga` / `0768247153`) cùng địa chỉ dạy thực tế, tài liệu [docs/DEPLOYMENT_VPS.md](DEPLOYMENT_VPS.md), và hướng dẫn mở bằng Safari/Chrome trên mobile/Zalo browser tại `ExamPdfViewerPane` & `StudentCourseViewer`.
 
 ## Tóm tắt Phase 6 (Migration `0004_phase6_branding_trials_and_rate_limits`)
 - **Schema & Migration (`0004`):** Mở rộng `SiteSetting` (bio, KPI JSON, thư viện ảnh R2, tài liệu miễn phí `https://`, Hotline/Zalo/Facebook/Map embed, cấu hình Bảng vàng Top N & cờ quyền riêng tư `honorShowFullName`/`honorShowAvatar` mặc định `false`), thêm `ClassGroup.isEnrolling`, `HonorEntry.classLabel`/`showFullName`, thêm bảng `TrialLead`, `TrialExamSubmission`, `PublicRateLimitBucket` (rate limit PostgreSQL không cần Redis).
@@ -109,7 +118,7 @@ npm test           # Chạy toàn bộ Vitest suite
 npm run build      # Build production standalone (--turbopack)
 ```
 
-## Giai đoạn tiếp theo (Yêu cầu bổ sung từ cô giáo sau Phase 6)
+## Giai đoạn tiếp theo (Triển khai VPS & Kiểm thử thực tế)
 ```text
-Lập kế hoạch & triển khai gói chỉnh sửa theo phản hồi thực tế của giáo viên trên nhánh feature mới tách từ `main`: nhận xét bài kiểm tra (thủ công mọi đề + tự nhận xét), thời khóa biểu & thông báo ghim trong từng lớp, mẫu bảng lịch học Math House + Google Maps/dữ liệu 2 tenant, tin nhắn Zalo cá nhân hóa cho phụ huynh & QA mobile (Zalo Browser / iOS).
+Triển khai Docker Compose lên VPS cho 2 không gian giáo viên thực tế (`loptoancomai` & `loptoancokimnga` qua `npm run db:seed:teachers`), gắn tên miền riêng với Caddy On-Demand TLS và kiểm thử thực tế trên Zalo Browser / iOS / Android trước khi bàn giao đầu HK2.
 ```
