@@ -10,6 +10,7 @@ import {
   ImageDown,
   Loader2,
   Search,
+  Table2,
   UserCheck,
   UserX,
 } from "lucide-react";
@@ -17,8 +18,15 @@ import {
   BrandedScoreCardModal,
   type ScoreCardPayload,
 } from "@/components/reports/BrandedScoreCardModal";
+import type { ExamProgressMatrixDto } from "@/modules/reports/matrix";
+import { ExamProgressMatrixPanel } from "./ExamProgressMatrixPanel";
 
 interface ReportCatalogDto {
+  courses: Array<{
+    id: string;
+    title: string;
+    gradeLevel: string | null;
+  }>;
   exams: Array<{
     id: string;
     title: string;
@@ -33,8 +41,8 @@ interface ReportCatalogDto {
     courseId: string;
     courseTitle: string;
   }>;
-  terms: Array<{ id: string; title: string }>;
-  chapters: Array<{ id: string; title: string }>;
+  terms: Array<{ id: string; courseId: string; title: string }>;
+  chapters: Array<{ id: string; courseId: string; termId: string; title: string }>;
 }
 
 interface ExamAnalyticsDto {
@@ -111,7 +119,7 @@ interface TrialLeadDto {
   latestExamTitle: string | null;
 }
 
-type ReportTab = "analytics" | "excel" | "leads";
+type ReportTab = "analytics" | "matrix" | "excel" | "leads";
 
 const LEAD_STATUS_LABELS: Record<LeadStatusValue, { label: string; cls: string }> = {
   NEW: {
@@ -135,11 +143,13 @@ const LEAD_STATUS_LABELS: Record<LeadStatusValue, { label: string; cls: string }
 export function ReportsAdminWorkspace({
   catalog,
   initialAnalytics,
+  initialMatrix,
   initialLeads,
   defaultMonth,
 }: {
   catalog: ReportCatalogDto;
   initialAnalytics: ExamAnalyticsDto | null;
+  initialMatrix: ExamProgressMatrixDto | null;
   initialLeads: TrialLeadDto[];
   defaultMonth: string;
 }) {
@@ -345,6 +355,18 @@ export function ReportsAdminWorkspace({
         </button>
         <button
           type="button"
+          onClick={() => setActiveTab("matrix")}
+          className={`inline-flex min-h-[44px] shrink-0 items-center gap-2 rounded-xl border px-4 text-sm font-medium ${
+            activeTab === "matrix"
+              ? "border-[#1D4ED8] bg-[#EFF6FF] text-[#1D4ED8]"
+              : "border-[#E4E3DD] bg-white text-[#52525B] hover:bg-[#F8F7F4]"
+          }`}
+        >
+          <Table2 className="h-4 w-4" />
+          Bảng tổng hợp làm bài
+        </button>
+        <button
+          type="button"
           onClick={() => setActiveTab("excel")}
           className={`inline-flex min-h-[44px] shrink-0 items-center gap-2 rounded-xl border px-4 text-sm font-medium ${
             activeTab === "excel"
@@ -368,6 +390,14 @@ export function ReportsAdminWorkspace({
           Học sinh thi thử ({leads.length})
         </button>
       </div>
+
+      {/* TAB: BRANDED EXAM PROGRESS MATRIX */}
+      {activeTab === "matrix" && (
+        <ExamProgressMatrixPanel
+          catalog={catalog}
+          initialMatrix={initialMatrix}
+        />
+      )}
 
       {/* TAB 1: ANALYTICS & MISSING STUDENTS */}
       {activeTab === "analytics" && (

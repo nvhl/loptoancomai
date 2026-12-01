@@ -463,7 +463,16 @@ export async function getTeacherReportCatalog(
   rawTenantId: string
 ) {
   const tenantId = requireTenantId(rawTenantId);
-  const [exams, classGroups, terms, chapters] = await Promise.all([
+  const [courses, exams, classGroups, terms, chapters] = await Promise.all([
+    database.course.findMany({
+      where: { tenantId },
+      orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
+      select: {
+        id: true,
+        title: true,
+        gradeLevel: true,
+      },
+    }),
     database.exam.findMany({
       where: { tenantId },
       orderBy: [{ createdAt: "desc" }],
@@ -491,6 +500,7 @@ export async function getTeacherReportCatalog(
       orderBy: [{ sortOrder: "asc" }],
       select: {
         id: true,
+        courseId: true,
         title: true,
         course: { select: { title: true } },
       },
@@ -500,13 +510,21 @@ export async function getTeacherReportCatalog(
       orderBy: [{ sortOrder: "asc" }],
       select: {
         id: true,
+        termId: true,
         title: true,
-        term: { select: { title: true, course: { select: { title: true } } } },
+        term: {
+          select: {
+            courseId: true,
+            title: true,
+            course: { select: { title: true } },
+          },
+        },
       },
     }),
   ]);
 
   return {
+    courses,
     exams,
     classGroups: classGroups.map((g) => ({
       id: g.id,
@@ -516,10 +534,13 @@ export async function getTeacherReportCatalog(
     })),
     terms: terms.map((t) => ({
       id: t.id,
+      courseId: t.courseId,
       title: `${t.course.title} · ${t.title}`,
     })),
     chapters: chapters.map((c) => ({
       id: c.id,
+      courseId: c.term.courseId,
+      termId: c.termId,
       title: `${c.term.course.title} · ${c.term.title} · ${c.title}`,
     })),
   };
