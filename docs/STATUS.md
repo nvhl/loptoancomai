@@ -1,7 +1,7 @@
 # Project Status
 
-- **Current Phase:** Toàn bộ Phase 1–6 & Phase 6.5 (Gói chỉnh sửa theo yêu cầu thực tế của cô giáo) đã hoàn tất trên `main`; sẵn sàng triển khai VPS cho 2 giáo viên thực tế (`loptoancomai` & `loptoancokimnga`)
-- **Status:** Phase 6.5 đã merge sạch vào `main` (`45/45` test files, `340/340` tests pass; `tsc` 0 errors; `next build --turbopack` exited 0)
+- **Current Phase:** Toàn bộ Phase 1–6 & Phase 6.5 (kèm **Bảng Ma trận Tổng hợp Điểm & Số lượt làm bài**) đã hoàn tất trên `main`; sẵn sàng triển khai VPS cho 2 giáo viên thực tế (`loptoancomai` & `loptoancokimnga`)
+- **Status:** Đã merge sạch vào `main` (`47/47` test files, `344/344` tests pass; `tsc` 0 errors; `next build --turbopack` exited 0)
 - **Last Updated:** 2026-12-01
 
 ## Lộ trình Tổng quan
@@ -16,9 +16,9 @@
 - [x] **Phase 6.5:** Gói chỉnh sửa theo phản hồi thực tế của cô giáo (Nhận xét bài làm tự động + thủ công mọi đề, SĐT phụ huynh & nhắn Zalo cá nhân hóa, Bảng TKB Math House + `/lich-hoc` + TKB & link nhóm Zalo từng lớp, Điều chỉnh hóa đơn học phí lẻ, Bootstrap 2 giáo viên production & tối ưu xem PDF mobile/Zalo) *(Hoàn tất trên `main`)*
 
 ## Kết quả Kiểm thử hiện tại (Phase 1–6.5 hoàn tất trên `main`)
-- `npm test`: **45/45 files, 340/340 tests passed** (PGlite socket PostgreSQL)
+- `npm test`: **47/47 files, 344/344 tests passed** (PGlite socket PostgreSQL)
 - `npx tsc --noEmit`: **0 errors**
-- `npm run build`: **`next build --turbopack` exited 0** (`.next/standalone` generated; 27 static pages + đầy đủ route Admin/Student/Public/API gồm `/lich-hoc`)
+- `npm run build`: **`next build --turbopack` exited 0** (`.next/standalone` generated; 29 static pages + đầy đủ route Admin/Student/Public/API gồm `/lich-hoc`, `/api/admin/reports/matrix`, `/api/admin/reports/matrix/export-excel`)
 
 ## Tóm tắt Phase 6.5 (Migration `0005_teacher_feedback_enhancements`)
 - **Schema & Migration (`0005`):** Thêm `User.parentPhone`, `ClassGroup.zaloGroupUrl`, `SiteSetting.addressText`/`scheduleTitle`/`scheduleSubtitle`, `ExamAttempt.autoComment`, `TuitionInvoice.adjustmentNote` kèm ràng buộc độ dài `CHECK` trong PostgreSQL.
@@ -27,6 +27,7 @@
 - **Thời khóa biểu Math House & TKB từng lớp (`src/modules/branding/schedule.ts`, `WeeklyScheduleTable`, `src/app/lich-hoc/page.tsx`, `StudentCourseViewer`):** Bảng lịch học 3 cột `LỚP | BUỔI 1 | BUỔI 2` gom theo khối, trang chuyên biệt `/lich-hoc`, cấu hình `addressText`/`scheduleTitle`/`scheduleSubtitle` ở `/admin/branding`, hiển thị **Thời khóa biểu lớp học** (Buổi 1 / Buổi 2 + link Nhóm Zalo lớp + link `/lich-hoc`) ngay trong `/student/classes/[classGroupId]` (không dùng bảng thông báo ghim trong lớp theo đúng ý kiến cô).
 - **Điều chỉnh hóa đơn học phí lẻ (`adjustTuitionInvoice`, `PATCH /api/admin/tuition/invoices/[invoiceId]` `ADJUST`):** Cho phép cô sửa số tiền VND và ghi chú (`adjustmentNote`) cho từng học sinh chưa quyết toán (nghỉ có phép, giảm học phí...), tự reset ghim VietQR cũ nếu số tiền thay đổi, và hiển thị ghi chú minh bạch cho học sinh.
 - **Production Bootstrap 2 Giáo viên & Mobile/Zalo PDF:** Thêm script idempotent `scripts/seed-production-tenants.ts` (`npm run db:seed:teachers`) tạo sẵn 2 tenant độc lập cho **Cô Mai** (`loptoancomai` / `0983528303`) và **Cô Kim Nga** (`loptoancokimnga` / `0768247153`) cùng địa chỉ dạy thực tế, tài liệu [docs/DEPLOYMENT_VPS.md](DEPLOYMENT_VPS.md), và hướng dẫn mở bằng Safari/Chrome trên mobile/Zalo browser tại `ExamPdfViewerPane` & `StudentCourseViewer`.
+- **Bảng Ma trận Tổng hợp Điểm & Số lượt làm bài (`src/modules/reports/matrix.ts`, `matrix-helpers.ts`, `ExamProgressMatrixPanel.tsx`, `/api/admin/reports/matrix/**`):** Chỉ hiển thị tại `/admin/reports` cho cô giáo theo dõi toàn khóa/học kỳ/chương và từng ca học (kèm nhóm HS ngoài danh sách lớp nếu có), tính **điểm cao nhất** theo ô nhiệt (`xanh 9–10`, `vàng 5–8,5`, `cam <5`, `xanh lam* chờ chấm TL`), hiển thị đồng thời **Số đề đã làm** và **Tổng lượt làm** (hỗ trợ 3 chế độ ô + bật/tắt che tên), phủ nền hồng `"CHƯA LÀM ĐỀ NÀO"` + copy nhắc Zalo, xuất **ảnh PNG mang nhận diện thương hiệu cô giáo** (`logoUrl`/monogram, `brandName`, `teacherName`, `primaryColor`, hotline/địa chỉ) không bị cắt cuộn ngang và xuất **Excel màu `.xlsx`** 2 sheet.
 
 ## Tóm tắt Phase 6 (Migration `0004_phase6_branding_trials_and_rate_limits`)
 - **Schema & Migration (`0004`):** Mở rộng `SiteSetting` (bio, KPI JSON, thư viện ảnh R2, tài liệu miễn phí `https://`, Hotline/Zalo/Facebook/Map embed, cấu hình Bảng vàng Top N & cờ quyền riêng tư `honorShowFullName`/`honorShowAvatar` mặc định `false`), thêm `ClassGroup.isEnrolling`, `HonorEntry.classLabel`/`showFullName`, thêm bảng `TrialLead`, `TrialExamSubmission`, `PublicRateLimitBucket` (rate limit PostgreSQL không cần Redis).
