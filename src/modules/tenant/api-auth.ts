@@ -8,11 +8,16 @@ import {
 import { parseJsonBody, readCookieFromHeader } from "@/modules/auth/http";
 import {
   type AuthenticatedSession,
+  hashSessionToken,
   validateSessionToken,
 } from "@/modules/auth/session";
 import { courseErrorResponse } from "@/modules/courses/errors";
 import {
   type ResolvedTenant,
+  TENANT_COOKIE_NAME,
+  extractSubdomainSlug,
+  isNonCustomDomainHost,
+  normalizeHostHeader,
   resolveTenantFromRequest,
 } from "@/modules/tenant/resolve";
 
@@ -51,6 +56,118 @@ async function getTenantSessionFromApiRequest(
 export async function requireTenantApiSession(
   request: Request
 ): Promise<TenantApiSessionContext | NextResponse> {
+  // Single-query fast path for non-custom-domain requests with both tenant slug & session token
+  const rawHost =
+    request.headers.get("x-forwarded-host") ?? request.headers.get("host");
+  const normalizedHost = normalizeHostHeader(rawHost);
+  const baseDomain = process.env.BASE_DOMAIN?.trim().toLowerCase();
+  if (isNonCustomDomainHost(normalizedHost, baseDomain)) {
+    const cookieHeader = request.headers.get("cookie");
+    const subdomainSlug = normalizedHost
+      ? extractSubdomainSlug(normalizedHost, baseDomain)
+      : null;
+    const cookieSlug = readCookieFromHeader(cookieHeader, TENANT_COOKIE_NAME)
+      ?.trim()
+      .toLowerCase();
+    const expectedSlug = subdomainSlug ?? (cookieSlug || null);
+
+    if (expectedSlug && cookieHeader) {
+      const token = readCookieFromHeader(
+        cookieHeader,
+        getTenantSessionCookieName(expectedSlug)
+      );
+      if (token) {
+        const now = new Date();
+        const rows = await db.$queryRaw<
+          Array<{
+            sessionId: string;
+            tenantId: string | null;
+            lastActiveAt: Date;
+            expiresAt: Date;
+            tId: string;
+            tSlug: string;
+            tName: string;
+            tCustomDomain: string | null;
+            tIsActive: boolean;
+            uId: string;
+            uTenantId: string | null;
+            uRole: UserRole;
+            uFullName: string;
+            uPhone: string | null;
+            uMustChangePassword: boolean;
+            uIsActive: boolean;
+          }>
+        >`
+          SELECT
+            s.id AS "sessionId",
+            s."tenantId" AS "tenantId",
+            s."lastActiveAt" AS "lastActiveAt",
+            s."expiresAt" AS "expiresAt",
+            t.id AS "tId",
+            t.slug AS "tSlug",
+            t.name AS "tName",
+            t."customDomain" AS "tCustomDomain",
+            t."isActive" AS "tIsActive",
+            u.id AS "uId",
+            u."tenantId" AS "uTenantId",
+            u.role AS "uRole",
+            u."fullName" AS "uFullName",
+            u.phone AS "uPhone",
+            u."mustChangePassword" AS "uMustChangePassword",
+            u."isActive" AS "uIsActive"
+          FROM "Session" s
+          INNER JOIN "Tenant" t ON t.id = s."tenantId"
+          INNER JOIN "User" u ON u.id = s."userId"
+          WHERE s."tokenHash" = ${hashSessionToken(token)}
+          LIMIT 1
+        `;
+
+        const sessionRow = rows[0];
+        if (
+          sessionRow &&
+          sessionRow.expiresAt > now &&
+          sessionRow.uIsActive &&
+          sessionRow.tIsActive &&
+          sessionRow.tSlug === expectedSlug &&
+          sessionRow.uRole !== UserRole.SUPER_ADMIN &&
+          sessionRow.tenantId === sessionRow.tId &&
+          sessionRow.uTenantId === sessionRow.tId &&
+          !sessionRow.uMustChangePassword &&
+          sessionRow.uPhone !== null
+        ) {
+          if (now.getTime() - sessionRow.lastActiveAt.getTime() >= 60_000) {
+            await db.session.update({
+              where: { id: sessionRow.sessionId },
+              data: { lastActiveAt: now },
+            });
+          }
+
+          return {
+            tenant: {
+              id: sessionRow.tId,
+              slug: sessionRow.tSlug,
+              name: sessionRow.tName,
+              customDomain: sessionRow.tCustomDomain,
+              isActive: sessionRow.tIsActive,
+            },
+            session: {
+              sessionId: sessionRow.sessionId,
+              expiresAt: sessionRow.expiresAt,
+              user: {
+                id: sessionRow.uId,
+                tenantId: sessionRow.uTenantId,
+                role: sessionRow.uRole,
+                fullName: sessionRow.uFullName,
+                phone: sessionRow.uPhone,
+                mustChangePassword: sessionRow.uMustChangePassword,
+              },
+            },
+          };
+        }
+      }
+    }
+  }
+
   const { tenant } = await resolveTenantFromRequest(request);
   if (!tenant) {
     return NextResponse.json(

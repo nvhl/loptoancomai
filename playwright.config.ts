@@ -44,7 +44,10 @@ export default defineConfig({
     },
     {
       name: "mobile-iphone",
-      testIgnore: [/accessibility-and-chaos-ux\.spec\.ts/],
+      testIgnore: [
+        /accessibility-and-chaos-ux\.spec\.ts/,
+        /web-vitals-and-bundle\.spec\.ts/,
+      ],
       use: {
         browserName: "chromium",
         viewport: { width: 375, height: 667 },
@@ -57,7 +60,10 @@ export default defineConfig({
     },
     {
       name: "zalo-webview",
-      testIgnore: [/accessibility-and-chaos-ux\.spec\.ts/],
+      testIgnore: [
+        /accessibility-and-chaos-ux\.spec\.ts/,
+        /web-vitals-and-bundle\.spec\.ts/,
+      ],
       use: {
         browserName: "chromium",
         viewport: { width: 390, height: 844 },

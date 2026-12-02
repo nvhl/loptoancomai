@@ -1,8 +1,8 @@
 import {
   AttemptStatus,
-  EnrollmentStatus,
+  BillingMode,
   ExamMode,
-  Prisma,
+  type Prisma,
   type PrismaClient,
   SolutionRevealRule,
   TrueFalseScoringMode,
@@ -263,6 +263,17 @@ export async function verifyActiveStudentInTenant(
   return student;
 }
 
+function parseUtcJsonDate(value: unknown): Date | null {
+  if (value instanceof Date) {
+    return Number.isNaN(value.getTime()) ? null : value;
+  }
+  if (typeof value !== "string" || !value) {
+    return null;
+  }
+  const parsed = new Date(value);
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
+}
+
 /**
  * Single source of truth for student exam access control: validates tenant-scoped
  * published Exam, active STUDENT user, Course/Term/Chapter/Lesson publication & lock state,
@@ -287,115 +298,209 @@ export async function resolveStudentExamContext(
   );
   const requestedClassGroupId = normalizeOptionalId(input.classGroupId);
   const now = input.now ?? new Date();
+  const rawUserId = typeof input.userId === "string" ? input.userId.trim() : "";
 
-  const exam = await database.exam.findFirst({
-    where: { id: examId, tenantId },
-    select: {
-      id: true,
-      tenantId: true,
-      courseId: true,
-      lessonId: true,
-      title: true,
-      mode: true,
-      isPublicTrial: true,
-      isFreePreview: true,
-      examPdfKey: true,
-      solutionPdfKey: true,
-      solutionYoutubeUrl: true,
-      solutionRevealRule: true,
-      passScore: true,
-      openAt: true,
-      closeAt: true,
-      durationMinutes: true,
-      hardCutoffAtClose: true,
-      essayUploadGraceMinutes: true,
-      maxAttempts: true,
-      maxTabSwitches: true,
-      autoSubmitOnMaxTab: true,
-      trueFalseScoringMode: true,
-      questionsSchemaJson: true,
-      answerKeyJson: true,
-      totalMaxScore: true,
-      isPublished: true,
-      course: {
-        select: {
-          id: true,
-          isPublished: true,
-        },
-      },
-      lesson: {
-        select: {
-          id: true,
-          isPublished: true,
-          isFreePreview: true,
-          chapter: {
-            select: {
-              id: true,
-              isPublished: true,
-              unlockLocked: true,
-              isFreePreview: true,
-              term: {
-                select: {
-                  id: true,
-                  isPublished: true,
-                },
-              },
-            },
-          },
-        },
-      },
-    },
-  });
+  if (!rawUserId) {
+    throw new ExamAccessError("Bạn không có quyền truy cập đề thi này.");
+  }
 
+  const examRows = await database.$queryRaw<
+    Array<{
+      id: string;
+      tenantId: string;
+      courseId: string | null;
+      lessonId: string | null;
+      title: string;
+      mode: ExamMode;
+      isPublicTrial: boolean;
+      isFreePreview: boolean;
+      examPdfKey: string;
+      solutionPdfKey: string | null;
+      solutionYoutubeUrl: string | null;
+      solutionRevealRule: SolutionRevealRule;
+      passScore: number | null;
+      openAt: Date | null;
+      closeAt: Date | null;
+      durationMinutes: number;
+      hardCutoffAtClose: boolean;
+      essayUploadGraceMinutes: number;
+      maxAttempts: number;
+      maxTabSwitches: number;
+      autoSubmitOnMaxTab: boolean;
+      trueFalseScoringMode: TrueFalseScoringMode;
+      questionsSchemaJson: unknown;
+      answerKeyJson: unknown;
+      totalMaxScore: number;
+      isPublished: boolean;
+      courseIsPublished: boolean | null;
+      lessonIsPublished: boolean | null;
+      lessonIsFreePreview: boolean | null;
+      chapterIsPublished: boolean | null;
+      chapterUnlockLocked: boolean | null;
+      chapterIsFreePreview: boolean | null;
+      termIsPublished: boolean | null;
+      studentId: string | null;
+      groupsJson: unknown;
+    }>
+  >`
+    SELECT
+      e.id,
+      e."tenantId",
+      e."courseId",
+      e."lessonId",
+      e.title,
+      e.mode,
+      e."isPublicTrial",
+      e."isFreePreview",
+      e."examPdfKey",
+      e."solutionPdfKey",
+      e."solutionYoutubeUrl",
+      e."solutionRevealRule",
+      e."passScore",
+      e."openAt",
+      e."closeAt",
+      e."durationMinutes",
+      e."hardCutoffAtClose",
+      e."essayUploadGraceMinutes",
+      e."maxAttempts",
+      e."maxTabSwitches",
+      e."autoSubmitOnMaxTab",
+      e."trueFalseScoringMode",
+      e."questionsSchemaJson",
+      e."answerKeyJson",
+      e."totalMaxScore",
+      e."isPublished",
+      c."isPublished" AS "courseIsPublished",
+      l."isPublished" AS "lessonIsPublished",
+      l."isFreePreview" AS "lessonIsFreePreview",
+      ch."isPublished" AS "chapterIsPublished",
+      ch."unlockLocked" AS "chapterUnlockLocked",
+      ch."isFreePreview" AS "chapterIsFreePreview",
+      tm."isPublished" AS "termIsPublished",
+      u.id AS "studentId",
+      COALESCE((
+        SELECT json_agg(
+          json_build_object(
+            'id', cg.id,
+            'isActive', cg."isActive",
+            'billingMode', cg."billingMode",
+            'overrideOpenAt', to_char(ov."openAt", 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
+            'overrideCloseAt', to_char(ov."closeAt", 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
+            'overrideIsHidden', COALESCE(ov."isHidden", false),
+            'enrolledJoinedAt', to_char(en."joinedAt", 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
+            'enrolledManualAccessUntil', to_char(en."manualAccessUntil", 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
+            'isEnrolled', (en.id IS NOT NULL)
+          )
+          ORDER BY cg."createdAt" ASC
+        )
+        FROM "ClassGroup" cg
+        LEFT JOIN "ClassExamOverride" ov
+          ON ov."classGroupId" = cg.id
+          AND ov."examId" = e.id
+        LEFT JOIN "Enrollment" en
+          ON en."classGroupId" = cg.id
+          AND en."userId" = ${rawUserId}
+          AND en.status = 'ACTIVE'::"EnrollmentStatus"
+        WHERE cg."tenantId" = ${tenantId}
+          AND cg."courseId" = e."courseId"
+      ), '[]'::json) AS "groupsJson"
+    FROM "Exam" e
+    LEFT JOIN "Course" c ON c.id = e."courseId"
+    LEFT JOIN "Lesson" l ON l.id = e."lessonId"
+    LEFT JOIN "Chapter" ch ON ch.id = l."chapterId"
+    LEFT JOIN "Term" tm ON tm.id = ch."termId"
+    LEFT JOIN "User" u
+      ON u.id = ${rawUserId}
+      AND u."tenantId" = ${tenantId}
+      AND u."isActive" = true
+      AND u.role = 'STUDENT'::"UserRole"
+    WHERE e.id = ${examId}
+      AND e."tenantId" = ${tenantId}
+    LIMIT 1
+  `;
+
+  const exam = examRows[0];
   if (!exam) {
     throw new ExamNotFoundError("Không tìm thấy đề thi trong không gian này.");
   }
+
+  const rawGroups = Array.isArray(exam.groupsJson) ? exam.groupsJson : [];
+  const groupRows = rawGroups.map((entry) => {
+    const rec = (entry ?? {}) as Record<string, unknown>;
+    return {
+      id: String(rec.id ?? ""),
+      isActive: Boolean(rec.isActive),
+      billingMode: rec.billingMode as BillingMode,
+      overrideOpenAt: parseUtcJsonDate(rec.overrideOpenAt),
+      overrideCloseAt: parseUtcJsonDate(rec.overrideCloseAt),
+      overrideIsHidden: Boolean(rec.overrideIsHidden),
+      enrolledJoinedAt: parseUtcJsonDate(rec.enrolledJoinedAt),
+      enrolledManualAccessUntil: parseUtcJsonDate(rec.enrolledManualAccessUntil),
+      isEnrolled: Boolean(rec.isEnrolled),
+    };
+  });
 
   if (!exam.isPublished) {
     throw new ExamAccessError("Đề thi này hiện chưa được phát hành.");
   }
 
-  const student = await verifyActiveStudentInTenant(
-    database,
-    tenantId,
-    input.userId
-  );
+  if (!exam.studentId) {
+    throw new ExamAccessError(
+      "Tài khoản học sinh không hợp lệ hoặc đang bị tạm khóa."
+    );
+  }
 
-  const courseGroups = exam.courseId
-    ? await database.classGroup.findMany({
-        where: { courseId: exam.courseId, tenantId },
-        orderBy: [{ createdAt: "asc" }],
-        select: {
-          id: true,
-          isActive: true,
-          examOverrides: {
-            where: { examId: exam.id },
-            select: {
-              openAt: true,
-              closeAt: true,
-              isHidden: true,
-            },
-          },
-        },
-      })
-    : [];
+  if (!exam.isPublicTrial) {
+    if (!exam.courseId || exam.courseIsPublished !== true) {
+      throw new ExamAccessError("Khóa học chứa đề thi này chưa được phát hành.");
+    }
+
+    if (exam.lessonId) {
+      if (
+        exam.lessonIsPublished !== true ||
+        exam.chapterIsPublished !== true ||
+        exam.termIsPublished !== true
+      ) {
+        throw new ExamAccessError("Bài học chứa đề thi này hiện chưa được mở.");
+      }
+      if (exam.chapterUnlockLocked === true) {
+        throw new ExamAccessError("Chương học chứa đề thi này đang bị khóa.");
+      }
+    }
+  }
+
+  const groupById = new Map(groupRows.map((group) => [group.id, group]));
+  const activeEnrollments = groupRows
+    .filter((group) => group.isActive && group.isEnrolled)
+    .sort(
+      (a, b) =>
+        (a.enrolledJoinedAt?.getTime() ?? 0) -
+        (b.enrolledJoinedAt?.getTime() ?? 0)
+    );
 
   const overrideByGroupId = new Map<
     string,
     { openAt: Date | null; closeAt: Date | null; isHidden: boolean }
   >();
-  const classGroupSnapshots: ClassGroupOverrideSnapshot[] = courseGroups.map(
+  const classGroupSnapshots: ClassGroupOverrideSnapshot[] = groupRows.map(
     (group) => {
-      const override = group.examOverrides[0] ?? null;
-      if (override) {
-        overrideByGroupId.set(group.id, override);
+      const hasOverride =
+        group.overrideOpenAt !== null ||
+        group.overrideCloseAt !== null ||
+        group.overrideIsHidden;
+      if (hasOverride) {
+        overrideByGroupId.set(group.id, {
+          openAt: group.overrideOpenAt,
+          closeAt: group.overrideCloseAt,
+          isHidden: group.overrideIsHidden,
+        });
       }
       return {
         classGroupId: group.id,
         isActive: group.isActive,
-        overrideOpenAt: override?.openAt ?? null,
-        overrideCloseAt: override?.closeAt ?? null,
-        isHidden: override?.isHidden ?? false,
+        overrideOpenAt: group.overrideOpenAt,
+        overrideCloseAt: group.overrideCloseAt,
+        isHidden: group.overrideIsHidden,
       };
     }
   );
@@ -406,78 +511,37 @@ export async function resolveStudentExamContext(
   const isFreePreviewExam =
     exam.isPublicTrial ||
     exam.isFreePreview ||
-    exam.lesson?.isFreePreview === true ||
-    exam.lesson?.chapter.isFreePreview === true;
+    exam.lessonIsFreePreview === true ||
+    exam.chapterIsFreePreview === true;
 
   if (!exam.isPublicTrial) {
-    if (!exam.courseId || !exam.course || !exam.course.isPublished) {
-      throw new ExamAccessError("Khóa học chứa đề thi này chưa được phát hành.");
-    }
-
-    if (exam.lessonId) {
-      if (
-        !exam.lesson ||
-        !exam.lesson.isPublished ||
-        !exam.lesson.chapter.isPublished ||
-        !exam.lesson.chapter.term.isPublished
-      ) {
-        throw new ExamAccessError("Bài học chứa đề thi này hiện chưa được mở.");
-      }
-      if (exam.lesson.chapter.unlockLocked) {
-        throw new ExamAccessError("Chương học chứa đề thi này đang bị khóa.");
-      }
-    }
-
     if (requestedClassGroupId !== null) {
-      const enrollment = await database.enrollment.findFirst({
-        where: {
-          userId: student.id,
-          classGroupId: requestedClassGroupId,
-          status: EnrollmentStatus.ACTIVE,
-          classGroup: {
-            tenantId,
-            courseId: exam.courseId,
-            isActive: true,
-          },
-        },
-        select: { classGroupId: true },
-      });
+      const enrollment = activeEnrollments.find(
+        (e) => e.id === requestedClassGroupId
+      );
       if (!enrollment) {
         throw new ExamAccessError(
           "Bạn chưa được kích hoạt trong lớp học này để truy cập đề thi."
         );
       }
-      targetClassGroupId = enrollment.classGroupId;
-      candidateEnrollmentIds = [enrollment.classGroupId];
+      targetClassGroupId = enrollment.id;
+      candidateEnrollmentIds = [enrollment.id];
     } else {
-      const activeEnrollments = await database.enrollment.findMany({
-        where: {
-          userId: student.id,
-          status: EnrollmentStatus.ACTIVE,
-          classGroup: {
-            tenantId,
-            courseId: exam.courseId,
-            isActive: true,
-          },
-        },
-        orderBy: [{ joinedAt: "asc" }],
-        select: { classGroupId: true },
-      });
       if (activeEnrollments.length === 0) {
         throw new ExamAccessError(
           "Bạn cần là học sinh đang theo học lớp của khóa học này để truy cập đề thi."
         );
       }
       const visibleEnrollments = activeEnrollments.filter(
-        (entry) => overrideByGroupId.get(entry.classGroupId)?.isHidden !== true
+        (entry) => overrideByGroupId.get(entry.id)?.isHidden !== true
       );
       const pool =
         visibleEnrollments.length > 0 ? visibleEnrollments : activeEnrollments;
-      candidateEnrollmentIds = pool.map((entry) => entry.classGroupId);
-      targetClassGroupId = pool[0].classGroupId;
+      candidateEnrollmentIds = pool.map((entry) => entry.id);
+      targetClassGroupId = pool[0].id;
     }
   } else if (requestedClassGroupId !== null) {
-    const matchedGroup = courseGroups.find(
+    const matchedGroup = groupRows.find(
       (group) => group.id === requestedClassGroupId && group.isActive
     );
     if (!matchedGroup) {
@@ -488,6 +552,28 @@ export async function resolveStudentExamContext(
     targetClassGroupId = matchedGroup.id;
   }
 
+  const checkClassUnlocked = async (classGroupIdToCheck: string) => {
+    const grp = groupById.get(classGroupIdToCheck);
+    if (grp) {
+      if (grp.billingMode === BillingMode.FREE) {
+        return true;
+      }
+      if (
+        grp.enrolledManualAccessUntil !== null &&
+        now.getTime() <= grp.enrolledManualAccessUntil.getTime()
+      ) {
+        return true;
+      }
+    }
+    const paywall = await getStudentClassPaywallState(database, {
+      tenantId,
+      userId: exam.studentId!,
+      classGroupId: classGroupIdToCheck,
+      now,
+    });
+    return paywall.unlocked;
+  };
+
   let paywallSatisfiedByCandidate = false;
   if (
     !input.skipPaywallCheck &&
@@ -496,13 +582,7 @@ export async function resolveStudentExamContext(
     candidateEnrollmentIds.length > 1
   ) {
     for (const candidateId of candidateEnrollmentIds) {
-      const paywall = await getStudentClassPaywallState(database, {
-        tenantId,
-        userId: student.id,
-        classGroupId: candidateId,
-        now,
-      });
-      if (paywall.unlocked) {
+      if (await checkClassUnlocked(candidateId)) {
         targetClassGroupId = candidateId;
         paywallSatisfiedByCandidate = true;
         break;
@@ -534,13 +614,7 @@ export async function resolveStudentExamContext(
     !paywallSatisfiedByCandidate &&
     targetClassGroupId !== null
   ) {
-    const paywall = await getStudentClassPaywallState(database, {
-      tenantId,
-      userId: student.id,
-      classGroupId: targetClassGroupId,
-      now,
-    });
-    if (!paywall.unlocked) {
+    if (!(await checkClassUnlocked(targetClassGroupId))) {
       throw new TuitionPaymentRequiredError(
         "Vui lòng hoàn tất học phí để mở đề thi này."
       );
@@ -554,7 +628,7 @@ export async function resolveStudentExamContext(
 
   return {
     tenantId,
-    studentId: student.id,
+    studentId: exam.studentId,
     now,
     targetClassGroupId,
     classGroupSnapshots,

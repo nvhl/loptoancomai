@@ -7,4 +7,7 @@ if [ "${SKIP_DB_MIGRATE:-0}" != "1" ]; then
 fi
 
 echo "[entrypoint] Starting Next.js standalone server on port ${PORT:-3000}..."
+if [ -f "/app/cluster.mjs" ]; then
+  exec node /app/cluster.mjs
+fi
 exec node server.js

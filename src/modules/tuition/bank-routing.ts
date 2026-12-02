@@ -282,82 +282,54 @@ export async function getMonthlyBankLoads(
   const { start, end } = getVnCalendarMonthRange(now);
   const pinCutoff = new Date(now.getTime() - QR_PIN_TTL_MS);
 
-  const excludeFilter = options?.excludeInvoiceId
-    ? { id: { not: options.excludeInvoiceId } }
-    : {};
+  const excludeClause = options?.excludeInvoiceId
+    ? Prisma.sql`AND "id" <> ${options.excludeInvoiceId}`
+    : Prisma.empty;
 
-  const [approvedRows, pendingRows, activePinnedRows] = await Promise.all([
-    database.tuitionInvoice.groupBy({
-      by: ["bankAccountId"],
-      where: {
-        tenantId,
-        ...excludeFilter,
-        bankAccountId: { not: null },
-        status: InvoiceStatus.APPROVED,
-        approvedAt: { gte: start, lt: end },
-      },
-      _sum: { amount: true },
-    }),
-    database.tuitionInvoice.groupBy({
-      by: ["bankAccountId"],
-      where: {
-        tenantId,
-        ...excludeFilter,
-        bankAccountId: { not: null },
-        status: InvoiceStatus.PENDING_REVIEW,
-        updatedAt: { gte: start, lt: end },
-      },
-      _sum: { amount: true },
-    }),
-    database.tuitionInvoice.groupBy({
-      by: ["bankAccountId"],
-      where: {
-        tenantId,
-        ...excludeFilter,
-        bankAccountId: { not: null },
-        status: { in: [InvoiceStatus.UNPAID, InvoiceStatus.REJECTED] },
-        qrPinnedAt: { gt: pinCutoff },
-      },
-      _sum: { amount: true },
-    }),
-  ]);
+  const rows = await database.$queryRaw<
+    Array<{
+      bankAccountId: string;
+      approvedAmount: bigint | number | string | null;
+      pendingAmount: bigint | number | string | null;
+      activePinnedUnpaidAmount: bigint | number | string | null;
+    }>
+  >`
+    SELECT
+      "bankAccountId",
+      COALESCE(SUM("amount") FILTER (
+        WHERE "status" = 'APPROVED'::"InvoiceStatus"
+          AND "approvedAt" >= ${start}
+          AND "approvedAt" < ${end}
+      ), 0) AS "approvedAmount",
+      COALESCE(SUM("amount") FILTER (
+        WHERE "status" = 'PENDING_REVIEW'::"InvoiceStatus"
+          AND "updatedAt" >= ${start}
+          AND "updatedAt" < ${end}
+      ), 0) AS "pendingAmount",
+      COALESCE(SUM("amount") FILTER (
+        WHERE "status" IN ('UNPAID'::"InvoiceStatus", 'REJECTED'::"InvoiceStatus")
+          AND "qrPinnedAt" > ${pinCutoff}
+      ), 0) AS "activePinnedUnpaidAmount"
+    FROM "TuitionInvoice"
+    WHERE "tenantId" = ${tenantId}
+      AND "bankAccountId" IS NOT NULL
+      ${excludeClause}
+    GROUP BY "bankAccountId"
+  `;
 
   const loadMap = new Map<string, BankAccountMonthlyLoad>();
-  const ensure = (bankAccountId: string): BankAccountMonthlyLoad => {
-    let entry = loadMap.get(bankAccountId);
-    if (!entry) {
-      entry = {
-        approvedAmount: 0,
-        pendingAmount: 0,
-        activePinnedUnpaidAmount: 0,
-        totalTrackedLoad: 0,
-      };
-      loadMap.set(bankAccountId, entry);
-    }
-    return entry;
-  };
-
-  for (const row of approvedRows) {
+  for (const row of rows) {
     if (!row.bankAccountId) continue;
-    const entry = ensure(row.bankAccountId);
-    entry.approvedAmount = row._sum.amount ?? 0;
-  }
-
-  for (const row of pendingRows) {
-    if (!row.bankAccountId) continue;
-    const entry = ensure(row.bankAccountId);
-    entry.pendingAmount = row._sum.amount ?? 0;
-  }
-
-  for (const row of activePinnedRows) {
-    if (!row.bankAccountId) continue;
-    const entry = ensure(row.bankAccountId);
-    entry.activePinnedUnpaidAmount = row._sum.amount ?? 0;
-  }
-
-  for (const entry of loadMap.values()) {
-    entry.totalTrackedLoad =
-      entry.approvedAmount + entry.pendingAmount + entry.activePinnedUnpaidAmount;
+    const approvedAmount = Number(row.approvedAmount ?? 0);
+    const pendingAmount = Number(row.pendingAmount ?? 0);
+    const activePinnedUnpaidAmount = Number(row.activePinnedUnpaidAmount ?? 0);
+    loadMap.set(row.bankAccountId, {
+      approvedAmount,
+      pendingAmount,
+      activePinnedUnpaidAmount,
+      totalTrackedLoad:
+        approvedAmount + pendingAmount + activePinnedUnpaidAmount,
+    });
   }
 
   return loadMap;
@@ -641,8 +613,9 @@ export async function pinBankAccountForInvoice(
   const now = input.now ?? new Date();
   const lockKey = `tuition-pin:${tenantId}`;
 
-  return database.$transaction(async (tx) => {
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey})::bigint)`;
+  return database.$transaction(
+    async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey})::bigint)`;
 
     const invoice = await tx.tuitionInvoice.findFirst({
       where: { id: invoiceId, tenantId },
@@ -778,11 +751,16 @@ export async function pinBankAccountForInvoice(
       };
     }
 
-    const activeAccounts = await tx.bankAccount.findMany({
-      where: { tenantId, isActive: true },
-      orderBy: [{ priorityOrder: "asc" }, { createdAt: "asc" }],
-      select: BANK_ACCOUNT_SELECT,
-    });
+    const [activeAccounts, loads] = await Promise.all([
+      tx.bankAccount.findMany({
+        where: { tenantId, isActive: true },
+        orderBy: [{ priorityOrder: "asc" }, { createdAt: "asc" }],
+        select: BANK_ACCOUNT_SELECT,
+      }),
+      getMonthlyBankLoads(tx, tenantId, now, {
+        excludeInvoiceId: invoice.id,
+      }),
+    ]);
 
     if (activeAccounts.length === 0) {
       throw new TuitionValidationError(
@@ -790,10 +768,6 @@ export async function pinBankAccountForInvoice(
         "NO_ACTIVE_BANK_ACCOUNT"
       );
     }
-
-    const loads = await getMonthlyBankLoads(tx, tenantId, now, {
-      excludeInvoiceId: invoice.id,
-    });
 
     const selectedId = selectBankAccountForRotateByCap(
       activeAccounts.map((account) => ({
@@ -840,5 +814,7 @@ export async function pinBankAccountForInvoice(
       pinnedHistory: nextHistory,
       wasReused: false,
     };
-  });
+    },
+    { maxWait: 20_000, timeout: 30_000 }
+  );
 }

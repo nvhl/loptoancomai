@@ -12,6 +12,7 @@ const SECURITY_HEADERS = [
 
 const nextConfig: NextConfig = {
   output: "standalone",
+  compress: false,
   async headers() {
     return [
       {

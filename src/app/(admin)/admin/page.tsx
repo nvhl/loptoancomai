@@ -1,5 +1,4 @@
 import Link from "next/link";
-import { AttemptStatus, InvoiceStatus, TrialLeadStatus } from "@prisma/client";
 import {
   ArrowRight,
   BarChart3,
@@ -14,35 +13,15 @@ import {
   Wallet,
 } from "lucide-react";
 import { db } from "@/lib/db";
-import { listTeacherCourses } from "@/modules/courses/service";
+import { getTeacherAdminDashboardData } from "@/modules/courses/service";
 import { requireActiveTenantShell } from "@/modules/tenant/context";
 
 export const dynamic = "force-dynamic";
 
 export default async function AdminDashboardPage() {
   const { tenant } = await requireActiveTenantShell("/admin");
-  const [courses, waitingEssayCount, pendingInvoiceCount, newLeadCount] =
-    await Promise.all([
-      listTeacherCourses(db, tenant.id),
-      db.examAttempt.count({
-        where: {
-          status: AttemptStatus.WAITING_ESSAY,
-          exam: { tenantId: tenant.id },
-        },
-      }),
-      db.tuitionInvoice.count({
-        where: {
-          tenantId: tenant.id,
-          status: InvoiceStatus.PENDING_REVIEW,
-        },
-      }),
-      db.trialLead.count({
-        where: {
-          tenantId: tenant.id,
-          status: TrialLeadStatus.NEW,
-        },
-      }),
-    ]);
+  const { courses, waitingEssayCount, pendingInvoiceCount, newLeadCount } =
+    await getTeacherAdminDashboardData(db, tenant.id);
 
   const totalCourses = courses.length;
   const totalClassGroups = courses.reduce(

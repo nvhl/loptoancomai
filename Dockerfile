@@ -46,6 +46,7 @@ COPY --from=builder --chown=nextjs:nodejs /app/node_modules/.prisma ./node_modul
 COPY --from=builder --chown=nextjs:nodejs /app/node_modules/@prisma ./node_modules/@prisma
 COPY --from=builder --chown=nextjs:nodejs /app/node_modules/prisma ./node_modules/prisma
 COPY --chown=nextjs:nodejs docker/entrypoint.sh /usr/local/bin/entrypoint.sh
+COPY --chown=nextjs:nodejs docker/cluster.mjs /app/cluster.mjs
 RUN chmod +x /usr/local/bin/entrypoint.sh
 
 USER nextjs

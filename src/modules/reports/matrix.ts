@@ -1,7 +1,7 @@
 import ExcelJS from "exceljs";
 import {
-  AttemptStatus,
   EnrollmentStatus,
+  Prisma,
   type PrismaClient,
 } from "@prisma/client";
 import { createPresignedDownloadUrlForTenant } from "@/modules/storage/r2";
@@ -19,11 +19,6 @@ import {
 } from "./matrix-helpers";
 
 const TENANT_ID_PATTERN = /^[A-Za-z0-9_-]+$/;
-const FINISHED_STATUSES: AttemptStatus[] = [
-  AttemptStatus.GRADED,
-  AttemptStatus.SUBMITTED,
-  AttemptStatus.WAITING_ESSAY,
-];
 
 function requireTenantId(raw: string): string {
   const trimmed = typeof raw === "string" ? raw.trim() : "";
@@ -343,37 +338,6 @@ export async function getTeacherExamProgressMatrix(
   const examIds = exams.map((e) => e.id);
   const examById = new Map(exams.map((e) => [e.id, e]));
 
-  const attempts =
-    examIds.length > 0
-      ? await database.examAttempt.findMany({
-          where: {
-            examId: { in: examIds },
-            exam: { tenantId },
-            status: { in: FINISHED_STATUSES },
-          },
-          orderBy: [{ submittedAt: "asc" }, { startedAt: "asc" }],
-          select: {
-            id: true,
-            examId: true,
-            userId: true,
-            classGroupId: true,
-            status: true,
-            autoScore: true,
-            totalScore: true,
-            submittedAt: true,
-            startedAt: true,
-            user: {
-              select: {
-                id: true,
-                fullName: true,
-                phone: true,
-                schoolGrade: true,
-              },
-            },
-          },
-        })
-      : [];
-
   interface AggregatedCellState {
     attemptCount: number;
     bestGradableScore: number | null;
@@ -384,55 +348,60 @@ export async function getTeacherExamProgressMatrix(
   }
 
   const aggMap = new Map<string, AggregatedCellState>();
-  const attemptUsersById = new Map<
-    string,
-    { id: string; fullName: string; phone: string | null; schoolGrade: string | null }
-  >();
+  const attemptUserIds = new Set<string>();
 
-  for (const att of attempts) {
-    if (classGroupId && att.classGroupId && att.classGroupId !== classGroupId) {
-      continue;
+  if (examIds.length > 0) {
+    const classGroupClause = classGroupId
+      ? Prisma.sql`AND (att."classGroupId" IS NULL OR att."classGroupId" = ${classGroupId})`
+      : Prisma.empty;
+
+    const aggregatedRows = await database.$queryRaw<
+      Array<{
+        userId: string;
+        examId: string;
+        attemptCount: number;
+        bestGradableScore: number | null;
+        bestAnyScore: number | null;
+        hasGradableAttempt: boolean;
+        hasWaitingEssay: boolean;
+        latestAt: Date | null;
+      }>
+    >`
+      SELECT
+        att."userId" AS "userId",
+        att."examId" AS "examId",
+        COUNT(*)::int AS "attemptCount",
+        MAX(COALESCE(att."totalScore", att."autoScore")) FILTER (
+          WHERE att."status" <> 'WAITING_ESSAY'::"AttemptStatus"
+        ) AS "bestGradableScore",
+        MAX(COALESCE(att."totalScore", att."autoScore")) AS "bestAnyScore",
+        BOOL_OR(att."status" <> 'WAITING_ESSAY'::"AttemptStatus") AS "hasGradableAttempt",
+        BOOL_OR(att."status" = 'WAITING_ESSAY'::"AttemptStatus") AS "hasWaitingEssay",
+        MAX(COALESCE(att."submittedAt", att."startedAt")) AS "latestAt"
+      FROM "ExamAttempt" att
+      WHERE att."examId" IN (${Prisma.join(examIds)})
+        AND att."status" IN (
+          'GRADED'::"AttemptStatus",
+          'SUBMITTED'::"AttemptStatus",
+          'WAITING_ESSAY'::"AttemptStatus"
+        )
+        ${classGroupClause}
+      GROUP BY att."userId", att."examId"
+    `;
+
+    for (const row of aggregatedRows) {
+      attemptUserIds.add(row.userId);
+      aggMap.set(`${row.userId}:${row.examId}`, {
+        attemptCount: Number(row.attemptCount),
+        bestGradableScore:
+          row.bestGradableScore !== null ? Number(row.bestGradableScore) : null,
+        bestAnyScore:
+          row.bestAnyScore !== null ? Number(row.bestAnyScore) : null,
+        hasGradableAttempt: Boolean(row.hasGradableAttempt),
+        hasWaitingEssay: Boolean(row.hasWaitingEssay),
+        latestAtMs: row.latestAt ? new Date(row.latestAt).getTime() : 0,
+      });
     }
-
-    attemptUsersById.set(att.user.id, att.user);
-    const key = `${att.userId}:${att.examId}`;
-    const existing = aggMap.get(key) ?? {
-      attemptCount: 0,
-      bestGradableScore: null,
-      bestAnyScore: null,
-      hasGradableAttempt: false,
-      hasWaitingEssay: false,
-      latestAtMs: 0,
-    };
-
-    existing.attemptCount += 1;
-    const atMs = (att.submittedAt ?? att.startedAt).getTime();
-    if (atMs > existing.latestAtMs) {
-      existing.latestAtMs = atMs;
-    }
-
-    const effectiveScore = att.totalScore ?? att.autoScore;
-    if (att.status === AttemptStatus.WAITING_ESSAY) {
-      existing.hasWaitingEssay = true;
-    } else {
-      existing.hasGradableAttempt = true;
-      if (
-        effectiveScore !== null &&
-        (existing.bestGradableScore === null ||
-          effectiveScore > existing.bestGradableScore)
-      ) {
-        existing.bestGradableScore = effectiveScore;
-      }
-    }
-
-    if (
-      effectiveScore !== null &&
-      (existing.bestAnyScore === null || effectiveScore > existing.bestAnyScore)
-    ) {
-      existing.bestAnyScore = effectiveScore;
-    }
-
-    aggMap.set(key, existing);
   }
 
   function buildStudentRow(
@@ -544,22 +513,37 @@ export async function getTeacherExamProgressMatrix(
 
   // Only add unmatched attempt students when viewing the full course matrix
   if (!classGroupId) {
-    const unmatchedStudents = Array.from(attemptUsersById.values())
-      .filter((u) => !listedStudentIds.has(u.id))
-      .sort((a, b) => a.fullName.localeCompare(b.fullName, "vi"));
-
-    if (unmatchedStudents.length > 0) {
-      const unmatchedLabel = "Học sinh khác có bài làm (chưa khớp danh sách lớp)";
-      groups.push({
-        id: "__unmatched__",
-        name: unmatchedLabel,
-        scheduleText: null,
-        studentCount: unmatchedStudents.length,
-        isUnmatchedGroup: true,
-        rows: unmatchedStudents.map((stu) =>
-          buildStudentRow(runningStt++, stu, unmatchedLabel)
-        ),
+    const unmatchedIds = Array.from(attemptUserIds).filter(
+      (id) => !listedStudentIds.has(id)
+    );
+    if (unmatchedIds.length > 0) {
+      const unmatchedUsers = await database.user.findMany({
+        where: { id: { in: unmatchedIds }, tenantId },
+        select: {
+          id: true,
+          fullName: true,
+          phone: true,
+          schoolGrade: true,
+        },
       });
+      const unmatchedStudents = unmatchedUsers.sort((a, b) =>
+        a.fullName.localeCompare(b.fullName, "vi")
+      );
+
+      if (unmatchedStudents.length > 0) {
+        const unmatchedLabel =
+          "Học sinh khác có bài làm (chưa khớp danh sách lớp)";
+        groups.push({
+          id: "__unmatched__",
+          name: unmatchedLabel,
+          scheduleText: null,
+          studentCount: unmatchedStudents.length,
+          isUnmatchedGroup: true,
+          rows: unmatchedStudents.map((stu) =>
+            buildStudentRow(runningStt++, stu, unmatchedLabel)
+          ),
+        });
+      }
     }
   }
 

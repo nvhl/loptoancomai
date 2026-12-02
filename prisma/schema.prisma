@@ -404,6 +404,8 @@ model ExamAttempt {
   classGroup ClassGroup? @relation(fields: [classGroupId], references: [id], onDelete: SetNull)
 
   @@index([examId, userId])
+  @@index([examId, status])
+  @@index([userId, status, submittedAt])
 }
 
 model BankAccount {
@@ -469,6 +471,7 @@ model TuitionInvoice {
   bankAccount  BankAccount?  @relation(fields: [bankAccountId], references: [id], onDelete: SetNull)
 
   @@index([tenantId])
+  @@index([tenantId, bankAccountId, status])
   @@index([bankAccountId, status, approvedAt])
   @@index([userId, classGroupId])
 }

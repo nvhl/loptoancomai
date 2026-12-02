@@ -710,6 +710,138 @@ export async function listTeacherCourses(
   });
 }
 
+export interface TeacherDashboardCourseItem {
+  id: string;
+  title: string;
+  gradeLevel: string | null;
+  isPublished: boolean;
+  classGroupCount: number;
+  activeEnrollmentCount: number;
+  pendingEnrollmentCount: number;
+  lessonCount: number;
+}
+
+export interface TeacherAdminDashboardData {
+  courses: TeacherDashboardCourseItem[];
+  waitingEssayCount: number;
+  pendingInvoiceCount: number;
+  newLeadCount: number;
+}
+
+/**
+ * Single-query dashboard summary for `/admin` combining pending action counts
+ * with per-course class/enrollment/lesson aggregates.
+ */
+export async function getTeacherAdminDashboardData(
+  database: PrismaClient,
+  rawTenantId: string
+): Promise<TeacherAdminDashboardData> {
+  const tenantId = requireTenantId(rawTenantId);
+
+  const rows = await database.$queryRaw<
+    Array<{
+      waitingEssayCount: number;
+      pendingInvoiceCount: number;
+      newLeadCount: number;
+      coursesJson: unknown;
+    }>
+  >`
+    SELECT
+      (
+        SELECT COUNT(*)::int
+        FROM "ExamAttempt" a
+        INNER JOIN "Exam" e ON e.id = a."examId"
+        WHERE e."tenantId" = ${tenantId}
+          AND a.status = 'WAITING_ESSAY'::"AttemptStatus"
+      ) AS "waitingEssayCount",
+      (
+        SELECT COUNT(*)::int
+        FROM "TuitionInvoice"
+        WHERE "tenantId" = ${tenantId}
+          AND status = 'PENDING_REVIEW'::"InvoiceStatus"
+      ) AS "pendingInvoiceCount",
+      (
+        SELECT COUNT(*)::int
+        FROM "TrialLead"
+        WHERE "tenantId" = ${tenantId}
+          AND status = 'NEW'::"TrialLeadStatus"
+      ) AS "newLeadCount",
+      COALESCE((
+        SELECT json_agg(
+          json_build_object(
+            'id', course_row.id,
+            'title', course_row.title,
+            'gradeLevel', course_row."gradeLevel",
+            'isPublished', course_row."isPublished",
+            'classGroupCount', course_row."classGroupCount",
+            'activeEnrollmentCount', course_row."activeEnrollmentCount",
+            'pendingEnrollmentCount', course_row."pendingEnrollmentCount",
+            'lessonCount', course_row."lessonCount"
+          )
+          ORDER BY course_row."sortOrder" ASC, course_row."createdAt" ASC
+        )
+        FROM (
+          SELECT
+            c.id,
+            c.title,
+            c."gradeLevel",
+            c."isPublished",
+            c."sortOrder",
+            c."createdAt",
+            COALESCE(cg_stats."classGroupCount", 0)::int AS "classGroupCount",
+            COALESCE(cg_stats."activeEnrollmentCount", 0)::int AS "activeEnrollmentCount",
+            COALESCE(cg_stats."pendingEnrollmentCount", 0)::int AS "pendingEnrollmentCount",
+            COALESCE(l_stats."lessonCount", 0)::int AS "lessonCount"
+          FROM "Course" c
+          LEFT JOIN (
+            SELECT
+              cg."courseId",
+              COUNT(DISTINCT cg.id)::int AS "classGroupCount",
+              COUNT(en.id) FILTER (WHERE en.status = 'ACTIVE'::"EnrollmentStatus")::int AS "activeEnrollmentCount",
+              COUNT(en.id) FILTER (WHERE en.status = 'PENDING'::"EnrollmentStatus")::int AS "pendingEnrollmentCount"
+            FROM "ClassGroup" cg
+            LEFT JOIN "Enrollment" en ON en."classGroupId" = cg.id
+            WHERE cg."tenantId" = ${tenantId}
+            GROUP BY cg."courseId"
+          ) cg_stats ON cg_stats."courseId" = c.id
+          LEFT JOIN (
+            SELECT
+              t."courseId",
+              COUNT(l.id)::int AS "lessonCount"
+            FROM "Term" t
+            INNER JOIN "Chapter" ch ON ch."termId" = t.id
+            INNER JOIN "Lesson" l ON l."chapterId" = ch.id
+            GROUP BY t."courseId"
+          ) l_stats ON l_stats."courseId" = c.id
+          WHERE c."tenantId" = ${tenantId}
+        ) course_row
+      ), '[]'::json) AS "coursesJson"
+  `;
+
+  const row = rows[0];
+  const rawCourses = Array.isArray(row?.coursesJson) ? row.coursesJson : [];
+  const courses: TeacherDashboardCourseItem[] = rawCourses.map((item) => {
+    const rec = (item ?? {}) as Record<string, unknown>;
+    return {
+      id: String(rec.id ?? ""),
+      title: String(rec.title ?? ""),
+      gradeLevel: typeof rec.gradeLevel === "string" ? rec.gradeLevel : null,
+      isPublished: Boolean(rec.isPublished),
+      classGroupCount: Number(rec.classGroupCount ?? 0),
+      activeEnrollmentCount: Number(rec.activeEnrollmentCount ?? 0),
+      pendingEnrollmentCount: Number(rec.pendingEnrollmentCount ?? 0),
+      lessonCount: Number(rec.lessonCount ?? 0),
+    };
+  });
+
+  return {
+    courses,
+    waitingEssayCount: Number(row?.waitingEssayCount ?? 0),
+    pendingInvoiceCount: Number(row?.pendingInvoiceCount ?? 0),
+    newLeadCount: Number(row?.newLeadCount ?? 0),
+  };
+}
+
 /**
  * Retrieve a single Course belonging to `tenantId` with its ClassGroups
  * and full curriculum tree (`terms -> chapters -> lessons -> documents & videos`).

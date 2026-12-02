@@ -139,6 +139,32 @@ export function extractSubdomainSlug(
  * Returns inactive tenants (`isActive: false`) so callers can distinguish
  * unavailable workspaces from nonexistent ones.
  */
+export function isNonCustomDomainHost(
+  normalizedHost: string | null,
+  baseDomain?: string
+): boolean {
+  if (!normalizedHost) {
+    return true;
+  }
+  if (
+    normalizedHost === "localhost" ||
+    /^\d{1,3}(?:\.\d{1,3}){3}$/.test(normalizedHost) ||
+    normalizedHost.startsWith("[") ||
+    normalizedHost.includes(":")
+  ) {
+    return true;
+  }
+  const normalizedBase = normalizeDomainValue(baseDomain);
+  if (
+    normalizedBase &&
+    (normalizedHost === normalizedBase ||
+      normalizedHost === `www.${normalizedBase}`)
+  ) {
+    return true;
+  }
+  return false;
+}
+
 export async function resolveTenantByContext(
   database: PrismaClient,
   input: {
@@ -148,35 +174,62 @@ export async function resolveTenantByContext(
   }
 ): Promise<TenantResolutionResult> {
   const normalizedHost = normalizeHostHeader(input.host);
+  const normalizedCookieSlug = input.cookieSlug?.trim().toLowerCase() ?? "";
+  const subdomainSlug = normalizedHost
+    ? extractSubdomainSlug(normalizedHost, input.baseDomain)
+    : null;
+  // Explicit subdomain never falls back to cookieSlug
+  const slugToLookup = subdomainSlug ?? (normalizedCookieSlug || null);
 
-  if (normalizedHost) {
-    const byCustomDomain = await database.tenant.findUnique({
-      where: { customDomain: normalizedHost },
+  if (isNonCustomDomainHost(normalizedHost, input.baseDomain)) {
+    if (!slugToLookup) {
+      return { tenant: null, source: "none" };
+    }
+    const bySlug = await database.tenant.findUnique({
+      where: { slug: slugToLookup },
       select: TENANT_SELECT,
     });
-    if (byCustomDomain) {
-      return { tenant: byCustomDomain, source: "custom_domain" };
-    }
-
-    const subdomainSlug = extractSubdomainSlug(normalizedHost, input.baseDomain);
-    if (subdomainSlug) {
-      const bySubdomain = await database.tenant.findUnique({
-        where: { slug: subdomainSlug },
-        select: TENANT_SELECT,
-      });
-      return {
-        tenant: bySubdomain,
-        source: bySubdomain ? "subdomain" : "none",
-      };
-    }
+    return {
+      tenant: bySlug,
+      source: bySlug ? (subdomainSlug ? "subdomain" : "cookie") : "none",
+    };
   }
 
-  const normalizedCookieSlug = input.cookieSlug?.trim().toLowerCase() ?? "";
+  const orClauses: Array<{ customDomain?: string; slug?: string }> = [];
+  if (normalizedHost) {
+    orClauses.push({ customDomain: normalizedHost });
+  }
+  if (slugToLookup) {
+    orClauses.push({ slug: slugToLookup });
+  }
+  if (orClauses.length === 0) {
+    return { tenant: null, source: "none" };
+  }
+
+  const matches = await database.tenant.findMany({
+    where: { OR: orClauses },
+    select: TENANT_SELECT,
+    take: 2,
+  });
+
+  const byCustomDomain = normalizedHost
+    ? (matches.find((t) => t.customDomain === normalizedHost) ?? null)
+    : null;
+  if (byCustomDomain) {
+    return { tenant: byCustomDomain, source: "custom_domain" };
+  }
+
+  if (subdomainSlug) {
+    const bySubdomain = matches.find((t) => t.slug === subdomainSlug) ?? null;
+    return {
+      tenant: bySubdomain,
+      source: bySubdomain ? "subdomain" : "none",
+    };
+  }
+
   if (normalizedCookieSlug) {
-    const byCookie = await database.tenant.findUnique({
-      where: { slug: normalizedCookieSlug },
-      select: TENANT_SELECT,
-    });
+    const byCookie =
+      matches.find((t) => t.slug === normalizedCookieSlug) ?? null;
     return {
       tenant: byCookie,
       source: byCookie ? "cookie" : "none",
