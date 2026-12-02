@@ -3,7 +3,10 @@ import {
   Prisma,
   type PrismaClient,
 } from "@prisma/client";
-import { createPresignedDownloadUrlForTenant } from "@/modules/storage/r2";
+import {
+  createPresignedDownloadUrlForTenant,
+  deleteObjectFromR2BestEffort,
+} from "@/modules/storage/r2";
 import {
   BrandingAccessError,
   BrandingNotFoundError,
@@ -928,6 +931,16 @@ export async function updateTeacherBrandingConfig(
     data.honorShowAvatar = Boolean(input.honorShowAvatar);
   }
 
+  const priorSetting = await database.siteSetting.findUnique({
+    where: { tenantId },
+    select: {
+      logoKey: true,
+      teacherAvatarKey: true,
+      zaloQrKey: true,
+      activityGalleryJson: true,
+    },
+  });
+
   await database.$transaction(async (tx) => {
     const tenant = await tx.tenant.findFirst({
       where: { id: tenantId },
@@ -1027,6 +1040,55 @@ export async function updateTeacherBrandingConfig(
       }
     }
   });
+
+  if (priorSetting) {
+    if (
+      data.logoKey !== undefined &&
+      priorSetting.logoKey &&
+      priorSetting.logoKey !== data.logoKey
+    ) {
+      void deleteObjectFromR2BestEffort(tenantId, priorSetting.logoKey);
+    }
+    if (
+      data.teacherAvatarKey !== undefined &&
+      priorSetting.teacherAvatarKey &&
+      priorSetting.teacherAvatarKey !== data.teacherAvatarKey
+    ) {
+      void deleteObjectFromR2BestEffort(tenantId, priorSetting.teacherAvatarKey);
+    }
+    if (
+      data.zaloQrKey !== undefined &&
+      priorSetting.zaloQrKey &&
+      priorSetting.zaloQrKey !== data.zaloQrKey
+    ) {
+      void deleteObjectFromR2BestEffort(tenantId, priorSetting.zaloQrKey);
+    }
+    if (input.activityGallery !== undefined) {
+      const prevGallery = (() => {
+        try {
+          return normalizeActivityGallery(
+            tenantId,
+            priorSetting.activityGalleryJson
+          );
+        } catch {
+          return [];
+        }
+      })();
+      const nextGallery = (() => {
+        try {
+          return normalizeActivityGallery(tenantId, data.activityGalleryJson);
+        } catch {
+          return [];
+        }
+      })();
+      const nextKeys = new Set(nextGallery.map((g) => g.imageKey));
+      for (const oldItem of prevGallery) {
+        if (!nextKeys.has(oldItem.imageKey)) {
+          void deleteObjectFromR2BestEffort(tenantId, oldItem.imageKey);
+        }
+      }
+    }
+  }
 
   return getTeacherBrandingConfig(database, tenantId);
 }
@@ -1143,11 +1205,24 @@ export async function deleteHonorEntry(
   input: { tenantId: string; honorId: string }
 ) {
   const tenantId = requireTenantId(input.tenantId);
+  const honorId = input.honorId?.trim() || "";
+  const existing = await database.honorEntry.findFirst({
+    where: { id: honorId, tenantId },
+    select: { id: true, avatarKey: true },
+  });
+  if (!existing) {
+    throw new BrandingNotFoundError("Không tìm thấy mục bảng vàng trong không gian của bạn.");
+  }
+
   const deleted = await database.honorEntry.deleteMany({
-    where: { id: input.honorId?.trim() || "", tenantId },
+    where: { id: honorId, tenantId },
   });
   if (deleted.count === 0) {
     throw new BrandingNotFoundError("Không tìm thấy mục bảng vàng trong không gian của bạn.");
+  }
+
+  if (existing.avatarKey) {
+    void deleteObjectFromR2BestEffort(tenantId, existing.avatarKey);
   }
   return { id: input.honorId, deleted: true };
 }

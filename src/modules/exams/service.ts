@@ -37,7 +37,10 @@ import {
   requireTenantId,
   resolveStudentExamContext,
 } from "@/modules/exams/student-context";
-import { createPresignedDownloadUrlForTenant } from "@/modules/storage/r2";
+import {
+  createPresignedDownloadUrlForTenant,
+  deleteObjectFromR2BestEffort,
+} from "@/modules/storage/r2";
 
 const MAX_TITLE_LENGTH = 200;
 const MIN_TITLE_LENGTH = 2;
@@ -1184,6 +1187,9 @@ export async function updateExam(
   );
 
   try {
+    let staleExamPdfKey: string | null = null;
+    let staleSolutionPdfKey: string | null = null;
+
     const updated = await database.$transaction(async (tx) => {
       const existing = await tx.exam.findFirst({
         where: { id: examId, tenantId },
@@ -1220,6 +1226,13 @@ export async function updateExam(
         input.solutionPdfKey !== undefined
           ? normalizeSolutionPdfKey(tenantId, input.solutionPdfKey)
           : existing.solutionPdfKey;
+
+      if (examPdfKey !== existing.examPdfKey) {
+        staleExamPdfKey = existing.examPdfKey;
+      }
+      if (existing.solutionPdfKey && solutionPdfKey !== existing.solutionPdfKey) {
+        staleSolutionPdfKey = existing.solutionPdfKey;
+      }
       const solutionYoutubeUrl =
         input.solutionYoutubeUrl !== undefined
           ? normalizeSolutionYoutubeUrl(input.solutionYoutubeUrl)
@@ -1357,6 +1370,13 @@ export async function updateExam(
       });
     });
 
+    if (staleExamPdfKey) {
+      void deleteObjectFromR2BestEffort(tenantId, staleExamPdfKey);
+    }
+    if (staleSolutionPdfKey) {
+      void deleteObjectFromR2BestEffort(tenantId, staleSolutionPdfKey);
+    }
+
     return mapTeacherExamRecord(updated);
   } catch (error) {
     if (isForeignKeyNotFoundError(error) || isRecordNotFoundError(error)) {
@@ -1381,6 +1401,16 @@ export async function deleteExam(
     "Không tìm thấy đề thi trong không gian của bạn."
   );
 
+  const existing = await database.exam.findFirst({
+    where: { id: examId, tenantId },
+    select: { id: true, examPdfKey: true, solutionPdfKey: true },
+  });
+  if (!existing) {
+    throw new ExamNotFoundError(
+      "Không tìm thấy đề thi trong không gian của bạn."
+    );
+  }
+
   const deleted = await database.exam.deleteMany({
     where: { id: examId, tenantId },
   });
@@ -1389,6 +1419,12 @@ export async function deleteExam(
       "Không tìm thấy đề thi trong không gian của bạn."
     );
   }
+
+  void deleteObjectFromR2BestEffort(tenantId, existing.examPdfKey);
+  if (existing.solutionPdfKey) {
+    void deleteObjectFromR2BestEffort(tenantId, existing.solutionPdfKey);
+  }
+
   return { id: examId, deleted: true };
 }
 

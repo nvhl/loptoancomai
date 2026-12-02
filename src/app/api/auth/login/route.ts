@@ -19,6 +19,10 @@ import {
   loginSuperAdminWithPhone,
   loginWithPhone,
 } from "@/modules/auth/service";
+import {
+  consumePublicRateLimit,
+  extractClientIpFromRequest,
+} from "@/modules/security/rate-limit";
 import { resolveTenantFromRequest } from "@/modules/tenant/resolve";
 
 const loginSchema = z.object({
@@ -39,10 +43,31 @@ export async function POST(request: Request) {
 
     const parsed = loginSchema.parse(rawBody);
     const meta = extractRequestMeta(request);
+    const clientIp = extractClientIpFromRequest(request);
     const origin = resolveRequestOrigin(request);
     const isSecure = isSecureOrigin(origin);
 
     if (parsed.scope === "super_admin") {
+      const rl = await consumePublicRateLimit(db, {
+        scope: "auth-login",
+        tenantId: "super_admin",
+        identifier: clientIp,
+        limit: 20,
+        windowSeconds: 300,
+      });
+      if (!rl.allowed) {
+        return NextResponse.json(
+          {
+            error: "Quá nhiều lần đăng nhập thử. Vui lòng đợi ít phút rồi thử lại.",
+            code: "RATE_LIMITED",
+          },
+          {
+            status: 429,
+            headers: { "Retry-After": String(rl.retryAfterSeconds) },
+          }
+        );
+      }
+
       const result = await loginSuperAdminWithPhone(db, {
         phone: parsed.phone,
         password: parsed.password,
@@ -77,6 +102,26 @@ export async function POST(request: Request) {
 
     if (!tenant.isActive) {
       throw new TenantDisabledError();
+    }
+
+    const rl = await consumePublicRateLimit(db, {
+      scope: "auth-login",
+      tenantId: tenant.id,
+      identifier: clientIp,
+      limit: 20,
+      windowSeconds: 300,
+    });
+    if (!rl.allowed) {
+      return NextResponse.json(
+        {
+          error: "Quá nhiều lần đăng nhập thử. Vui lòng đợi ít phút rồi thử lại.",
+          code: "RATE_LIMITED",
+        },
+        {
+          status: 429,
+          headers: { "Retry-After": String(rl.retryAfterSeconds) },
+        }
+      );
     }
 
     const result = await loginWithPhone(db, {

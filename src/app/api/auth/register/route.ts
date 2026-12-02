@@ -16,6 +16,10 @@ import {
   TenantDisabledError,
   registerStudentWithPhone,
 } from "@/modules/auth/service";
+import {
+  consumePublicRateLimit,
+  extractClientIpFromRequest,
+} from "@/modules/security/rate-limit";
 import { resolveTenantFromRequest } from "@/modules/tenant/resolve";
 
 const registerSchema = z.object({
@@ -41,6 +45,26 @@ export async function POST(request: Request) {
 
     if (!tenant.isActive) {
       throw new TenantDisabledError();
+    }
+
+    const rl = await consumePublicRateLimit(db, {
+      scope: "auth-register",
+      tenantId: tenant.id,
+      identifier: extractClientIpFromRequest(request),
+      limit: 10,
+      windowSeconds: 600,
+    });
+    if (!rl.allowed) {
+      return NextResponse.json(
+        {
+          error: "Bạn thao tác đăng ký quá nhanh. Vui lòng thử lại sau ít phút.",
+          code: "RATE_LIMITED",
+        },
+        {
+          status: 429,
+          headers: { "Retry-After": String(rl.retryAfterSeconds) },
+        }
+      );
     }
 
     const rawBody = await parseJsonBody(request);

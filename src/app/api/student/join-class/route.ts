@@ -5,6 +5,7 @@ import { db } from "@/lib/db";
 import { parseRequiredJson } from "@/modules/courses/admin-http";
 import { CourseAccessError } from "@/modules/courses/errors";
 import { joinClassByCode } from "@/modules/courses/roster";
+import { consumePublicRateLimit } from "@/modules/security/rate-limit";
 import {
   courseErrorResponse,
   requireTenantApiSession,
@@ -22,6 +23,26 @@ export async function POST(request: Request) {
     if (auth.session.user.role !== UserRole.STUDENT) {
       throw new CourseAccessError(
         "Chỉ tài khoản học sinh mới có thể tham gia lớp học."
+      );
+    }
+
+    const rl = await consumePublicRateLimit(db, {
+      scope: "student-join-class",
+      tenantId: auth.tenant.id,
+      identifier: auth.session.user.id,
+      limit: 15,
+      windowSeconds: 300,
+    });
+    if (!rl.allowed) {
+      return NextResponse.json(
+        {
+          error: "Bạn đã nhập mã lớp quá nhiều lần. Vui lòng thử lại sau ít phút.",
+          code: "RATE_LIMITED",
+        },
+        {
+          status: 429,
+          headers: { "Retry-After": String(rl.retryAfterSeconds) },
+        }
       );
     }
 

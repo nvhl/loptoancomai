@@ -12,7 +12,7 @@ Examples:
   docker compose exec backup /usr/local/bin/restore.sh --list
 
   # Restore a specific backup into PostgreSQL (DESTRUCTIVE: overwrites current DB)
-  docker compose exec backup /usr/local/bin/restore.sh webchambai_20261201_030000.sql.gz --confirm
+  docker compose exec backup /usr/local/bin/restore.sh webdayhoc_20261201_030000.sql.gz --confirm
 EOF
 }
 

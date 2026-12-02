@@ -11,10 +11,11 @@ import {
   TenantDisabledError,
   changeUserPassword,
 } from "@/modules/auth/service";
+import { consumePublicRateLimit } from "@/modules/security/rate-limit";
 import { resolveTenantFromRequest } from "@/modules/tenant/resolve";
 
 const changePasswordSchema = z.object({
-  currentPassword: z.string().min(1, "Vui lòng nhập mật khẩu hiện tại."),
+  currentPassword: z.string().optional().default(""),
   newPassword: z.string().min(6, "Mật khẩu mới phải có ít nhất 6 ký tự."),
   scope: z.enum(["tenant", "super_admin"]).optional(),
 });
@@ -53,6 +54,26 @@ export async function POST(request: Request) {
           code: "UNAUTHORIZED",
         },
         { status: 401 }
+      );
+    }
+
+    const rl = await consumePublicRateLimit(db, {
+      scope: "auth-change-pw",
+      tenantId: session.user.tenantId ?? "super_admin",
+      identifier: session.user.id,
+      limit: 10,
+      windowSeconds: 300,
+    });
+    if (!rl.allowed) {
+      return NextResponse.json(
+        {
+          error: "Bạn thao tác đổi mật khẩu quá nhiều lần. Vui lòng thử lại sau.",
+          code: "RATE_LIMITED",
+        },
+        {
+          status: 429,
+          headers: { "Retry-After": String(rl.retryAfterSeconds) },
+        }
       );
     }
 

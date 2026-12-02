@@ -312,7 +312,7 @@ export function getExamDraftStorageKey(
   tenantSlug: string,
   attemptId: string
 ): string {
-  return `wcb_draft_${tenantSlug}_${attemptId}`;
+  return `wdh_draft_${tenantSlug}_${attemptId}`;
 }
 
 export function parseLocalExamDraft(

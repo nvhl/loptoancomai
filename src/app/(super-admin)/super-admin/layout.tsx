@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
-import { ShieldCheck } from "lucide-react";
+import { KeyRound, ShieldCheck } from "lucide-react";
 import { LogoutButton } from "@/app/(auth)/_components/LogoutButton";
 import { requireSuperAdminPageSession } from "@/modules/super-admin/page-auth";
 
@@ -23,7 +23,7 @@ export default async function SuperAdminLayout({
             </div>
             <div>
               <p className="text-sm font-bold leading-tight text-slate-900">
-                Web Chấm Bài — Super Admin
+                Web Dạy Học — Super Admin
               </p>
               <p className="text-xs text-slate-500">
                 Quản trị Không gian Đa giáo viên
@@ -40,6 +40,14 @@ export default async function SuperAdminLayout({
                 Quản trị nền tảng
               </p>
             </div>
+            <Link
+              href="/change-password?mode=super-admin"
+              title="Đổi mật khẩu"
+              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-600 transition-colors hover:bg-slate-50 hover:text-slate-900"
+            >
+              <KeyRound className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Đổi MK</span>
+            </Link>
             <LogoutButton scope="super_admin" />
           </div>
         </div>

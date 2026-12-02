@@ -820,7 +820,7 @@ export async function exportGradebookExcelBuffer(
   }
 
   const workbook = new ExcelJS.Workbook();
-  workbook.creator = "WebChamBai";
+  workbook.creator = "WebDayHoc";
   workbook.created = new Date();
 
   const sheet = workbook.addWorksheet("Bảng điểm");

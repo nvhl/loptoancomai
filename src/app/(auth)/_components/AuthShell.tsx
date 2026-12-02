@@ -12,7 +12,7 @@ interface AuthShellProps {
 export function AuthShell({
   title,
   subtitle,
-  brandLabel = "Web Chấm Bài",
+  brandLabel = "Web Dạy Học",
   children,
   footer,
 }: AuthShellProps) {

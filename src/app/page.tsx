@@ -25,7 +25,7 @@ export async function generateMetadata(): Promise<Metadata> {
   const { tenant } = await getActiveTenantFromRequest();
   if (!tenant || !tenant.isActive) {
     return {
-      title: "Web Chấm Bài — Nền tảng dạy học & thi trực tuyến",
+      title: "Web Dạy Học — Nền tảng dạy học & khảo thí trực tuyến",
       description:
         "Nền tảng dạy học, thi trực tuyến chuẩn GDPT 2018, chấm tự luận và quản lý lớp học dành riêng cho từng giáo viên.",
     };
@@ -147,7 +147,7 @@ export default async function HomePage() {
           <GraduationCap className="h-7 w-7" />
         </div>
         <h1 className="text-3xl font-bold tracking-tight text-[#18181B]">
-          Web Chấm Bài
+          Web Dạy Học
         </h1>
         <p className="mt-3 text-base text-[#52525B]">
           Nền tảng dạy học, thi trực tuyến chuẩn GDPT 2018, chấm tự luận và
