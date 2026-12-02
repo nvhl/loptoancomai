@@ -60,7 +60,7 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
         footer={
           <Link
             href="/login"
-            className="font-semibold text-blue-600 hover:text-blue-700 hover:underline"
+            className="inline-flex min-h-[44px] items-center px-1 font-semibold text-blue-700 hover:text-blue-800 hover:underline"
           >
             Quay lại trang đăng nhập lớp học
           </Link>
@@ -81,7 +81,7 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
         footer={
           <Link
             href="/login?mode=super-admin"
-            className="inline-flex items-center gap-1.5 font-semibold text-slate-700 hover:text-blue-700 hover:underline"
+            className="inline-flex min-h-[44px] items-center gap-1.5 px-1 font-semibold text-slate-700 hover:text-blue-700 hover:underline"
           >
             <ShieldCheck className="h-4 w-4" />
             <span>Đăng nhập Super Admin</span>
@@ -118,7 +118,7 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
 
           <Link
             href="/login?mode=super-admin"
-            className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
+            className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
           >
             <ShieldCheck className="h-4 w-4 text-blue-600" />
             <span>Đăng nhập dành cho Super Admin</span>
@@ -137,7 +137,7 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
         footer={
           <Link
             href="/login?mode=super-admin"
-            className="font-semibold text-slate-700 hover:text-blue-700 hover:underline"
+            className="inline-flex min-h-[44px] items-center px-1 font-semibold text-slate-700 hover:text-blue-700 hover:underline"
           >
             Đăng nhập Super Admin
           </Link>
@@ -179,12 +179,12 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
       title={`Đăng nhập — ${brandName}`}
       subtitle="Vào lớp học, làm bài kiểm tra và xem kết quả chấm bài."
       footer={
-        <div className="space-y-2">
+        <div className="space-y-1">
           <div>
             Chưa có tài khoản?{" "}
             <Link
               href="/register"
-              className="font-semibold text-blue-600 hover:text-blue-700 hover:underline"
+              className="inline-flex min-h-[44px] items-center px-1 font-semibold text-blue-700 hover:text-blue-800 hover:underline"
             >
               Đăng ký học sinh mới
             </Link>
@@ -192,7 +192,7 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
           <div>
             <Link
               href="/login?mode=super-admin"
-              className="text-xs text-slate-500 hover:text-slate-700 hover:underline"
+              className="inline-flex min-h-[44px] items-center px-2 text-xs font-medium text-[#52525B] hover:text-slate-800 hover:underline"
             >
               Quản trị nền tảng (Super Admin)
             </Link>

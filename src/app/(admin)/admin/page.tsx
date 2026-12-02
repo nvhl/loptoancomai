@@ -168,21 +168,21 @@ export default async function AdminDashboardPage() {
       <section aria-label="Thao tác nhanh" className="flex flex-wrap gap-2">
         <Link
           href="/admin/attendance"
-          className="inline-flex min-h-[40px] items-center gap-2 rounded-xl border border-[#E4E3DD] bg-white px-3.5 py-2 text-xs font-semibold text-[#18181B] hover:bg-[#F2F0EA]"
+          className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-[#E4E3DD] bg-white px-3.5 py-2 text-xs font-semibold text-[#18181B] hover:bg-[#F2F0EA] sm:min-h-[40px]"
         >
           <CalendarCheck2 className="h-4 w-4 text-[#047857]" />
           <span>Điểm danh buổi học</span>
         </Link>
         <Link
           href="/admin/reports"
-          className="inline-flex min-h-[40px] items-center gap-2 rounded-xl border border-[#E4E3DD] bg-white px-3.5 py-2 text-xs font-semibold text-[#18181B] hover:bg-[#F2F0EA]"
+          className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-[#E4E3DD] bg-white px-3.5 py-2 text-xs font-semibold text-[#18181B] hover:bg-[#F2F0EA] sm:min-h-[40px]"
         >
           <BarChart3 className="h-4 w-4 text-[#1D4ED8]" />
           <span>Bảng tổng hợp làm bài &amp; Excel</span>
         </Link>
         <Link
           href="/admin/exams/new"
-          className="inline-flex min-h-[40px] items-center gap-2 rounded-xl border border-[#E4E3DD] bg-white px-3.5 py-2 text-xs font-semibold text-[#18181B] hover:bg-[#F2F0EA]"
+          className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-[#E4E3DD] bg-white px-3.5 py-2 text-xs font-semibold text-[#18181B] hover:bg-[#F2F0EA] sm:min-h-[40px]"
         >
           <FilePlus2 className="h-4 w-4 text-[#1D4ED8]" />
           <span>Tạo đề kiểm tra mới</span>
@@ -265,7 +265,7 @@ export default async function AdminDashboardPage() {
                   <div className="flex flex-wrap items-center gap-2">
                     <Link
                       href={`/admin/courses/${course.id}`}
-                      className="text-sm font-semibold text-[#18181B] hover:text-[#1D4ED8]"
+                      className="inline-flex min-h-[44px] items-center py-1 text-sm font-semibold text-[#18181B] hover:text-[#1D4ED8] sm:min-h-0 sm:py-0"
                     >
                       {course.title}
                     </Link>

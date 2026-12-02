@@ -21,7 +21,7 @@ export default async function RegisterPage() {
         footer={
           <Link
             href="/login"
-            className="font-semibold text-blue-600 hover:text-blue-700 hover:underline"
+            className="inline-flex min-h-[44px] items-center px-1 font-semibold text-blue-700 hover:text-blue-800 hover:underline"
           >
             Quay lại trang đăng nhập
           </Link>
@@ -51,7 +51,7 @@ export default async function RegisterPage() {
         footer={
           <Link
             href="/login"
-            className="font-semibold text-blue-600 hover:text-blue-700 hover:underline"
+            className="inline-flex min-h-[44px] items-center px-1 font-semibold text-blue-700 hover:text-blue-800 hover:underline"
           >
             Quay lại trang đăng nhập
           </Link>
@@ -96,7 +96,7 @@ export default async function RegisterPage() {
           Đã có tài khoản?{" "}
           <Link
             href="/login"
-            className="font-semibold text-blue-600 hover:text-blue-700 hover:underline"
+            className="inline-flex min-h-[44px] items-center px-1 font-semibold text-blue-700 hover:text-blue-800 hover:underline"
           >
             Đăng nhập ngay
           </Link>

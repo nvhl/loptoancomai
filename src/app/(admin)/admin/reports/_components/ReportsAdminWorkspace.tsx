@@ -402,14 +402,15 @@ export function ReportsAdminWorkspace({
       {/* TAB 1: ANALYTICS & MISSING STUDENTS */}
       {activeTab === "analytics" && (
         <div className="space-y-6">
-          <div className="grid gap-3 rounded-2xl border border-[#E4E3DD] bg-white p-4 sm:grid-cols-2 lg:grid-cols-[1.4fr_1fr_auto]">
+          <div className="grid min-w-0 gap-3 rounded-2xl border border-[#E4E3DD] bg-white p-4 sm:grid-cols-2 lg:grid-cols-[1.4fr_1fr_auto]">
             <select
+              aria-label="Chọn đề thi để phân tích"
               value={selectedExamId}
               onChange={(e) => {
                 setSelectedExamId(e.target.value);
                 void fetchExamAnalytics(e.target.value, selectedClassId);
               }}
-              className="min-h-[44px] rounded-xl border border-[#E4E3DD] bg-[#F8F7F4] px-3 text-sm font-medium"
+              className="min-h-[44px] w-full min-w-0 max-w-full rounded-xl border border-[#E4E3DD] bg-[#F8F7F4] px-3 text-sm font-medium"
             >
               {catalog.exams.length === 0 && (
                 <option value="">Chưa có đề thi nào</option>
@@ -422,12 +423,13 @@ export function ReportsAdminWorkspace({
             </select>
 
             <select
+              aria-label="Lọc phân tích theo lớp học"
               value={selectedClassId}
               onChange={(e) => {
                 setSelectedClassId(e.target.value);
                 void fetchExamAnalytics(selectedExamId, e.target.value);
               }}
-              className="min-h-[44px] rounded-xl border border-[#E4E3DD] bg-[#F8F7F4] px-3 text-sm"
+              className="min-h-[44px] w-full min-w-0 max-w-full rounded-xl border border-[#E4E3DD] bg-[#F8F7F4] px-3 text-sm"
             >
               <option value="">Tất cả các lớp</option>
               {catalog.classGroups.map((g) => (
@@ -504,7 +506,7 @@ export function ReportsAdminWorkspace({
                     <button
                       type="button"
                       onClick={handleCopyZalo}
-                      className="inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-[#1D4ED8] px-4 text-xs font-semibold text-white hover:bg-[#1E40AF]"
+                      className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-[#1D4ED8] px-4 text-xs font-semibold text-white hover:bg-[#1E40AF]"
                     >
                       {copiedZalo ? (
                         <>
@@ -678,7 +680,7 @@ export function ReportsAdminWorkspace({
                                         submittedAt: row.submittedAt,
                                       })
                                     }
-                                    className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#E4E3DD] bg-[#F8F7F4] px-3 text-xs font-semibold text-[#18181B] hover:bg-[#F2F0EA]"
+                                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-[#E4E3DD] bg-[#F8F7F4] px-3 text-xs font-semibold text-[#18181B] hover:bg-[#F2F0EA] sm:min-h-[36px]"
                                   >
                                     <ImageDown className="h-3.5 w-3.5 text-[#1D4ED8]" />
                                     PNG
@@ -740,13 +742,17 @@ export function ReportsAdminWorkspace({
             </div>
 
             <div className="space-y-1.5">
-              <label className="text-xs font-medium text-[#52525B]">
+              <label
+                htmlFor="excel-export-target"
+                className="text-xs font-medium text-[#52525B]"
+              >
                 Chọn {exportScope === "EXAM" ? "Đề thi" : exportScope === "CHAPTER" ? "Chương" : "Học kỳ"}
               </label>
               <select
+                id="excel-export-target"
                 value={exportTargetId}
                 onChange={(e) => setExportTargetId(e.target.value)}
-                className="min-h-[44px] w-full rounded-xl border border-[#E4E3DD] bg-[#F8F7F4] px-3 text-sm"
+                className="min-h-[44px] w-full min-w-0 rounded-xl border border-[#E4E3DD] bg-[#F8F7F4] px-3 text-sm"
               >
                 {exportScope === "EXAM" &&
                   catalog.exams.map((ex) => (
@@ -770,13 +776,17 @@ export function ReportsAdminWorkspace({
             </div>
 
             <div className="space-y-1.5">
-              <label className="text-xs font-medium text-[#52525B]">
+              <label
+                htmlFor="excel-export-class"
+                className="text-xs font-medium text-[#52525B]"
+              >
                 Lọc theo Lớp học (tùy chọn)
               </label>
               <select
+                id="excel-export-class"
                 value={exportClassId}
                 onChange={(e) => setExportClassId(e.target.value)}
-                className="min-h-[44px] w-full rounded-xl border border-[#E4E3DD] bg-[#F8F7F4] px-3 text-sm"
+                className="min-h-[44px] w-full min-w-0 rounded-xl border border-[#E4E3DD] bg-[#F8F7F4] px-3 text-sm"
               >
                 <option value="">Tất cả các lớp liên quan</option>
                 {catalog.classGroups.map((g) => (
@@ -788,8 +798,12 @@ export function ReportsAdminWorkspace({
             </div>
 
             <div className="space-y-3 rounded-xl border border-[#E4E3DD] bg-[#F8F7F4] p-4">
-              <label className="flex cursor-pointer items-center gap-3 text-sm font-medium text-[#18181B]">
+              <label
+                htmlFor="excel-include-attendance"
+                className="flex min-h-[44px] cursor-pointer items-center gap-3 text-sm font-medium text-[#18181B]"
+              >
                 <input
+                  id="excel-include-attendance"
                   type="checkbox"
                   checked={includeAttendance}
                   onChange={(e) => setIncludeAttendance(e.target.checked)}
@@ -798,13 +812,19 @@ export function ReportsAdminWorkspace({
                 Kèm cột &amp; sheet Chuyên cần (Số buổi đi học = Có mặt + Muộn + Học bù)
               </label>
               {includeAttendance && (
-                <div className="flex items-center gap-3 pl-7">
-                  <label className="text-xs text-[#52525B]">Tháng điểm danh:</label>
+                <div className="flex flex-wrap items-center gap-3 pl-7">
+                  <label
+                    htmlFor="excel-attendance-month"
+                    className="text-xs text-[#52525B]"
+                  >
+                    Tháng điểm danh:
+                  </label>
                   <input
+                    id="excel-attendance-month"
                     type="month"
                     value={attendanceMonth}
                     onChange={(e) => setAttendanceMonth(e.target.value)}
-                    className="min-h-[40px] rounded-lg border border-[#E4E3DD] bg-white px-3 text-sm tabular-nums"
+                    className="min-h-[44px] rounded-lg border border-[#E4E3DD] bg-white px-3 text-sm tabular-nums"
                   />
                 </div>
               )}
@@ -836,6 +856,7 @@ export function ReportsAdminWorkspace({
                 <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#52525B]" />
                 <input
                   type="text"
+                  aria-label="Tìm học sinh thi thử theo tên, SĐT hoặc khối lớp"
                   value={leadSearch}
                   onChange={(e) => setLeadSearch(e.target.value)}
                   placeholder="Tìm theo tên, SĐT, khối lớp..."
@@ -843,6 +864,7 @@ export function ReportsAdminWorkspace({
                 />
               </div>
               <select
+                aria-label="Lọc trạng thái học sinh thi thử"
                 value={leadStatusFilter}
                 onChange={(e) => setLeadStatusFilter(e.target.value)}
                 className="min-h-[44px] rounded-xl border border-[#E4E3DD] bg-[#F8F7F4] px-3 text-sm"
@@ -897,7 +919,7 @@ export function ReportsAdminWorkspace({
                         <button
                           type="button"
                           onClick={() => handleCopyPhone(lead.id, lead.phone)}
-                          className="inline-flex items-center gap-1 rounded-md border border-[#E4E3DD] bg-[#F8F7F4] px-2 py-0.5 font-mono font-semibold text-[#18181B] hover:bg-[#F2F0EA]"
+                          className="inline-flex min-h-[44px] items-center gap-1 rounded-md border border-[#E4E3DD] bg-[#F8F7F4] px-2.5 py-1 font-mono font-semibold text-[#18181B] hover:bg-[#F2F0EA] sm:min-h-[32px]"
                         >
                           {copiedPhoneId === lead.id ? (
                             <Check className="h-3 w-3 text-[#047857]" />
@@ -920,6 +942,7 @@ export function ReportsAdminWorkspace({
 
                     <div className="flex flex-wrap items-center gap-2">
                       <select
+                        aria-label={`Trạng thái tư vấn của ${lead.fullName}`}
                         value={lead.status}
                         disabled={savingLeadId === lead.id}
                         onChange={(e) =>
@@ -927,7 +950,7 @@ export function ReportsAdminWorkspace({
                             status: e.target.value as LeadStatusValue,
                           })
                         }
-                        className="min-h-[40px] rounded-lg border border-[#E4E3DD] bg-[#F8F7F4] px-2.5 text-xs font-medium"
+                        className="min-h-[44px] rounded-lg border border-[#E4E3DD] bg-[#F8F7F4] px-2.5 text-xs font-medium sm:min-h-[40px]"
                       >
                         <option value="NEW">Mới đăng ký</option>
                         <option value="CONTACTED">Đã liên hệ</option>
@@ -937,6 +960,7 @@ export function ReportsAdminWorkspace({
 
                       <input
                         type="text"
+                        aria-label={`Ghi chú tư vấn cho ${lead.fullName}`}
                         defaultValue={lead.teacherNote ?? ""}
                         placeholder="Ghi chú tư vấn..."
                         onBlur={(e) => {
@@ -946,7 +970,7 @@ export function ReportsAdminWorkspace({
                             });
                           }
                         }}
-                        className="min-h-[40px] w-48 rounded-lg border border-[#E4E3DD] bg-[#F8F7F4] px-2.5 text-xs"
+                        className="min-h-[44px] w-48 rounded-lg border border-[#E4E3DD] bg-[#F8F7F4] px-2.5 text-xs sm:min-h-[40px]"
                       />
                     </div>
                   </div>

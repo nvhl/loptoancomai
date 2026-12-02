@@ -120,7 +120,7 @@ export function LoginForm({
         <button
           type="submit"
           disabled={loading}
-          className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
+          className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
         >
           {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
           <span>{loading ? "Đang đăng nhập..." : "Đăng nhập"}</span>
@@ -131,7 +131,7 @@ export function LoginForm({
         <>
           <div className="relative flex items-center py-1">
             <div className="flex-grow border-t border-slate-200" />
-            <span className="mx-3 shrink-0 text-xs font-medium uppercase text-slate-400">
+            <span className="mx-3 shrink-0 text-xs font-medium uppercase text-[#52525B]">
               Hoặc
             </span>
             <div className="flex-grow border-t border-slate-200" />
@@ -139,7 +139,7 @@ export function LoginForm({
 
           <a
             href="/api/auth/google"
-            className="inline-flex w-full items-center justify-center gap-2.5 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 shadow-xs transition hover:bg-slate-50"
+            className="inline-flex min-h-[44px] w-full items-center justify-center gap-2.5 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 shadow-xs transition hover:bg-slate-50"
           >
             <svg className="h-4 w-4" viewBox="0 0 24 24" aria-hidden="true">
               <path

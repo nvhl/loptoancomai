@@ -28,6 +28,7 @@ export function BrandedScoreCardModal({
   onClose: () => void;
 }) {
   const cardRef = useRef<HTMLDivElement | null>(null);
+  const exportingRef = useRef(false);
   const [exporting, setExporting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -42,12 +43,16 @@ export function BrandedScoreCardModal({
   }).format(new Date(payload.submittedAt));
 
   async function handleDownloadPng() {
-    if (!cardRef.current || !payload || exporting) return;
+    if (!cardRef.current || !payload || exporting || exportingRef.current) return;
+    exportingRef.current = true;
     setExporting(true);
     setError(null);
     try {
-      const dataUrl = await toPng(cardRef.current, {
-        pixelRatio: 2,
+      const node = cardRef.current;
+      const baseWidth = Math.max(node.clientWidth, node.scrollWidth, 1);
+      const exportPixelRatio = Math.max(3, Math.ceil(1000 / baseWidth));
+      const dataUrl = await toPng(node, {
+        pixelRatio: exportPixelRatio,
         cacheBust: true,
         backgroundColor: "#F8F7F4",
       });
@@ -63,6 +68,7 @@ export function BrandedScoreCardModal({
     } catch {
       setError("Không thể xuất ảnh PNG trên trình duyệt này. Vui lòng thử lại.");
     } finally {
+      exportingRef.current = false;
       setExporting(false);
     }
   }
@@ -82,7 +88,7 @@ export function BrandedScoreCardModal({
           <button
             type="button"
             onClick={onClose}
-            className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-[#E4E3DD] text-[#52525B] hover:bg-[#F8F7F4]"
+            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-[#E4E3DD] text-[#52525B] hover:bg-[#F8F7F4] sm:min-h-[36px] sm:min-w-[36px]"
             aria-label="Đóng"
           >
             <X className="h-4 w-4" />

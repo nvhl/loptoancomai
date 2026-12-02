@@ -338,8 +338,8 @@ export function AttendanceAdminWorkspace({
         <>
           {/* Class selector & Open Session control bar */}
           <section className="rounded-xl border border-[#E4E3DD] bg-white p-4">
-            <div className="grid gap-3 md:grid-cols-[1fr_180px_auto] md:items-end">
-              <div>
+            <div className="grid min-w-0 gap-3 md:grid-cols-[1fr_180px_auto] md:items-end">
+              <div className="min-w-0">
                 <label
                   htmlFor="attendance-class-select"
                   className="block text-xs font-semibold text-[#18181B]"
@@ -350,7 +350,7 @@ export function AttendanceAdminWorkspace({
                   id="attendance-class-select"
                   value={selectedClassId}
                   onChange={(e) => setSelectedClassId(e.target.value)}
-                  className="mt-1.5 min-h-[44px] w-full rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm text-[#18181B]"
+                  className="mt-1.5 min-h-[44px] w-full min-w-0 max-w-full rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm text-[#18181B]"
                 >
                   {classGroups.map((group) => (
                     <option key={group.id} value={group.id}>

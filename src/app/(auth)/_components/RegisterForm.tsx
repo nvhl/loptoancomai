@@ -129,7 +129,7 @@ export function RegisterForm() {
           className="mb-1.5 block text-sm font-medium text-slate-700"
         >
           Lớp / Trường{" "}
-          <span className="text-xs font-normal text-slate-400">
+          <span className="text-xs font-normal text-[#52525B]">
             (không bắt buộc)
           </span>
         </label>
@@ -174,7 +174,7 @@ export function RegisterForm() {
       <button
         type="submit"
         disabled={loading}
-        className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
+        className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
       >
         {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
         <span>{loading ? "Đang tạo tài khoản..." : "Đăng ký tài khoản"}</span>

@@ -8,9 +8,11 @@ import {
   ArrowRight,
   BookOpen,
   CalendarClock,
+  Check,
   ChevronDown,
   ChevronUp,
   ClipboardList,
+  Copy,
   ExternalLink,
   FileText,
   Loader2,
@@ -256,9 +258,28 @@ export function StudentCourseViewer({
   const [docError, setDocError] = useState<string | null>(null);
   const [activeDocument, setActiveDocument] =
     useState<ActiveDocumentView | null>(null);
+  const [pageHref, setPageHref] = useState<string>("");
+  const [isZaloWebView, setIsZaloWebView] = useState(false);
+  const [copiedPageLink, setCopiedPageLink] = useState(false);
 
   const docRequestSeqRef = useRef(0);
   const docAbortControllerRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    setPageHref(window.location.href);
+    setIsZaloWebView(/Zalo/i.test(navigator.userAgent));
+  }, []);
+
+  async function handleCopyPageLink() {
+    const targetUrl = pageHref || window.location.href;
+    try {
+      await navigator.clipboard.writeText(targetUrl);
+      setCopiedPageLink(true);
+      setTimeout(() => setCopiedPageLink(false), 2000);
+    } catch {
+      // Ignore clipboard failure in restricted webviews
+    }
+  }
 
   useEffect(() => {
     return () => {
@@ -837,10 +858,46 @@ export function StudentCourseViewer({
                           </div>
                         </div>
 
-                        {!activeDocumentIsImage && activeDocument.allowDownload && (
-                          <p className="mt-2 rounded-lg border border-[#FDE68A] bg-[#FFFBEB] px-3 py-1.5 text-xs text-[#92400E] lg:hidden">
-                            Nếu mở từ Zalo không xem được PDF trực tiếp, bấm nút &ldquo;Mở hoặc tải tài liệu&rdquo; ở trên để mở bằng Safari / Chrome.
-                          </p>
+                        {!activeDocumentIsImage && (
+                          <div
+                            className={`mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#FDE68A] bg-[#FFFBEB] px-3 py-2 text-xs text-[#92400E] ${
+                              isZaloWebView ? "" : "lg:hidden"
+                            }`}
+                          >
+                            <span>
+                              {activeDocument.allowDownload
+                                ? "Nếu mở từ Zalo không xem được PDF trực tiếp, hãy Mở bằng Safari / Chrome hoặc bấm “Mở hoặc tải tài liệu” ở trên."
+                                : "Tài liệu chỉ xem trực tuyến. Nếu trình duyệt Zalo không hiển thị rõ PDF, hãy Mở bằng Safari / Chrome."}
+                            </span>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <a
+                                href={pageHref || "#"}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-[#F59E0B]/40 bg-white px-3 py-1.5 text-xs font-semibold text-[#92400E] transition-colors hover:bg-[#FEF3C7] sm:min-h-[36px]"
+                              >
+                                <ExternalLink className="h-3.5 w-3.5 shrink-0" />
+                                <span>Mở bằng Safari / Chrome</span>
+                              </a>
+                              <button
+                                type="button"
+                                onClick={() => void handleCopyPageLink()}
+                                className="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-lg border border-[#F59E0B]/40 bg-white px-3 py-1.5 text-xs font-semibold text-[#92400E] transition-colors hover:bg-[#FEF3C7] sm:min-h-[36px]"
+                              >
+                                {copiedPageLink ? (
+                                  <>
+                                    <Check className="h-3.5 w-3.5 shrink-0 text-[#047857]" />
+                                    <span>Đã sao chép</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <Copy className="h-3.5 w-3.5 shrink-0" />
+                                    <span>Sao chép link trang</span>
+                                  </>
+                                )}
+                              </button>
+                            </div>
+                          </div>
                         )}
 
                         <div className="mt-3">

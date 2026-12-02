@@ -59,6 +59,8 @@ export function SessionRollCallBoard({
 
   const mutationSeqRef = useRef(0);
   const mutationQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const pendingStudentIdsRef = useRef<Set<string>>(new Set());
+  const savingMetaRef = useRef(false);
   const activeSessionIdRef = useRef(session.id);
   activeSessionIdRef.current = session.id;
 
@@ -69,6 +71,8 @@ export function SessionRollCallBoard({
   useEffect(() => {
     // Invalidate any in-flight mutation responses belonging to a previously open session.
     mutationSeqRef.current += 1;
+    pendingStudentIdsRef.current.clear();
+    savingMetaRef.current = false;
     setOptimisticOverrides({});
     setPendingStudentIds([]);
     setSavingMeta(false);
@@ -105,6 +109,10 @@ export function SessionRollCallBoard({
     note?: string | null;
     closeNoteEditor?: boolean;
   }) {
+    if (pendingStudentIdsRef.current.has(input.studentId)) {
+      return;
+    }
+    pendingStudentIdsRef.current.add(input.studentId);
     const targetSessionId = session.id;
     const seq = ++mutationSeqRef.current;
 
@@ -186,6 +194,7 @@ export function SessionRollCallBoard({
           });
         }
       } finally {
+        pendingStudentIdsRef.current.delete(input.studentId);
         if (activeSessionIdRef.current === targetSessionId) {
           setPendingStudentIds((prev) =>
             prev.filter((id) => id !== input.studentId)
@@ -212,7 +221,8 @@ export function SessionRollCallBoard({
     lessonId?: string | null;
     note?: string | null;
   }) {
-    if (savingMeta) return;
+    if (savingMeta || savingMetaRef.current) return;
+    savingMetaRef.current = true;
     const targetSessionId = session.id;
     const seq = ++mutationSeqRef.current;
     setErrorMessage(null);
@@ -253,6 +263,7 @@ export function SessionRollCallBoard({
           );
         }
       } finally {
+        savingMetaRef.current = false;
         if (activeSessionIdRef.current === targetSessionId) {
           setSavingMeta(false);
         }
@@ -415,8 +426,8 @@ export function SessionRollCallBoard({
           </div>
         </div>
 
-        <div className="mt-3 grid gap-3 md:grid-cols-2">
-          <div>
+        <div className="mt-3 grid min-w-0 gap-3 md:grid-cols-2">
+          <div className="min-w-0">
             <label
               htmlFor="makeup-lesson-select"
               className="flex items-center gap-1.5 text-xs font-semibold text-[#18181B]"
@@ -430,7 +441,7 @@ export function SessionRollCallBoard({
               disabled={savingMeta}
               value={session.lesson?.id ?? ""}
               onChange={(e) => void handleChangeMakeupLesson(e.target.value)}
-              className="mt-1.5 min-h-[44px] w-full rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm text-[#18181B]"
+              className="mt-1.5 min-h-[44px] w-full min-w-0 max-w-full rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm text-[#18181B]"
             >
               <option value="">-- Không gắn bài học bù --</option>
               {session.availableLessons.map((lesson) => (

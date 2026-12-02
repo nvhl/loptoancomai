@@ -1,7 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
+  Check,
+  Copy,
+  ExternalLink,
   FileText,
   Lock,
   Maximize2,
@@ -37,6 +40,25 @@ export function ExamPdfViewerPane({
 }: ExamPdfViewerPaneProps) {
   const [mobileExpanded, setMobileExpanded] = useState(false);
   const [zoomPct, setZoomPct] = useState(100);
+  const [pageHref, setPageHref] = useState<string>("");
+  const [isZaloWebView, setIsZaloWebView] = useState(false);
+  const [copiedPageLink, setCopiedPageLink] = useState(false);
+
+  useEffect(() => {
+    setPageHref(window.location.href);
+    setIsZaloWebView(/Zalo/i.test(navigator.userAgent));
+  }, []);
+
+  async function handleCopyPageLink() {
+    const targetUrl = pageHref || window.location.href;
+    try {
+      await navigator.clipboard.writeText(targetUrl);
+      setCopiedPageLink(true);
+      setTimeout(() => setCopiedPageLink(false), 2000);
+    } catch {
+      // Fallback: ignore clipboard denial on restricted webviews
+    }
+  }
 
   const isImage = isImageSheetUrl(examPdfUrl);
   const iframeSrc =
@@ -177,8 +199,42 @@ export function ExamPdfViewerPane({
             mobileExpanded ? "h-[74vh]" : "h-[46vh]"
           }`}
         >
-          <div className="border-b border-[#FDE68A] bg-[#FFFBEB] px-3 py-1.5 text-[11px] font-medium text-[#92400E] lg:hidden">
-            Mẹo xem đề trên điện thoại: Nếu trình duyệt Zalo không hiển thị rõ PDF, hãy mở web bằng Safari hoặc Chrome.
+          <div
+            className={`flex flex-wrap items-center justify-between gap-2 border-b border-[#FDE68A] bg-[#FFFBEB] px-3 py-2 text-xs font-medium text-[#92400E] ${
+              isZaloWebView ? "" : "lg:hidden"
+            }`}
+          >
+            <span>
+              Đang xem trong Zalo? Mở bằng Safari / Chrome để hiển thị rõ đề PDF.
+            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <a
+                href={pageHref || "#"}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-[#F59E0B]/40 bg-white px-3 py-1.5 text-xs font-semibold text-[#92400E] transition-colors hover:bg-[#FEF3C7] lg:min-h-[34px]"
+              >
+                <ExternalLink className="h-3.5 w-3.5 shrink-0" />
+                <span>Mở bằng Safari / Chrome</span>
+              </a>
+              <button
+                type="button"
+                onClick={() => void handleCopyPageLink()}
+                className="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-lg border border-[#F59E0B]/40 bg-white px-3 py-1.5 text-xs font-semibold text-[#92400E] transition-colors hover:bg-[#FEF3C7] lg:min-h-[34px]"
+              >
+                {copiedPageLink ? (
+                  <>
+                    <Check className="h-3.5 w-3.5 shrink-0 text-[#047857]" />
+                    <span>Đã sao chép</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="h-3.5 w-3.5 shrink-0" />
+                    <span>Sao chép link</span>
+                  </>
+                )}
+              </button>
+            </div>
           </div>
           <iframe
             src={iframeSrc ?? undefined}
