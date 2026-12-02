@@ -11,3 +11,6 @@ coverage
 tests
 docs
 cau-hoi-khao-sat-co-giao.html
+.superpowers
+.worktrees
+*.tsbuildinfo

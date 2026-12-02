@@ -288,7 +288,7 @@ describe("3-tier tenant resolution and /t/[slug] entry route", () => {
   });
 
   describe("GET /t/[slug]", () => {
-    it("sets wcb_tenant cookie and redirects to safe next path for active tenant", async () => {
+    it("sets wdh_tenant cookie and redirects to safe next path for active tenant", async () => {
       await createTenant({
         slug: "co-huong",
         name: "Lớp Cô Hương",
@@ -350,7 +350,7 @@ describe("3-tier tenant resolution and /t/[slug] entry route", () => {
       }
     });
 
-    it("clears wcb_tenant cookie and redirects to /login?error=tenant_unavailable when tenant is missing or inactive", async () => {
+    it("clears wdh_tenant cookie and redirects to /login?error=tenant_unavailable when tenant is missing or inactive", async () => {
       await createTenant({
         slug: "co-locked",
         name: "Lớp Cô Locked",

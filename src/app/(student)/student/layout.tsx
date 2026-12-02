@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
-import { GraduationCap } from "lucide-react";
+import { GraduationCap, KeyRound } from "lucide-react";
 import { LogoutButton } from "@/app/(auth)/_components/LogoutButton";
 import { StudentHeaderNav } from "@/app/(student)/student/_components/StudentHeaderNav";
 import { requireActiveTenantShell } from "@/modules/tenant/context";
@@ -44,6 +44,14 @@ export default async function StudentLayout({
               </p>
               <p className="text-xs text-[#52525B]">Học sinh</p>
             </div>
+            <Link
+              href="/change-password"
+              title="Đổi mật khẩu"
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[#E4E3DD] bg-white px-2.5 py-1.5 text-xs font-medium text-[#52525B] transition-colors hover:bg-[#F8F7F4] hover:text-[#18181B]"
+            >
+              <KeyRound className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Đổi MK</span>
+            </Link>
             <LogoutButton scope="tenant" />
           </div>
         </div>

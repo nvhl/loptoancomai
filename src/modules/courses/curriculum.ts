@@ -26,7 +26,10 @@ import {
   normalizeQuestionsSchemaFromDb,
   OPEN_ATTEMPT_STATUSES,
 } from "@/modules/exams/student-context";
-import { createPresignedDownloadUrlForTenant } from "@/modules/storage/r2";
+import {
+  createPresignedDownloadUrlForTenant,
+  deleteObjectFromR2BestEffort,
+} from "@/modules/storage/r2";
 import { TuitionPaymentRequiredError } from "@/modules/tuition/domain-errors";
 import {
   getStudentClassPaywallState,
@@ -958,6 +961,19 @@ export async function deleteLessonDocument(
     "Không tìm thấy tài liệu bài học trong không gian của bạn."
   );
 
+  const existing = await database.lessonDocument.findFirst({
+    where: {
+      id: documentId,
+      lesson: { chapter: { term: { course: { tenantId } } } },
+    },
+    select: { id: true, r2Key: true },
+  });
+  if (!existing) {
+    throw new CourseNotFoundError(
+      "Không tìm thấy tài liệu bài học trong không gian của bạn."
+    );
+  }
+
   const deleted = await database.lessonDocument.deleteMany({
     where: {
       id: documentId,
@@ -969,6 +985,8 @@ export async function deleteLessonDocument(
       "Không tìm thấy tài liệu bài học trong không gian của bạn."
     );
   }
+
+  void deleteObjectFromR2BestEffort(tenantId, existing.r2Key);
   return { id: documentId, deleted: true };
 }
 

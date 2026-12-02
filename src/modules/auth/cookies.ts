@@ -7,11 +7,11 @@ import {
 } from "@/modules/auth/session";
 import type { ResolvedTenant } from "@/modules/tenant/resolve";
 
-export const SUPER_SESSION_COOKIE_NAME = "wcb_super_session";
-export const OAUTH_STATE_COOKIE_NAME = "wcb_google_state";
+export const SUPER_SESSION_COOKIE_NAME = "wdh_super_session";
+export const OAUTH_STATE_COOKIE_NAME = "wdh_google_state";
 
 export function getTenantSessionCookieName(tenantSlug: string): string {
-  return `wcb_session_${tenantSlug.trim().toLowerCase()}`;
+  return `wdh_session_${tenantSlug.trim().toLowerCase()}`;
 }
 
 export function buildSessionCookieOptions(

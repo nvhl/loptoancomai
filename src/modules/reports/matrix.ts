@@ -655,6 +655,8 @@ export async function exportExamProgressMatrixExcelBuffer(
   const matrix = await getTeacherExamProgressMatrix(database, input);
 
   const workbook = new ExcelJS.Workbook();
+  workbook.creator = "WebDayHoc";
+  workbook.created = new Date();
   const sheet = workbook.addWorksheet("Bảng tổng hợp");
 
   const examCount = matrix.exams.length;

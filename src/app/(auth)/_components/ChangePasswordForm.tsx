@@ -6,11 +6,13 @@ import { AlertCircle, Info, KeyRound, Loader2, Lock } from "lucide-react";
 
 interface ChangePasswordFormProps {
   mustChangePassword: boolean;
+  hasExistingPassword?: boolean;
   scope?: "tenant" | "super_admin";
 }
 
 export function ChangePasswordForm({
   mustChangePassword,
+  hasExistingPassword = true,
   scope,
 }: ChangePasswordFormProps) {
   const router = useRouter();
@@ -89,28 +91,30 @@ export function ChangePasswordForm({
         </div>
       ) : null}
 
-      <div>
-        <label
-          htmlFor="current-password"
-          className="mb-1.5 block text-sm font-medium text-slate-700"
-        >
-          Mật khẩu hiện tại
-        </label>
-        <div className="relative">
-          <KeyRound className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-          <input
-            id="current-password"
-            name="currentPassword"
-            type="password"
-            autoComplete="current-password"
-            required
-            value={currentPassword}
-            onChange={(e) => setCurrentPassword(e.target.value)}
-            placeholder="Nhập mật khẩu hiện tại"
-            className="w-full rounded-xl border border-slate-300 bg-white py-2.5 pl-9 pr-3.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
-          />
+      {hasExistingPassword ? (
+        <div>
+          <label
+            htmlFor="current-password"
+            className="mb-1.5 block text-sm font-medium text-slate-700"
+          >
+            Mật khẩu hiện tại
+          </label>
+          <div className="relative">
+            <KeyRound className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <input
+              id="current-password"
+              name="currentPassword"
+              type="password"
+              autoComplete="current-password"
+              required
+              value={currentPassword}
+              onChange={(e) => setCurrentPassword(e.target.value)}
+              placeholder="Nhập mật khẩu hiện tại"
+              className="w-full rounded-xl border border-slate-300 bg-white py-2.5 pl-9 pr-3.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+            />
+          </div>
         </div>
-      </div>
+      ) : null}
 
       <div>
         <label

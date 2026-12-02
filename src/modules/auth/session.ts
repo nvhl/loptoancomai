@@ -83,6 +83,13 @@ export async function createSession(
     });
   });
 
+  // Probabilistic global cleanup of expired sessions (~5% of logins)
+  if (Math.random() < 0.05) {
+    void db.session
+      .deleteMany({ where: { expiresAt: { lt: now } } })
+      .catch(() => {});
+  }
+
   return { rawToken, expiresAt };
 }
 

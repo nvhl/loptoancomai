@@ -3,9 +3,9 @@ services:
     image: postgres:16-alpine
     restart: unless-stopped
     environment:
-      POSTGRES_USER: ${POSTGRES_USER:-webchambai}
+      POSTGRES_USER: ${POSTGRES_USER:-webdayhoc}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
-      POSTGRES_DB: ${POSTGRES_DB:-webchambai}
+      POSTGRES_DB: ${POSTGRES_DB:-webdayhoc}
       TZ: Asia/Ho_Chi_Minh
     # SECURITY: Port 5432 is intentionally NOT published to the public internet.
     # Only services inside the internal Docker network can reach PostgreSQL.
@@ -15,7 +15,7 @@ services:
       test:
         [
           "CMD-SHELL",
-          "pg_isready -U ${POSTGRES_USER:-webchambai} -d ${POSTGRES_DB:-webchambai}",
+          "pg_isready -U ${POSTGRES_USER:-webdayhoc} -d ${POSTGRES_DB:-webdayhoc}",
         ]
       interval: 10s
       timeout: 5s
@@ -78,9 +78,9 @@ services:
       TZ: Asia/Ho_Chi_Minh
       POSTGRES_HOST: db
       POSTGRES_PORT: 5432
-      POSTGRES_USER: ${POSTGRES_USER:-webchambai}
+      POSTGRES_USER: ${POSTGRES_USER:-webdayhoc}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
-      POSTGRES_DB: ${POSTGRES_DB:-webchambai}
+      POSTGRES_DB: ${POSTGRES_DB:-webdayhoc}
       R2_ACCOUNT_ID: ${R2_ACCOUNT_ID:?Set R2_ACCOUNT_ID in .env}
       R2_ACCESS_KEY_ID: ${R2_ACCESS_KEY_ID:?Set R2_ACCESS_KEY_ID in .env}
       R2_SECRET_ACCESS_KEY: ${R2_SECRET_ACCESS_KEY:?Set R2_SECRET_ACCESS_KEY in .env}

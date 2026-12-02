@@ -1028,23 +1028,6 @@ export function BrandingAdminWorkspace({
                   className="h-5 w-5 accent-[#1D4ED8]"
                 />
               </label>
-
-              <label className="flex min-h-[44px] cursor-pointer items-center justify-between rounded-xl border border-[#E4E3DD] bg-[#F8F7F4] px-4 py-3">
-                <div>
-                  <p className="text-sm font-medium text-[#18181B]">
-                    Cho phép hiển thị ảnh chân dung mục Bảng vàng
-                  </p>
-                  <p className="text-xs text-[#52525B]">
-                    Mặc định tắt để bảo vệ hình ảnh học sinh
-                  </p>
-                </div>
-                <input
-                  type="checkbox"
-                  checked={honorShowAvatar}
-                  onChange={(e) => setHonorShowAvatar(e.target.checked)}
-                  className="h-5 w-5 accent-[#1D4ED8]"
-                />
-              </label>
             </section>
 
             <section className="space-y-4 rounded-2xl border border-[#E4E3DD] bg-white p-5">

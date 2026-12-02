@@ -17,8 +17,8 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Web Chấm Bài",
-  description: "Hệ thống dạy học, chấm bài và quản lý lớp học",
+  title: "Web Dạy Học",
+  description: "Nền tảng dạy học, thi trực tuyến chuẩn GDPT 2018 và quản lý lớp học",
 };
 
 export default function RootLayout({

@@ -29,7 +29,7 @@ export default async function ChangePasswordPage({
 
   const isSuperAdmin =
     scope === "super_admin" || session.user.role === UserRole.SUPER_ADMIN;
-  let brandLabel = isSuperAdmin ? "Quản trị Nền tảng" : "Web Chấm Bài";
+  let brandLabel = isSuperAdmin ? "Quản trị Nền tảng" : "Web Dạy Học";
 
   if (!isSuperAdmin && tenant) {
     const siteSetting = await db.siteSetting.findUnique({
@@ -39,14 +39,22 @@ export default async function ChangePasswordPage({
     brandLabel = siteSetting?.brandName ?? tenant.name;
   }
 
+  const dbUser = await db.user.findUnique({
+    where: { id: session.user.id },
+    select: { passwordHash: true },
+  });
+  const hasExistingPassword = Boolean(dbUser?.passwordHash);
+
   return (
     <AuthShell
       brandLabel={brandLabel}
-      title="Đổi mật khẩu"
+      title={hasExistingPassword ? "Đổi mật khẩu" : "Thiết lập mật khẩu"}
       subtitle={
         session.user.mustChangePassword
           ? "Vui lòng đặt mật khẩu cá nhân mới trước khi tiếp tục."
-          : "Cập nhật mật khẩu mới cho tài khoản của bạn."
+          : hasExistingPassword
+            ? "Cập nhật mật khẩu mới cho tài khoản của bạn."
+            : "Tạo mật khẩu để có thể đăng nhập bằng SĐT ngoài Google."
       }
       footer={
         <div className="flex items-center justify-center gap-3">
@@ -59,6 +67,7 @@ export default async function ChangePasswordPage({
     >
       <ChangePasswordForm
         mustChangePassword={session.user.mustChangePassword}
+        hasExistingPassword={hasExistingPassword}
         scope={scope}
       />
     </AuthShell>

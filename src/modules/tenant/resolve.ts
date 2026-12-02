@@ -2,7 +2,7 @@ import type { PrismaClient } from "@prisma/client";
 import { cookies, headers } from "next/headers";
 import { db } from "@/lib/db";
 
-export const TENANT_COOKIE_NAME = "wcb_tenant";
+export const TENANT_COOKIE_NAME = "wdh_tenant";
 
 export type TenantResolutionSource =
   | "custom_domain"
@@ -134,7 +134,7 @@ export function extractSubdomainSlug(
  * Resolve tenant using 3-tier precedence:
  * 1. Custom domain match (`Tenant.customDomain`)
  * 2. Subdomain slug (`<slug>.localhost` or `<slug>.<baseDomain>`) — never falls back to cookie if an explicit subdomain was present
- * 3. Cookie slug (`wcb_tenant`)
+ * 3. Cookie slug (`wdh_tenant`)
  *
  * Returns inactive tenants (`isActive: false`) so callers can distinguish
  * unavailable workspaces from nonexistent ones.

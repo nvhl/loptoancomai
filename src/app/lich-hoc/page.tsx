@@ -24,7 +24,7 @@ export async function generateMetadata(): Promise<Metadata> {
   const { tenant } = await getActiveTenantFromRequest();
   if (!tenant || !tenant.isActive) {
     return {
-      title: "Thời khóa biểu các lớp — Web Chấm Bài",
+      title: "Thời khóa biểu các lớp — Web Dạy Học",
       description: "Lịch học cố định theo từng khối và lớp học.",
     };
   }

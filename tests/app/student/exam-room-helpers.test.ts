@@ -96,7 +96,7 @@ describe("exam room client pure helpers", () => {
 
   it("parses and compares 2-tier local drafts against server updatedAt", () => {
     expect(getExamDraftStorageKey("co-lan", "att_1")).toBe(
-      "wcb_draft_co-lan_att_1"
+      "wdh_draft_co-lan_att_1"
     );
 
     const serialized = JSON.stringify({

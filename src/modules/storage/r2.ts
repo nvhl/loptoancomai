@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
+  DeleteObjectCommand,
   GetObjectCommand,
   PutObjectCommand,
   S3Client,
@@ -269,4 +270,36 @@ export async function createPresignedDownloadUrlForTenant(
   }
 
   return createPresignedDownloadUrl(key, expiresInSeconds);
+}
+
+/**
+ * Best-effort tenant-scoped R2 object deletion after DB references are removed/replaced.
+ * Never throws so DB transactions or tests without live R2 credentials stay reliable.
+ */
+export async function deleteObjectFromR2BestEffort(
+  tenantId: string,
+  key: string | null | undefined
+): Promise<void> {
+  if (!key || typeof key !== "string") {
+    return;
+  }
+
+  try {
+    const validTenantId = validateTenantId(tenantId);
+    validateSafeObjectKey(key);
+    if (!key.startsWith(`tenants/${validTenantId}/`)) {
+      return;
+    }
+
+    const env = getEnv();
+    const client = createR2Client();
+    await client.send(
+      new DeleteObjectCommand({
+        Bucket: env.R2_BUCKET_NAME,
+        Key: key,
+      })
+    );
+  } catch {
+    // Best-effort cleanup only; ignore missing R2 config or transient network errors
+  }
 }

@@ -90,6 +90,7 @@ describe("auth API routes & multi-domain Google OAuth", () => {
       await db.tenant.deleteMany({ where: { id: { in: createdTenantIds } } });
       createdTenantIds.length = 0;
     }
+    await db.publicRateLimitBucket.deleteMany({});
   });
 
   describe("POST /api/auth/register & POST /api/auth/login", () => {
@@ -945,6 +946,40 @@ describe("auth API routes & multi-domain Google OAuth", () => {
       expect(handoffNoSecretEvilRes.headers.get("location")).toBe(
         "https://webchambai.vn/login?error=google_not_configured"
       );
+    });
+
+    it("rate limits excessive POST /api/auth/login attempts with 429 RATE_LIMITED and Retry-After", async () => {
+      const tenant = await createTenant({
+        slug: "rate-limit-co-mai",
+        name: "Cô Mai Rate Limit",
+        isActive: true,
+      });
+
+      const makeLoginReq = () =>
+        loginPost(
+          new Request(`https://${tenant.slug}.webchambai.vn/api/auth/login`, {
+            method: "POST",
+            headers: {
+              host: `${tenant.slug}.webchambai.vn`,
+              "x-forwarded-for": "203.0.113.55",
+              "content-type": "application/json",
+            },
+            body: JSON.stringify({
+              phone: "0988777666",
+              password: "wrong-password",
+            }),
+          })
+        );
+
+      for (let i = 0; i < 20; i++) {
+        const res = await makeLoginReq();
+        expect(res.status).toBe(401);
+      }
+
+      const blocked = await makeLoginReq();
+      expect(blocked.status).toBe(429);
+      expect(Number(blocked.headers.get("Retry-After"))).toBeGreaterThan(0);
+      expect(await blocked.json()).toMatchObject({ code: "RATE_LIMITED" });
     });
   });
 });

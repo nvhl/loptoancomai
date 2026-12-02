@@ -8,6 +8,7 @@ import {
   type UploadPurpose,
   createPresignedDownloadUrlForTenant,
   createPresignedUpload,
+  deleteObjectFromR2BestEffort,
   validateAndBuildUploadSpec,
 } from "@/modules/storage/r2";
 
@@ -710,6 +711,32 @@ describe("Cloudflare R2 private storage service (Review Focus #4 & #5)", () => {
         /^tenants\/tenantA\/essays\/\d{4}\/\d{2}\/[0-9a-f-]{36}\.jpg$/
       );
       expect(data.uploadUrl).toContain("X-Amz-Signature=");
+    });
+  });
+
+  describe("deleteObjectFromR2BestEffort", () => {
+    it("safely ignores null/invalid/cross-tenant keys and swallows S3 errors", async () => {
+      // Null / blank / traversal / wrong-tenant keys never trigger S3 send or throw
+      await expect(
+        deleteObjectFromR2BestEffort("tenantA", null)
+      ).resolves.toBeUndefined();
+      await expect(
+        deleteObjectFromR2BestEffort("tenantA", "../secret.pdf")
+      ).resolves.toBeUndefined();
+      await expect(
+        deleteObjectFromR2BestEffort(
+          "tenantA",
+          "tenants/tenantB/exams/2026/12/file.pdf"
+        )
+      ).resolves.toBeUndefined();
+
+      // Missing env vars still swallowed safely
+      await expect(
+        deleteObjectFromR2BestEffort(
+          "tenantA",
+          "tenants/tenantA/exams/2026/12/file.pdf"
+        )
+      ).resolves.toBeUndefined();
     });
   });
 });
