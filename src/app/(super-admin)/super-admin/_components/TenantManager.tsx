@@ -358,7 +358,7 @@ export function TenantManager({
 
   return (
     <div className="space-y-6">
-      <section className="grid gap-4 sm:grid-cols-4">
+      <section className="grid grid-cols-2 gap-4 sm:grid-cols-4">
         <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
           <p className="text-xs font-medium text-slate-500">Tổng không gian</p>
           <p className="mt-1 text-2xl font-bold text-slate-900">
@@ -421,7 +421,7 @@ export function TenantManager({
           </div>
         </div>
 
-        <form onSubmit={handleCreateSubmit} className="grid gap-4 sm:grid-cols-2">
+        <form onSubmit={handleCreateSubmit} className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div>
             <label
               htmlFor="create-name"
@@ -684,7 +684,7 @@ export function TenantManager({
 
                   {isEditing ? (
                     <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-4">
-                      <div className="grid gap-3 sm:grid-cols-2">
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                         <div>
                           <label
                             htmlFor={`edit-name-${tenant.id}`}
@@ -767,8 +767,8 @@ export function TenantManager({
                     </div>
                   ) : null}
 
-                  <div className="mt-4 grid gap-3 border-t border-slate-100 pt-4 sm:grid-cols-2">
-                    <div className="space-y-2">
+                  <div className="mt-4 grid grid-cols-1 gap-3 border-t border-slate-100 pt-4 sm:grid-cols-2">
+                    <div className="min-w-0 space-y-2">
                       <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
                         Liên kết truy cập nhanh
                       </p>
@@ -875,7 +875,7 @@ export function TenantManager({
                       ) : null}
                     </div>
 
-                    <div className="space-y-2">
+                    <div className="min-w-0 space-y-2">
                       <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
                         Tài khoản Giáo viên
                       </p>

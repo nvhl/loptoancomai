@@ -64,12 +64,12 @@ export function AdminShellFrame({
       </header>
 
       {isGradingWorkspace ? (
-        <main className="mx-auto max-w-[1600px] px-4 py-4 sm:px-6">
+        <main className="mx-auto min-w-0 max-w-[1600px] px-4 py-4 sm:px-6">
           {children}
         </main>
       ) : (
-        <div className="mx-auto grid max-w-6xl gap-6 px-4 py-6 sm:px-6 md:grid-cols-[232px_1fr]">
-          <aside className="h-fit rounded-xl border border-[#E4E3DD] bg-[#F2F0EA] p-2">
+        <div className="mx-auto grid max-w-6xl grid-cols-1 gap-6 px-4 py-6 sm:px-6 md:grid-cols-[232px_minmax(0,1fr)]">
+          <aside className="min-w-0 h-fit rounded-xl border border-[#E4E3DD] bg-[#F2F0EA] p-2">
             <AdminSidebarNav />
           </aside>
 

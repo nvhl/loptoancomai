@@ -59,12 +59,16 @@ export function SessionRollCallBoard({
 
   const mutationSeqRef = useRef(0);
   const mutationQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const activeSessionIdRef = useRef(session.id);
+  activeSessionIdRef.current = session.id;
 
   useEffect(() => {
     setSessionNoteDraft(session.note ?? "");
   }, [session.id, session.note]);
 
   useEffect(() => {
+    // Invalidate any in-flight mutation responses belonging to a previously open session.
+    mutationSeqRef.current += 1;
     setOptimisticOverrides({});
     setPendingStudentIds([]);
     setEditingNoteStudentId(null);
@@ -149,7 +153,10 @@ export function SessionRollCallBoard({
         }
 
         const data = (await res.json()) as { session: SessionDetailDto };
-        if (seq === mutationSeqRef.current) {
+        if (
+          seq === mutationSeqRef.current &&
+          activeSessionIdRef.current === targetSessionId
+        ) {
           setOptimisticOverrides({});
           onSessionUpdated(data.session);
         }
@@ -194,34 +201,48 @@ export function SessionRollCallBoard({
     note?: string | null;
   }) {
     if (savingMeta) return;
+    const targetSessionId = session.id;
     const seq = ++mutationSeqRef.current;
     setErrorMessage(null);
     setSavingMeta(true);
 
-    try {
-      const res = await fetch(`/api/admin/attendance/sessions/${session.id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      if (!res.ok) {
-        setErrorMessage(
-          await extractApiError(res, "Không thể cập nhật thông tin buổi học.")
+    mutationQueueRef.current = mutationQueueRef.current.then(async () => {
+      try {
+        const res = await fetch(
+          `/api/admin/attendance/sessions/${targetSessionId}`,
+          {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload),
+          }
         );
-        return;
+        if (!res.ok) {
+          setErrorMessage(
+            await extractApiError(
+              res,
+              "Không thể cập nhật thông tin buổi học."
+            )
+          );
+          return;
+        }
+        const data = (await res.json()) as { session: SessionDetailDto };
+        if (
+          seq === mutationSeqRef.current &&
+          activeSessionIdRef.current === targetSessionId
+        ) {
+          setOptimisticOverrides({});
+          onSessionUpdated(data.session);
+        }
+      } catch (err) {
+        setErrorMessage(
+          err instanceof Error ? err.message : "Lỗi cập nhật thông tin buổi học."
+        );
+      } finally {
+        setSavingMeta(false);
       }
-      const data = (await res.json()) as { session: SessionDetailDto };
-      if (seq === mutationSeqRef.current) {
-        setOptimisticOverrides({});
-        onSessionUpdated(data.session);
-      }
-    } catch (err) {
-      setErrorMessage(
-        err instanceof Error ? err.message : "Lỗi cập nhật thông tin buổi học."
-      );
-    } finally {
-      setSavingMeta(false);
-    }
+    });
+
+    await mutationQueueRef.current;
   }
 
   async function handleChangeMakeupLesson(lessonId: string) {

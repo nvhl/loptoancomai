@@ -235,7 +235,7 @@ export function PublicTrialExamWorkspace({ exam, brand }: PublicTrialExamProps) 
         </div>
       </header>
 
-      <main className="mx-auto grid max-w-7xl gap-6 p-4 lg:grid-cols-[1.15fr_0.85fr] lg:p-6">
+      <main className="mx-auto grid max-w-7xl grid-cols-1 gap-6 p-4 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)] lg:p-6">
         {/* Left: Exam PDF */}
         <section
           className={`${
