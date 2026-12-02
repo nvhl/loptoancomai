@@ -8,7 +8,16 @@
     "start": "next start",
     "test": "vitest run",
     "db:local": "tsx scripts/dev-db.ts",
-    "db:seed:teachers": "tsx scripts/seed-production-tenants.ts"
+    "db:seed:teachers": "tsx scripts/seed-production-tenants.ts",
+    "qa:e2e": "playwright test",
+    "qa:e2e:functional": "playwright test e2e/functional",
+    "qa:e2e:security": "playwright test e2e/security",
+    "qa:e2e:ui": "playwright test e2e/ui-ux",
+    "qa:security": "vitest run tests/security",
+    "qa:load": "tsx scripts/qa-load-benchmark.ts",
+    "qa:smoke:r2": "tsx scripts/qa-smoke-r2-real.ts",
+    "qa:docker": "tsx scripts/qa-docker-dr-drill.ts",
+    "qa:all": "npx tsc --noEmit && npm test && npm run build && npm run qa:e2e"
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"
@@ -28,8 +37,10 @@
     "zod": "^3.24.0"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
     "@electric-sql/pglite": "^0.6.1",
     "@electric-sql/pglite-socket": "^0.3.1",
+    "@playwright/test": "1.65.0",
     "@tailwindcss/postcss": "^4.0.0",
     "@types/bcryptjs": "^2.4.6",
     "@types/node": "^22.0.0",
