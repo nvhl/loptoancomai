@@ -379,6 +379,9 @@ export async function getTeacherExamProgressMatrix(
         BOOL_OR(att."status" = 'WAITING_ESSAY'::"AttemptStatus") AS "hasWaitingEssay",
         MAX(COALESCE(att."submittedAt", att."startedAt")) AS "latestAt"
       FROM "ExamAttempt" att
+      INNER JOIN "Exam" e
+        ON e.id = att."examId"
+       AND e."tenantId" = ${tenantId}
       WHERE att."examId" IN (${Prisma.join(examIds)})
         AND att."status" IN (
           'GRADED'::"AttemptStatus",

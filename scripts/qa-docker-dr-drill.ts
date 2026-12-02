@@ -316,6 +316,9 @@ function escapeSqlLiteral(val: unknown, udtName: string): string {
     return Number.isFinite(val) ? String(val) : "NULL";
   }
   if (val instanceof Date) {
+    if (udtName === "timestamp") {
+      return `'${val.toISOString().replace("T", " ").replace("Z", "")}'::timestamp`;
+    }
     return `'${val.toISOString()}'::timestamptz`;
   }
   if (udtName === "jsonb" || udtName === "json") {
@@ -327,6 +330,13 @@ function escapeSqlLiteral(val: unknown, udtName: string): string {
     return `'${serialized}'::jsonb`;
   }
   const escaped = String(val).replace(/'/g, "''");
+  if (
+    udtName === "timestamp" ||
+    udtName === "timestamptz" ||
+    udtName === "date"
+  ) {
+    return `'${escaped}'::${udtName}`;
+  }
   return `'${escaped}'`;
 }
 
@@ -334,8 +344,9 @@ async function dumpSchemaAndDataToSqlGz(
   client: PgClientLike,
   archivePath: string
 ): Promise<void> {
+  await client.query("SET TIME ZONE 'UTC'");
   const chunks: string[] = [];
-  chunks.push("-- WebDayHoc Logical PG16 DR Backup\nBEGIN;\n");
+  chunks.push("-- WebDayHoc Logical PG16 DR Backup\nBEGIN;\nSET TIME ZONE 'UTC';\n");
 
   const migrationsDir = path.resolve(process.cwd(), "prisma/migrations");
   const migrationDirs = readdirSync(migrationsDir, { withFileTypes: true })
@@ -367,8 +378,25 @@ async function dumpSchemaAndDataToSqlGz(
       throw new Error(`Missing table "${table}" in source DB metadata.`);
     }
 
+    // Format temporal columns directly in PostgreSQL so Node/host local timezone
+    // never shifts TIMESTAMP WITHOUT TIME ZONE (OID 1114) values during dump/restore.
+    const selectExprs = colMeta.rows
+      .map((c) => {
+        if (c.udt_name === "timestamp") {
+          return `to_char("${c.column_name}", 'YYYY-MM-DD HH24:MI:SS.US') AS "${c.column_name}"`;
+        }
+        if (c.udt_name === "timestamptz") {
+          return `to_char("${c.column_name}" AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS.US"+00"') AS "${c.column_name}"`;
+        }
+        if (c.udt_name === "date") {
+          return `to_char("${c.column_name}", 'YYYY-MM-DD') AS "${c.column_name}"`;
+        }
+        return `"${c.column_name}"`;
+      })
+      .join(", ");
+
     const rowRes = await client.query<Record<string, unknown>>(
-      `SELECT * FROM "${table}"`
+      `SELECT ${selectExprs} FROM "${table}"`
     );
     if (rowRes.rows.length === 0) {
       continue;
@@ -503,6 +531,14 @@ async function runNativePg16DrDrill(): Promise<void> {
     const sourceClient = getTypedPgClient(pg, "source_db");
     await sourceClient.connect();
     const sourceCounts = await readTableCounts(sourceClient);
+    const sourceTenantTimestamps = await sourceClient.query<{
+      slug: string;
+      ts: string;
+    }>(
+      `SELECT slug, to_char("createdAt", 'YYYY-MM-DD HH24:MI:SS.US') AS ts
+       FROM "Tenant"
+       ORDER BY slug ASC`
+    );
 
     if (pgDumpBin && psqlBin) {
       console.log("[qa-docker-dr] Using host pg_dump | gzip -> gunzip | psql for DR drill...");
@@ -575,13 +611,33 @@ async function runNativePg16DrDrill(): Promise<void> {
     const restoreVerifyClient = getTypedPgClient(pg, "restore_db");
     await restoreVerifyClient.connect();
     let restoredCounts: Record<string, number>;
+    let restoredTenantTimestamps: Array<{ slug: string; ts: string }>;
     try {
       restoredCounts = await readTableCounts(restoreVerifyClient);
+      const tsRes = await restoreVerifyClient.query<{
+        slug: string;
+        ts: string;
+      }>(
+        `SELECT slug, to_char("createdAt", 'YYYY-MM-DD HH24:MI:SS.US') AS ts
+         FROM "Tenant"
+         ORDER BY slug ASC`
+      );
+      restoredTenantTimestamps = tsRes.rows;
     } finally {
       await restoreVerifyClient.end();
     }
 
     assertCountsMatch(sourceCounts, restoredCounts);
+    if (
+      JSON.stringify(sourceTenantTimestamps.rows) !==
+      JSON.stringify(restoredTenantTimestamps)
+    ) {
+      throw new Error(
+        `DR timestamp mismatch on Tenant.createdAt: source=${JSON.stringify(
+          sourceTenantTimestamps.rows
+        )} restored=${JSON.stringify(restoredTenantTimestamps)}`
+      );
+    }
 
     // Cross-check restored production tenant data via PrismaClient
     const restorePrisma = new PrismaClient({
@@ -633,6 +689,8 @@ async function runDockerComposeDrDrill(): Promise<void> {
     POSTGRES_DB: process.env.POSTGRES_DB || "webdayhoc",
     SESSION_SECRET: process.env.SESSION_SECRET || DR_SESSION_SECRET,
     APP_URL: process.env.APP_URL || "http://127.0.0.1:3000",
+    BASE_DOMAIN: "webdayhoc.vn",
+    CADDY_ASK_SECRET: "",
     R2_ACCOUNT_ID: process.env.R2_ACCOUNT_ID || "dummy",
     R2_ACCESS_KEY_ID: process.env.R2_ACCESS_KEY_ID || "dummy",
     R2_SECRET_ACCESS_KEY: process.env.R2_SECRET_ACCESS_KEY || "dummy",
@@ -689,19 +747,32 @@ async function runDockerComposeDrDrill(): Promise<void> {
       ],
       { env: envFlags }
     );
+    const caddyChecks: Array<{ domain: string; expectedStatus: number }> = [
+      { domain: "webdayhoc.vn", expectedStatus: 200 },
+      { domain: "www.webdayhoc.vn", expectedStatus: 200 },
+      { domain: "loptoancomai.webdayhoc.vn", expectedStatus: 200 },
+      { domain: "loptoancokimnga.webdayhoc.vn", expectedStatus: 200 },
+      { domain: "unknown-xyz.webdayhoc.vn", expectedStatus: 403 },
+      { domain: "unauthorized.example.com", expectedStatus: 403 },
+      { domain: "127.0.0.1", expectedStatus: 400 },
+    ];
+    const verifyCaddyScript = `
+      (async () => {
+        const checks = ${JSON.stringify(caddyChecks)};
+        for (const c of checks) {
+          const res = await fetch("http://127.0.0.1:3000/api/internal/caddy-ask?domain=" + encodeURIComponent(c.domain));
+          if (res.status !== c.expectedStatus) {
+            console.error("caddy-ask mismatch", c.domain, res.status, "expected", c.expectedStatus);
+            process.exit(1);
+          }
+        }
+      })().catch((err) => { console.error(err); process.exit(1); });
+    `;
     await execFileAsync(
       "docker",
-      [
-        "compose",
-        "exec",
-        "-T",
-        "web",
-        "wget",
-        "-qO-",
-        "http://127.0.0.1:3000/api/internal/caddy-ask?domain=loptoancomai",
-      ],
+      ["compose", "exec", "-T", "web", "node", "-e", verifyCaddyScript],
       { env: envFlags }
-    ).catch(() => undefined);
+    );
 
     // pg_dump | gzip -> restore into dr_restore DB inside db container
     const dbUser = envFlags.POSTGRES_USER;

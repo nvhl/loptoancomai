@@ -8,7 +8,6 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import http from "node:http";
 import { createConnection, createServer } from "node:net";
 import os from "node:os";
 import path from "node:path";
@@ -331,8 +330,7 @@ async function readProcessRssBytes(pid: number): Promise<number> {
   throw new Error(`Unable to read process RSS for PID ${pid}`);
 }
 
-async function httpRequestWithPool(
-  _agent: http.Agent,
+async function httpRequest(
   targetUrl: URL,
   options: {
     method: "GET" | "POST" | "PATCH";
@@ -735,12 +733,6 @@ async function main(): Promise<void> {
   const prisma = new PrismaClient({
     datasources: { db: { url: pgHandle.baseDbUrl } },
   });
-  const poolAgent = new http.Agent({
-    keepAlive: true,
-    maxSockets: 128,
-    maxFreeSockets: 128,
-    timeout: 30_000,
-  });
   const targetUrl = new URL(serverHandle.appUrl);
 
   let allPassed = false;
@@ -1100,20 +1092,20 @@ async function main(): Promise<void> {
     // Pre-warm worker pools and route modules before Step 1 (no test rows mutated)
     await Promise.all([
       ...Array.from({ length: 48 }, () =>
-        httpRequestWithPool(poolAgent, targetUrl, {
+        httpRequest(targetUrl, {
           method: "GET",
           path: "/api/health",
         })
       ),
       ...Array.from({ length: workerCount * 2 }, () =>
-        httpRequestWithPool(poolAgent, targetUrl, {
+        httpRequest(targetUrl, {
           method: "GET",
           path: "/admin",
           cookie: teacherCookie,
         })
       ),
       ...Array.from({ length: workerCount * 2 }, () =>
-        httpRequestWithPool(poolAgent, targetUrl, {
+        httpRequest(targetUrl, {
           method: "POST",
           path: "/api/student/exams/qa-warmup-nonexistent/attempts",
           cookie: students[0].cookieHeader,
@@ -1121,7 +1113,7 @@ async function main(): Promise<void> {
         })
       ),
       ...Array.from({ length: workerCount * 2 }, () =>
-        httpRequestWithPool(poolAgent, targetUrl, {
+        httpRequest(targetUrl, {
           method: "PATCH",
           path: "/api/student/attempts/qa-warmup-nonexistent/draft",
           cookie: students[0].cookieHeader,
@@ -1139,7 +1131,7 @@ async function main(): Promise<void> {
       students.map(async (stu, idx) => {
         const delayMs = (idx / STUDENT_COUNT) * step1RampMs;
         if (delayMs > 0) await sleep(delayMs);
-        const res = await httpRequestWithPool(poolAgent, targetUrl, {
+        const res = await httpRequest(targetUrl, {
           method: "POST",
           path: `/api/student/exams/${activeExam.id}/attempts`,
           cookie: stu.cookieHeader,
@@ -1210,7 +1202,7 @@ async function main(): Promise<void> {
     const draftPromises = students.map(async (stu, idx) => {
       // Spread within 3s (~167 req/s — 15x denser than the real 45s auto-sync interval)
       await sleep((idx / STUDENT_COUNT) * 3_000);
-      return httpRequestWithPool(poolAgent, targetUrl, {
+      return httpRequest(targetUrl, {
         method: "PATCH",
         path: `/api/student/attempts/${stu.attemptId}/draft`,
         cookie: stu.cookieHeader,
@@ -1220,7 +1212,7 @@ async function main(): Promise<void> {
 
     const teacherPromises = Array.from({ length: TEACHER_READ_COUNT }, async (_, idx) => {
       await sleep((idx / TEACHER_READ_COUNT) * 3_000);
-      const res = await httpRequestWithPool(poolAgent, targetUrl, {
+      const res = await httpRequest(targetUrl, {
         method: "GET",
         path: "/admin",
         cookie: teacherCookie,
@@ -1278,7 +1270,7 @@ async function main(): Promise<void> {
       students.map(async (stu) => {
         const jitterMs = Math.random() * 8_000;
         await sleep(jitterMs);
-        return httpRequestWithPool(poolAgent, targetUrl, {
+        return httpRequest(targetUrl, {
           method: "POST",
           path: `/api/student/attempts/${stu.attemptId}/submit`,
           cookie: stu.cookieHeader,
@@ -1358,7 +1350,7 @@ async function main(): Promise<void> {
     const qrActors = students.slice(0, QR_INVOICE_COUNT);
     const step4Results = await Promise.all(
       qrActors.map((stu) =>
-        httpRequestWithPool(poolAgent, targetUrl, {
+        httpRequest(targetUrl, {
           method: "POST",
           path: `/api/student/tuition/invoices/${stu.invoiceId}/qr`,
           cookie: stu.cookieHeader,
@@ -1434,7 +1426,7 @@ async function main(): Promise<void> {
     let matrixExams = 0;
 
     for (let run = 0; run < MATRIX_SAMPLE_RUNS; run += 1) {
-      const res = await httpRequestWithPool(poolAgent, targetUrl, {
+      const res = await httpRequest(targetUrl, {
         method: "GET",
         path: `/api/admin/reports/matrix?courseId=${encodeURIComponent(course.id)}`,
         cookie: teacherCookie,
@@ -1452,7 +1444,7 @@ async function main(): Promise<void> {
       if (sampleRss > rssPeakBytes) rssPeakBytes = sampleRss;
     }
 
-    const excelRes = await httpRequestWithPool(poolAgent, targetUrl, {
+    const excelRes = await httpRequest(targetUrl, {
       method: "GET",
       path: `/api/admin/reports/matrix/export-excel?courseId=${encodeURIComponent(course.id)}`,
       cookie: teacherCookie,
@@ -1541,7 +1533,6 @@ async function main(): Promise<void> {
     console.log(`[qa-load] Wrote benchmark report to ${outPath}`);
     console.log(`[qa-load] OVERALL RESULT: ${allPassed ? "ALL 5 SLAs PASSED" : "SLA FAILURE"}`);
   } finally {
-    poolAgent.destroy();
     await prisma.tenant
       .deleteMany({ where: { slug: LOAD_TENANT_SLUG } })
       .catch((err) => {

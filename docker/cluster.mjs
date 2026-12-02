@@ -29,7 +29,12 @@ const serverPath = resolveStandaloneServerPath();
 if (workerCount <= 1 || !cluster.isPrimary) {
   if (!cluster.isPrimary) {
     // Ensure worker exits immediately if primary dies unexpectedly (including Windows TerminateProcess)
-    process.on("disconnect", () => process.exit(0));
+    // while allowing graceful primary-initiated disconnect/SIGTERM drain.
+    process.on("disconnect", () => {
+      if (!cluster.worker?.exitedAfterDisconnect) {
+        process.exit(0);
+      }
+    });
   }
   require(serverPath);
 } else {

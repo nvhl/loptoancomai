@@ -671,102 +671,102 @@ export async function startOrResumeExamAttempt(
   const candidateId = `att_${randomUUID().replace(/-/g, "")}`;
 
   type CteAttemptRow = SelectedAttemptSessionRow & { source: string };
-  const cteRows = await database.$queryRaw<CteAttemptRow[]>`
-    WITH
-      _lock AS (
-        SELECT pg_advisory_xact_lock(hashtext(${lockKey})::bigint) AS locked
-      ),
-      existing AS (
-        SELECT
-          a.id,
-          a."examId",
-          a."classGroupId",
-          a.status,
-          a."startedAt",
-          a."mcqDeadlineAt",
-          a."essayDeadlineAt",
-          a."mcqLockedAt",
-          a."submittedAt",
-          a."updatedAt",
-          a."answersJson",
-          a."essayPhotoKeysJson",
-          a."autoScore",
-          a."essayScore",
-          a."totalScore",
-          a."tabSwitchCount"
-        FROM "ExamAttempt" a
-        CROSS JOIN _lock
-        WHERE a."examId" = ${exam.id}
-          AND a."userId" = ${studentId}
-        ORDER BY a."startedAt" DESC, a."createdAt" DESC
-      ),
-      ins AS (
-        INSERT INTO "ExamAttempt" (
-          id,
-          "examId",
-          "userId",
-          "classGroupId",
-          status,
-          "startedAt",
-          "mcqDeadlineAt",
-          "essayDeadlineAt",
-          "answersJson",
-          "tabSwitchCount",
-          "createdAt",
-          "updatedAt"
-        )
-        SELECT
-          ${candidateId},
-          ${exam.id},
-          ${studentId},
-          ${targetClassGroupId},
-          'IN_PROGRESS'::"AttemptStatus",
-          ${now},
-          ${mcqDeadlineAt},
-          ${essayDeadlineAt},
-          '{}'::jsonb,
-          0,
-          ${now},
-          ${now}
-        FROM _lock
-        WHERE ${canCreateDirectly}
-          AND NOT EXISTS (
-            SELECT 1 FROM existing
-            WHERE status IN (
-              'IN_PROGRESS'::"AttemptStatus",
-              'MCQ_LOCKED_UPLOADING_ESSAY'::"AttemptStatus"
-            )
+  // Batch $transaction runs pg_advisory_xact_lock BEFORE the CTE in one Prisma IPC call,
+  // guaranteeing Statement 2 acquires a fresh READ COMMITTED MVCC snapshot post-lock.
+  const [, cteRows] = await database.$transaction([
+    database.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey})::bigint)`,
+    database.$queryRaw<CteAttemptRow[]>`
+      WITH
+        existing AS (
+          SELECT
+            a.id,
+            a."examId",
+            a."classGroupId",
+            a.status,
+            a."startedAt",
+            a."mcqDeadlineAt",
+            a."essayDeadlineAt",
+            a."mcqLockedAt",
+            a."submittedAt",
+            a."updatedAt",
+            a."answersJson",
+            a."essayPhotoKeysJson",
+            a."autoScore",
+            a."essayScore",
+            a."totalScore",
+            a."tabSwitchCount"
+          FROM "ExamAttempt" a
+          WHERE a."examId" = ${exam.id}
+            AND a."userId" = ${studentId}
+          ORDER BY a."startedAt" DESC, a."createdAt" DESC
+        ),
+        ins AS (
+          INSERT INTO "ExamAttempt" (
+            id,
+            "examId",
+            "userId",
+            "classGroupId",
+            status,
+            "startedAt",
+            "mcqDeadlineAt",
+            "essayDeadlineAt",
+            "answersJson",
+            "tabSwitchCount",
+            "createdAt",
+            "updatedAt"
           )
-          AND (
-            SELECT COUNT(*) FROM existing
-            WHERE status IN (
-              'SUBMITTED'::"AttemptStatus",
-              'WAITING_ESSAY'::"AttemptStatus",
-              'GRADED'::"AttemptStatus"
+          SELECT
+            ${candidateId},
+            ${exam.id},
+            ${studentId},
+            ${targetClassGroupId},
+            'IN_PROGRESS'::"AttemptStatus",
+            ${now},
+            ${mcqDeadlineAt},
+            ${essayDeadlineAt},
+            '{}'::jsonb,
+            0,
+            ${now},
+            ${now}
+          WHERE ${canCreateDirectly}
+            AND NOT EXISTS (
+              SELECT 1 FROM existing
+              WHERE status IN (
+                'IN_PROGRESS'::"AttemptStatus",
+                'MCQ_LOCKED_UPLOADING_ESSAY'::"AttemptStatus"
+              )
             )
-          ) < ${exam.maxAttempts}
-        RETURNING
-          id,
-          "examId",
-          "classGroupId",
-          status,
-          "startedAt",
-          "mcqDeadlineAt",
-          "essayDeadlineAt",
-          "mcqLockedAt",
-          "submittedAt",
-          "updatedAt",
-          "answersJson",
-          "essayPhotoKeysJson",
-          "autoScore",
-          "essayScore",
-          "totalScore",
-          "tabSwitchCount"
-      )
-    SELECT 'CREATED' AS source, ins.* FROM ins
-    UNION ALL
-    SELECT 'EXISTING' AS source, existing.* FROM existing
-  `;
+            AND (
+              SELECT COUNT(*) FROM existing
+              WHERE status IN (
+                'SUBMITTED'::"AttemptStatus",
+                'WAITING_ESSAY'::"AttemptStatus",
+                'GRADED'::"AttemptStatus"
+              )
+            ) < ${exam.maxAttempts}
+          RETURNING
+            id,
+            "examId",
+            "classGroupId",
+            status,
+            "startedAt",
+            "mcqDeadlineAt",
+            "essayDeadlineAt",
+            "mcqLockedAt",
+            "submittedAt",
+            "updatedAt",
+            "answersJson",
+            "essayPhotoKeysJson",
+            "autoScore",
+            "essayScore",
+            "totalScore",
+            "tabSwitchCount"
+        )
+      SELECT 'CREATED' AS source, ins.* FROM ins
+      UNION ALL
+      SELECT 'EXISTING' AS source, existing.* FROM existing
+    `,
+  ]);
 
   const createdFast = cteRows.find((r) => r.source === "CREATED");
   if (createdFast) {
@@ -780,7 +780,9 @@ export async function startOrResumeExamAttempt(
     });
   }
 
-  const existingRows = cteRows.filter((r) => r.source === "EXISTING");
+  const existingRows: SelectedAttemptSessionRow[] = cteRows.filter(
+    (r) => r.source === "EXISTING"
+  );
   const hasExpiredOrphan =
     exam.mode === ExamMode.TIMED_EXAM &&
     existingRows.some((row) => {
@@ -794,22 +796,22 @@ export async function startOrResumeExamAttempt(
       );
     });
 
-  const existingOpen = existingRows.find((r) => OPEN_STATUS_SET.has(r.status));
+  const existingOpen =
+    existingRows.find((row) => OPEN_STATUS_SET.has(row.status)) ?? null;
   const shouldAutoLockFast =
-    Boolean(existingOpen) &&
-    existingOpen!.status === AttemptStatus.IN_PROGRESS &&
-    existingOpen!.mcqDeadlineAt !== null &&
-    existingOpen!.essayDeadlineAt !== null &&
+    existingOpen !== null &&
+    existingOpen.status === AttemptStatus.IN_PROGRESS &&
+    existingOpen.mcqDeadlineAt !== null &&
+    existingOpen.essayDeadlineAt !== null &&
     now.getTime() >
-      existingOpen!.mcqDeadlineAt.getTime() + AUTO_SUBMIT_SERVER_GRACE_MS &&
+      existingOpen.mcqDeadlineAt.getTime() + AUTO_SUBMIT_SERVER_GRACE_MS &&
     hasPart4 &&
     exam.essayUploadGraceMinutes > 0;
 
   if (!hasExpiredOrphan && !shouldAutoLockFast) {
-    const existingFinishedCount = existingRows.filter((r) =>
-      FINISHED_STATUS_SET.has(r.status)
+    const existingFinishedCount = existingRows.filter((row) =>
+      FINISHED_STATUS_SET.has(row.status)
     ).length;
-
     if (existingOpen) {
       return buildAttemptSessionDto(tenantId, existingOpen, exam, {
         isResumed: true,

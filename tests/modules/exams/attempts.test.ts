@@ -578,6 +578,27 @@ describe("exam attempts lifecycle, deadlines, draft sync & orphan finalizer", ()
         where: { examId: trialExam.id, userId: student.id },
       });
       expect(count).toBe(1);
+
+      // Verify a 5-way concurrent burst for another student also converges to 1 row
+      const burstStudent = await createUser({ tenantId: tenant.id });
+      const burstResults = await Promise.all(
+        Array.from({ length: 5 }, () =>
+          startOrResumeExamAttempt(db, {
+            tenantId: tenant.id,
+            userId: burstStudent.id,
+            examId: trialExam.id,
+            now,
+          })
+        )
+      );
+      const uniqueIds = new Set(burstResults.map((r) => r.id));
+      expect(uniqueIds.size).toBe(1);
+      expect(burstResults.filter((r) => !r.isResumed)).toHaveLength(1);
+      expect(burstResults.filter((r) => r.isResumed)).toHaveLength(4);
+      const burstCount = await db.examAttempt.count({
+        where: { examId: trialExam.id, userId: burstStudent.id },
+      });
+      expect(burstCount).toBe(1);
     });
 
     it("rejects unpublished exams, locked chapters, and hidden class overrides", async () => {
