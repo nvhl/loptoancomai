@@ -492,7 +492,11 @@ function normalizeTeacherCommentInput(raw: unknown): string | null {
       "INVALID_TEACHER_COMMENT"
     );
   }
-  const trimmed = raw.trim();
+  // Strip HTML tags & ASCII control chars while preserving math inequalities like "x < 5".
+  const trimmed = raw
+    .replace(/<\/?[a-zA-Z][^>]*>/g, "")
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "")
+    .trim();
   if (trimmed.length === 0) {
     return null;
   }

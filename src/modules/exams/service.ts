@@ -582,6 +582,7 @@ export function validateExamR2Key(
     rawKey !== rawKey.trim() ||
     CONTROL_OR_SPACE_REGEX.test(rawKey) ||
     rawKey.includes("\\") ||
+    rawKey.includes("%") ||
     Buffer.byteLength(rawKey, "utf8") > MAX_R2_KEY_BYTES
   ) {
     throw new ExamValidationError(
@@ -1371,10 +1372,10 @@ export async function updateExam(
     });
 
     if (staleExamPdfKey) {
-      void deleteObjectFromR2BestEffort(tenantId, staleExamPdfKey);
+      await deleteObjectFromR2BestEffort(tenantId, staleExamPdfKey);
     }
     if (staleSolutionPdfKey) {
-      void deleteObjectFromR2BestEffort(tenantId, staleSolutionPdfKey);
+      await deleteObjectFromR2BestEffort(tenantId, staleSolutionPdfKey);
     }
 
     return mapTeacherExamRecord(updated);
@@ -1420,9 +1421,9 @@ export async function deleteExam(
     );
   }
 
-  void deleteObjectFromR2BestEffort(tenantId, existing.examPdfKey);
+  await deleteObjectFromR2BestEffort(tenantId, existing.examPdfKey);
   if (existing.solutionPdfKey) {
-    void deleteObjectFromR2BestEffort(tenantId, existing.solutionPdfKey);
+    await deleteObjectFromR2BestEffort(tenantId, existing.solutionPdfKey);
   }
 
   return { id: examId, deleted: true };

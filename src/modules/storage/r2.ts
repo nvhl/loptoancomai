@@ -119,7 +119,8 @@ function validateSafeObjectKey(key: string): void {
     key.length === 0 ||
     key !== key.trim() ||
     key.includes("\\") ||
-    key.includes("\0")
+    key.includes("\0") ||
+    key.includes("%")
   ) {
     throw new StorageValidationError("Khóa tệp không hợp lệ.", 400);
   }

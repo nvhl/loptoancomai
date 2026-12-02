@@ -1,18 +1,53 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { db } from "@/lib/db";
 import { getCurrentTenantSession } from "@/modules/auth/cookies";
+import { readCookieFromHeader } from "@/modules/auth/http";
+import {
+  type AuthenticatedSession,
+  validateSessionToken,
+} from "@/modules/auth/session";
 import {
   StorageValidationError,
   UPLOAD_PURPOSES,
   createPresignedUpload,
 } from "@/modules/storage/r2";
-import { resolveTenantFromRequest } from "@/modules/tenant/resolve";
+import {
+  type ResolvedTenant,
+  resolveTenantFromRequest,
+} from "@/modules/tenant/resolve";
 
 const presignRequestSchema = z.object({
   purpose: z.enum(UPLOAD_PURPOSES),
   contentType: z.string().trim().min(1),
   contentLength: z.number().int().positive(),
 });
+
+async function resolveSessionForPresign(
+  request: Request,
+  tenant: ResolvedTenant
+): Promise<AuthenticatedSession | null> {
+  const cookieHeader = request.headers.get("cookie");
+  if (cookieHeader) {
+    const cookieName = `wdh_session_${tenant.slug.trim().toLowerCase()}`;
+    const token = readCookieFromHeader(cookieHeader, cookieName);
+    if (token) {
+      return validateSessionToken(db, token, { expectedTenantId: tenant.id });
+    }
+  }
+
+  try {
+    return await getCurrentTenantSession(tenant);
+  } catch (error) {
+    const isOutsideRequestScope =
+      error instanceof Error &&
+      error.message.includes("outside a request scope");
+    if (isOutsideRequestScope) {
+      return null;
+    }
+    throw error;
+  }
+}
 
 export async function POST(request: Request) {
   const { tenant } = await resolveTenantFromRequest(request);
@@ -30,9 +65,16 @@ export async function POST(request: Request) {
     );
   }
 
-  const session = await getCurrentTenantSession(tenant);
+  const session = await resolveSessionForPresign(request, tenant);
   if (!session) {
     return NextResponse.json({ error: "Chưa đăng nhập." }, { status: 401 });
+  }
+
+  if (session.user.tenantId === null || session.user.tenantId !== tenant.id) {
+    return NextResponse.json(
+      { error: "Bạn không có quyền tải tệp vào không gian khác." },
+      { status: 403 }
+    );
   }
 
   if (session.user.mustChangePassword || session.user.phone === null) {

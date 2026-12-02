@@ -55,7 +55,7 @@ export async function PATCH(
   request: Request,
   context: { params: Promise<{ id: string }> }
 ) {
-  const guard = await requireSuperAdminApiSession();
+  const guard = await requireSuperAdminApiSession(request);
   if (guard.errorResponse) {
     return guard.errorResponse;
   }

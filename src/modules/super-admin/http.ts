@@ -1,16 +1,50 @@
 import { NextResponse } from "next/server";
 import { UserRole } from "@prisma/client";
 import { ZodError } from "zod";
-import { getCurrentSuperSession } from "@/modules/auth/cookies";
+import { db } from "@/lib/db";
+import {
+  SUPER_SESSION_COOKIE_NAME,
+  getCurrentSuperSession,
+} from "@/modules/auth/cookies";
+import { readCookieFromHeader } from "@/modules/auth/http";
 import { InvalidPhoneError } from "@/modules/auth/phone";
-import type { AuthenticatedSession } from "@/modules/auth/session";
+import {
+  type AuthenticatedSession,
+  validateSessionToken,
+} from "@/modules/auth/session";
 import { SuperAdminError } from "@/modules/super-admin/service";
 
-export async function requireSuperAdminApiSession(): Promise<
+async function resolveSuperSessionFromApiRequest(
+  request?: Request
+): Promise<AuthenticatedSession | null> {
+  if (request) {
+    const token = readCookieFromHeader(
+      request.headers.get("cookie"),
+      SUPER_SESSION_COOKIE_NAME
+    );
+    if (token) {
+      return validateSessionToken(db, token, { expectedTenantId: null });
+    }
+  }
+
+  try {
+    return await getCurrentSuperSession();
+  } catch (error) {
+    const isOutsideRequestScope =
+      error instanceof Error &&
+      error.message.includes("outside a request scope");
+    if (isOutsideRequestScope) {
+      return null;
+    }
+    throw error;
+  }
+}
+
+export async function requireSuperAdminApiSession(request?: Request): Promise<
   | { session: AuthenticatedSession; errorResponse?: undefined }
   | { session?: undefined; errorResponse: NextResponse }
 > {
-  const session = await getCurrentSuperSession();
+  const session = await resolveSuperSessionFromApiRequest(request);
   if (!session) {
     return {
       errorResponse: NextResponse.json(
