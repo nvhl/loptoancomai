@@ -1086,6 +1086,44 @@ describe("Security: Multi-Tenant IDOR Matrix, Role Escalation, Cookie Isolation 
       ).toContain(check.res.status);
     }
 
+    // Horizontal read isolation: HS2 listing exam attempts & tuition invoices never sees HS1 records
+    const hs2AttemptsRes = await studentExamAttemptsGet(
+      makeReq(hostA, `/api/student/exams/${world.examAId}/attempts`, {
+        cookie: hs2Cookie,
+      }),
+      makeCtx({ examId: world.examAId })
+    );
+    expect(hs2AttemptsRes.status).toBe(200);
+    const hs2AttemptsRaw = await hs2AttemptsRes.text();
+    expect(hs2AttemptsRaw).not.toContain(world.attemptHs1AInProgressId);
+    expect(hs2AttemptsRaw).not.toContain(world.attemptHs1ASubmittedId);
+    const hs2AttemptsBody = JSON.parse(hs2AttemptsRaw) as {
+      activeAttempt: { id: string } | null;
+      attempts: Array<{ id: string }>;
+    };
+    expect(hs2AttemptsBody.activeAttempt).toBeNull();
+    expect(hs2AttemptsBody.attempts.map((a) => a.id)).not.toContain(
+      world.attemptHs1AInProgressId
+    );
+    expect(hs2AttemptsBody.attempts.map((a) => a.id)).not.toContain(
+      world.attemptHs1ASubmittedId
+    );
+
+    const hs2InvoicesRes = await studentTuitionInvoicesGet(
+      makeReq(hostA, "/api/student/tuition/invoices", {
+        cookie: hs2Cookie,
+      })
+    );
+    expect(hs2InvoicesRes.status).toBe(200);
+    const hs2InvoicesRaw = await hs2InvoicesRes.text();
+    expect(hs2InvoicesRaw).not.toContain(world.invHs1AId);
+    const hs2InvoicesBody = JSON.parse(hs2InvoicesRaw) as {
+      invoices: Array<{ id: string }>;
+    };
+    expect(hs2InvoicesBody.invoices.map((inv) => inv.id)).not.toContain(
+      world.invHs1AId
+    );
+
     // Verify HS1's in-progress attempt & invoice are completely unmutated
     const [attemptInProgress, invHs1] = await Promise.all([
       db.examAttempt.findUniqueOrThrow({

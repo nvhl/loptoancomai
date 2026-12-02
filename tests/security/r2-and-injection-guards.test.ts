@@ -794,7 +794,7 @@ describe("Security: R2 Traversal/Purpose Guards, Stored XSS/URL Guards & CSV/Exc
     );
     expect(pureTagHonorRes.status).toBe(400);
 
-    // teacherComment strips HTML XSS tags while preserving math inequalities ("x < 5")
+    // teacherComment strips nested & unclosed HTML XSS tags while preserving math inequalities ("x < 5", "a < b")
     const gradeRes = await adminSubmissionGradePatch(
       makeReq(
         hostA,
@@ -805,7 +805,7 @@ describe("Security: R2 Traversal/Purpose Guards, Stored XSS/URL Guards & CSV/Exc
           jsonBody: {
             essayScores: { "1": 4.5 },
             teacherComment:
-              '<script>alert(1)</script><img src=x onerror=alert(1)>Em lưu ý x < 5 và y > 0 nhé.<iframe src="javascript:alert(1)"></iframe>',
+              '<<script>script>alert(1)<</script>/script>Em lưu ý x < 5 và a < b nhé.<iframe src="javascript:alert(1)"></iframe><img src=x onerror=alert(1)',
           },
         }
       ),
@@ -814,9 +814,55 @@ describe("Security: R2 Traversal/Purpose Guards, Stored XSS/URL Guards & CSV/Exc
     expect(gradeRes.status).toBe(200);
     const gradeBody = (await gradeRes.json()) as { teacherComment: string | null };
     expect(gradeBody.teacherComment).not.toContain("<script");
+    expect(gradeBody.teacherComment).not.toContain("</script");
     expect(gradeBody.teacherComment).not.toContain("<img");
     expect(gradeBody.teacherComment).not.toContain("<iframe");
-    expect(gradeBody.teacherComment).toContain("x < 5 và y > 0");
+    expect(gradeBody.teacherComment).not.toContain("onerror=");
+    expect(gradeBody.teacherComment).toContain("x < 5 và a < b");
+
+    // Standalone unclosed HTML tag prefix strips cleanly to null
+    const unclosedTagRes = await adminSubmissionGradePatch(
+      makeReq(
+        hostA,
+        `/api/admin/exams/${examAId}/submissions/${attemptAId}/grade`,
+        {
+          method: "PATCH",
+          cookie: teacherACookie,
+          jsonBody: {
+            essayScores: { "1": 4.5 },
+            teacherComment: "<img src=x onerror=alert(1)",
+          },
+        }
+      ),
+      makeCtx({ examId: examAId, attemptId: attemptAId })
+    );
+    expect(unclosedTagRes.status).toBe(200);
+    const unclosedTagBody = (await unclosedTagRes.json()) as {
+      teacherComment: string | null;
+    };
+    expect(unclosedTagBody.teacherComment).toBeNull();
+
+    // Pure math inequalities remain intact without loss
+    const mathCommentRes = await adminSubmissionGradePatch(
+      makeReq(
+        hostA,
+        `/api/admin/exams/${examAId}/submissions/${attemptAId}/grade`,
+        {
+          method: "PATCH",
+          cookie: teacherACookie,
+          jsonBody: {
+            essayScores: { "1": 4.5 },
+            teacherComment: "x < 5 và a < b",
+          },
+        }
+      ),
+      makeCtx({ examId: examAId, attemptId: attemptAId })
+    );
+    expect(mathCommentRes.status).toBe(200);
+    const mathCommentBody = (await mathCommentRes.json()) as {
+      teacherComment: string | null;
+    };
+    expect(mathCommentBody.teacherComment).toBe("x < 5 và a < b");
   });
 
   it("3. Formula Injection Guard (CSV Trial Leads & Excel Gradebook / Matrix): neutralizes =, +, -, @, \\t, \\r payloads", async () => {
