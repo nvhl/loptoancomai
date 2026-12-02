@@ -15,7 +15,7 @@
 - [x] **Phase 6:** Thương hiệu Cô giáo (KPI, Lịch học, Bảng vàng che tên, Thư viện ảnh, QR Zalo/Map), Đề thi thử Freemium & Leads, Tiến bộ HS, Phiếu điểm Zalo PNG, Excel kèm chuyên cần & Docker VPS *(Hoàn tất 6A–6D trên `main`)*
 - [x] **Phase 6.5:** Gói chỉnh sửa theo phản hồi thực tế của cô giáo (Nhận xét bài làm tự động + thủ công mọi đề, SĐT phụ huynh & nhắn Zalo cá nhân hóa, Bảng TKB Math House + `/lich-hoc` + TKB & link nhóm Zalo từng lớp, Điều chỉnh hóa đơn học phí lẻ, Bootstrap 2 giáo viên production & tối ưu xem PDF mobile/Zalo) *(Hoàn tất trên `main`)*
 - [x] **Prod Cleanup & Rebrand (`WebDayHoc` / `wdh`):** Đổi thương hiệu sang `Web Dạy Học` (`WebDayHoc` / `wdh_*`), xóa 4 API route dư & toggle chết, khóa Rate Limit cho Auth/Join-Class, dọn session hết hạn & file R2 mồ côi, hoàn thiện `Dockerfile` (bundle seed `.mjs`) + `icon.tsx`, nâng cấp `/admin` & luồng `"Đổi MK"` *(Hoàn tất trên `main`)*
-- [x] **Phase 7:** Bộ kiểm thử toàn diện 6 tầng (Playwright E2E chức năng trên `desktop-chrome`/`mobile-iphone`/`zalo-webview`, OWASP ASVS Multi-Tenant IDOR & RSC Leak/Security Headers, Responsive `360px`–`1440px` + WCAG 2.2 AA + Chaos UX, Load Benchmark 500 HS trên PostgreSQL 16 + Web Vitals/Bundle Budget + Native PG16 DR Drill, tối ưu `0006` + `docker/cluster.mjs` & GitHub Actions CI `.github/workflows/ci.yml`) *(Hoàn tất trên `feat/phase-7-qa-suite`, báo cáo tại [docs/QA_REPORT.md](./QA_REPORT.md))*
+- [x] **Phase 7:** Bộ kiểm thử toàn diện 6 tầng (Playwright E2E chức năng trên `desktop-chrome`/`mobile-iphone`/`zalo-webview`, OWASP ASVS Multi-Tenant IDOR & RSC Leak/Security Headers, Responsive `360px`–`1440px` + WCAG 2.2 AA + Chaos UX, Load Benchmark 500 HS trên PostgreSQL 16 + Web Vitals/Bundle Budget + Native PG16 DR Drill, tối ưu `0006` + `docker/cluster.mjs` & GitHub Actions CI `.github/workflows/ci.yml`) *(Hoàn tất trên `main`, báo cáo tại [docs/QA_REPORT.md](./QA_REPORT.md))*
 
 ## Kết quả Kiểm thử hiện tại (Final Quality Gate — Phase 7 QA Suite)
 - `npx tsc --noEmit`: **0 errors** (kèm 0 code `any`, `@ts-ignore`, `@ts-expect-error` trên `src/`, `tests/`, `e2e/`, `scripts/`)
@@ -146,5 +146,5 @@ npm run qa:docker  # Kiểm tra Docker / Native PG16 Disaster Recovery
 
 ## Giai đoạn tiếp theo (Go-Live VPS cho `loptoancomai` & `loptoancokimnga`)
 ```text
-Merge nhánh feat/phase-7-qa-suite vào main, thực hiện Checklist Go-Live trong docs/QA_REPORT.md & docs/DEPLOYMENT_VPS.md (cấu hình .env R2 thật, chạy npm run qa:smoke:r2 & npm run qa:docker trên VPS Docker, bootstrap 2 tenant loptoancomai & loptoancokimnga, trỏ DNS & kiểm tra On-Demand TLS Caddy + cron backup R2).
+Thực hiện Checklist Go-Live trong docs/QA_REPORT.md & docs/DEPLOYMENT_VPS.md (cấu hình .env R2 thật, chạy npm run qa:smoke:r2 & npm run qa:docker trên VPS Docker, bootstrap 2 tenant loptoancomai & loptoancokimnga, trỏ DNS & kiểm tra On-Demand TLS Caddy + cron backup R2).
 ```

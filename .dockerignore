@@ -14,3 +14,6 @@ cau-hoi-khao-sat-co-giao.html
 .superpowers
 .worktrees
 *.tsbuildinfo
+playwright-report
+test-results
+.qa-artifacts
