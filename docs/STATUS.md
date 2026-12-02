@@ -1,8 +1,8 @@
-# Project Status
+# Project Status (`WebDayHoc`)
 
-- **Current Phase:** Toàn bộ Phase 1–6 & Phase 6.5 (kèm **Bảng Ma trận Tổng hợp Điểm & Số lượt làm bài**) đã hoàn tất trên `main`; sẵn sàng triển khai VPS cho 2 giáo viên thực tế (`loptoancomai` & `loptoancokimnga`)
-- **Status:** Đã merge sạch vào `main` (`47/47` test files, `344/344` tests pass; `tsc` 0 errors; `next build --turbopack` exited 0)
-- **Last Updated:** 2026-12-01
+- **Current Phase:** Toàn bộ Phase 1–6.5 & gói **Prod Cleanup, Security/R2 Hardening & Rebrand (`WebDayHoc` / `wdh`)** đã hoàn tất trên `main`; sẵn sàng triển khai VPS cho 2 giáo viên thực tế (`loptoancomai` & `loptoancokimnga`)
+- **Status:** Đã merge sạch vào `main` (`47/47` test files, `346/346` tests pass; `tsc` 0 errors; `next build --turbopack` exited 0)
+- **Last Updated:** 2026-12-02
 
 ## Lộ trình Tổng quan
 - [x] **Phase 1:** Foundation, Core Schema, Auth (SĐT + Google OAuth, tối đa 2 thiết bị HS), R2 Presigned Storage, Seed và Protected Shells (`/admin`, `/student`)
@@ -14,11 +14,18 @@
 - [x] **Phase 5.5:** Điểm danh Lớp Offline (`ClassSession` / `AttendanceRecord`), Lịch học tuần (`scheduleText`) & Quản lý Chuyên cần *(Hoàn tất & hardening trên `main`)*
 - [x] **Phase 6:** Thương hiệu Cô giáo (KPI, Lịch học, Bảng vàng che tên, Thư viện ảnh, QR Zalo/Map), Đề thi thử Freemium & Leads, Tiến bộ HS, Phiếu điểm Zalo PNG, Excel kèm chuyên cần & Docker VPS *(Hoàn tất 6A–6D trên `main`)*
 - [x] **Phase 6.5:** Gói chỉnh sửa theo phản hồi thực tế của cô giáo (Nhận xét bài làm tự động + thủ công mọi đề, SĐT phụ huynh & nhắn Zalo cá nhân hóa, Bảng TKB Math House + `/lich-hoc` + TKB & link nhóm Zalo từng lớp, Điều chỉnh hóa đơn học phí lẻ, Bootstrap 2 giáo viên production & tối ưu xem PDF mobile/Zalo) *(Hoàn tất trên `main`)*
+- [x] **Prod Cleanup & Rebrand (`WebDayHoc` / `wdh`):** Đổi thương hiệu sang `Web Dạy Học` (`WebDayHoc` / `wdh_*`), xóa 4 API route dư & toggle chết, khóa Rate Limit cho Auth/Join-Class, dọn session hết hạn & file R2 mồ côi, hoàn thiện `Dockerfile` (bundle seed `.mjs`) + `icon.tsx`, nâng cấp `/admin` & luồng `"Đổi MK"` *(Hoàn tất trên `main`)*
 
-## Kết quả Kiểm thử hiện tại (Phase 1–6.5 hoàn tất trên `main`)
-- `npm test`: **47/47 files, 344/344 tests passed** (PGlite socket PostgreSQL)
+## Kết quả Kiểm thử hiện tại (Sau Prod Cleanup & Rebrand trên `main`)
+- `npm test`: **47/47 files, 346/346 tests passed** (PGlite socket PostgreSQL)
 - `npx tsc --noEmit`: **0 errors**
-- `npm run build`: **`next build --turbopack` exited 0** (`.next/standalone` generated; 29 static pages + đầy đủ route Admin/Student/Public/API gồm `/lich-hoc`, `/api/admin/reports/matrix`, `/api/admin/reports/matrix/export-excel`)
+- `npm run build`: **`next build --turbopack` exited 0** (`.next/standalone` generated; 27 static pages + đầy đủ dynamic route Admin/Student/Public/API gồm `/icon`, `/lich-hoc`, `/api/admin/reports/matrix/**`)
+
+## Tóm tắt Prod Cleanup, Hardening & Rebrand (`WebDayHoc` / `wdh`)
+- **Rebrand `WebChamBai` → `WebDayHoc` (`Web Dạy Học`):** Đổi toàn bộ metadata, tên hiển thị mặc định, `package.json` (`web-day-hoc`), creator Excel báo cáo (`WebDayHoc`), biến hạ tầng (`docker-compose*.yml`, `.env.example`, `restore.sh`), cookie & khóa nháp (`wdh_tenant`, `wdh_super_session`, `wdh_google_state`, `wdh_session_<slug>`, `wdh_draft_<slug>_<attemptId>`). Vẫn giữ nguyên tenant slug `loptoancomai` và URL repo GitHub.
+- **Dọn mã dư thừa:** Xóa 4 API route không còn dùng (`/api/public/branding`, `/api/public/trial-exams`, `/api/public/trial-exams/[examId]`, `/api/student/progress`) và nút bật/tắt `honorShowAvatar` chưa nối hiển thị trong `BrandingAdminWorkspace`.
+- **Bảo mật & Dọn dẹp Dữ liệu/R2:** Bổ sung `consumePublicRateLimit` cho `/api/auth/login` (20/300s), `/api/auth/register` (10/600s), `/api/auth/change-password` (10/300s), `/api/student/join-class` (15/300s); tỉ lệ 5% dọn `Session` hết hạn trong `createSession` (`src/modules/auth/session.ts`); thêm `deleteObjectFromR2BestEffort` (`src/modules/storage/r2.ts`, kiểm tra chặt tiền tố `tenants/<tenantId>/`) và móc vào xóa tài liệu bài học (`curriculum.ts`), cập nhật/xóa PDF đề/đáp án (`exams/service.ts`) và thay/xóa logo, cover, ảnh bảng vàng (`branding/service.ts`).
+- **Docker Production & Hoàn thiện UI:** Thêm `public/.gitkeep`, `src/app/icon.tsx` (`32×32` `ĐH`), cập nhật `.dockerignore`, và dùng `esbuild` bundle `prisma/seed.ts` + `scripts/seed-production-tenants.ts` thành `scripts/seed.mjs` và `scripts/seed-production-tenants.mjs` trong `Dockerfile`; bổ sung liên kết `"Đổi MK"` ở header Admin/Student/Super-Admin, hỗ trợ đặt mật khẩu lần đầu không cần `currentPassword` cho tài khoản Google OAuth, và nâng cấp `/admin` với 4 thẻ tác vụ hằng ngày (`waitingEssayCount`, `pendingInvoiceCount`, `totalPendingStudents`, `newLeadCount`) cùng phím tắt thao tác nhanh.
 
 ## Tóm tắt Phase 6.5 (Migration `0005_teacher_feedback_enhancements`)
 - **Schema & Migration (`0005`):** Thêm `User.parentPhone`, `ClassGroup.zaloGroupUrl`, `SiteSetting.addressText`/`scheduleTitle`/`scheduleSubtitle`, `ExamAttempt.autoComment`, `TuitionInvoice.adjustmentNote` kèm ràng buộc độ dài `CHECK` trong PostgreSQL.
@@ -121,5 +128,5 @@ npm run build      # Build production standalone (--turbopack)
 
 ## Giai đoạn tiếp theo (Triển khai VPS & Kiểm thử thực tế)
 ```text
-Triển khai Docker Compose lên VPS cho 2 không gian giáo viên thực tế (`loptoancomai` & `loptoancokimnga` qua `npm run db:seed:teachers`), gắn tên miền riêng với Caddy On-Demand TLS và kiểm thử thực tế trên Zalo Browser / iOS / Android trước khi bàn giao đầu HK2.
+Triển khai Docker Compose lên VPS cho 2 không gian giáo viên thực tế (`loptoancomai` & `loptoancokimnga` qua `node scripts/seed-production-tenants.mjs` trong container Docker hoặc `npm run db:seed:teachers` ở local), gắn tên miền riêng với Caddy On-Demand TLS và kiểm thử thực tế trên Zalo Browser / iOS / Android trước khi bàn giao đầu HK2.
 ```

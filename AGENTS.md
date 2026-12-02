@@ -1,4 +1,4 @@
-# Repository Memory & Engineering Guide (`WebChamBai`)
+# Repository Memory & Engineering Guide (`WebDayHoc`)
 
 ## Current Status
 See `docs/STATUS.md` for active phase, completed tasks, and next steps.
@@ -30,7 +30,7 @@ See `docs/STATUS.md` for active phase, completed tasks, and next steps.
    - Exempt tab-switch/blur penalties while student uses camera/file picker (up to 90s) and during `MCQ_LOCKED_UPLOADING_ESSAY`.
 5. **Curriculum vs Class Separation:** Share `Course -> Term -> Chapter -> Lesson -> Exam` across multiple `ClassGroup`s with independent `joinCode`, `ClassExamOverride` schedules, tuition modes (`FREE`, `ONE_TIME`, `MONTHLY`), and multi-bank VietQR (`FIXED` / `ROTATE_BY_CAP`).
 6. **Auth & Session Policy:** Normalize VN phones to 10 digits (`0xxxxxxxxx`); support phone+password and Google OAuth; enforce max 2 concurrent sessions for `STUDENT` (evict oldest `lastActiveAt`), unlimited for `TEACHER` and `SUPER_ADMIN`.
-7. **Multi-Tenant Isolation:** Every teacher workspace (`Tenant`, resolved via `customDomain` -> subdomain -> `wcb_tenant` cookie from `/t/[slug]`) is strictly isolated (`tenantId` on all domain data, `@@unique([tenantId, phone])` / `@@unique([tenantId, googleId])`, per-tenant session cookies `wcb_session_<slug>`, and R2 keys `tenants/<tenantId>/...`). `SUPER_ADMIN` (`tenantId = null`, cookie `wcb_super_session`) is restricted to `/super-admin`.
+7. **Multi-Tenant Isolation:** Every teacher workspace (`Tenant`, resolved via `customDomain` -> subdomain -> `wdh_tenant` cookie from `/t/[slug]`) is strictly isolated (`tenantId` on all domain data, `@@unique([tenantId, phone])` / `@@unique([tenantId, googleId])`, per-tenant session cookies `wdh_session_<slug>`, and R2 keys `tenants/<tenantId>/...`). `SUPER_ADMIN` (`tenantId = null`, cookie `wdh_super_session`) is restricted to `/super-admin`.
 8. **Workspace Hygiene:** Never overwrite `cau-hoi-khao-sat-co-giao.html` or `docs/superpowers/`. Keep `/.superpowers/` and `/.pglite-data/` untracked in `.gitignore`.
 9. **UI & Anti-Slop Craft:** Before building or polishing any UI (`src/app/**`), read and apply `impeccable`, `ui-ux-pro-max`, and `unslop` (with `design-taste-frontend`/`frontend-design`) so pages look bespoke, crisp in Vietnamese, and never "AI-templated".
 10. **Collaborator Workflow & Quality Gate:** Work on a feature branch from `main` (never push directly to `main`), follow TDD + strict TypeScript (no `any`) + tenant/R2 guards + `docs/COLLABORATOR_GUIDE.md`, and run `npm test`, `npx tsc --noEmit`, and `npm run build` after the final edit before opening a PR.

@@ -1,6 +1,6 @@
 # Hướng dẫn Triển khai Production trên VPS (Docker Compose + Caddy + Backup R2)
 
-Tài liệu này hướng dẫn triển khai **WebChamBai / Lớp Toán Cô Mai** trên VPS Ubuntu 22.04/24.04 với chi phí tối ưu (VPS 2 vCPU / 4 GB RAM trở lên, không cần Redis hay dịch vụ trả phí ngoài).
+Tài liệu này hướng dẫn triển khai **WebDayHoc (Web Dạy Học)** (ví dụ `loptoancomai` & `loptoancokimnga`) trên VPS Ubuntu 22.04/24.04 với chi phí tối ưu (VPS 2 vCPU / 4 GB RAM trở lên, không cần Redis hay dịch vụ trả phí ngoài).
 
 ---
 
@@ -37,11 +37,11 @@ sudo ufw enable
 ## 3. Cấu hình DNS & Tên miền Multi-Tenant
 
 1. **Tên miền chính & Subdomain tự động:**
-   - Tạo bản ghi `A` cho `webchambai.vn` → `<IP_VPS>`.
-   - Tạo bản ghi `A` wildcard `*.webchambai.vn` → `<IP_VPS>`.
+   - Tạo bản ghi `A` cho `webdayhoc.vn` → `<IP_VPS>`.
+   - Tạo bản ghi `A` wildcard `*.webdayhoc.vn` → `<IP_VPS>`.
 2. **Tên miền riêng cho từng giáo viên (ví dụ `loptoancomai.vn` và `loptoancokimnga.vn`):**
-   - Mỗi giáo viên trỏ bản ghi `A` của tên miền riêng (`loptoancomai.vn`, `loptoancokimnga.vn`, hoặc subdomain dạng `loptoancokimnga.tenmienchinh.vn`) → `<IP_VPS>` (hoặc `CNAME` → `webchambai.vn`).
-   - Super Admin nhập `customDomain` tương ứng trong `/super`, hoặc dùng script bootstrap 2 giáo viên thực tế ở Mục 5.
+   - Mỗi giáo viên trỏ bản ghi `A` của tên miền riêng (`loptoancomai.vn`, `loptoancokimnga.vn`, hoặc subdomain dạng `loptoancokimnga.tenmienchinh.vn`) → `<IP_VPS>` (hoặc `CNAME` → `webdayhoc.vn`).
+   - Super Admin nhập `customDomain` tương ứng trong `/super-admin`, hoặc dùng script bootstrap 2 giáo viên thực tế ở Mục 5.
    - Khi có người truy cập lần đầu, Caddy sẽ gọi nội bộ `http://web:3000/api/internal/caddy-ask?domain=<host>`. Nếu tên miền thuộc tenant đang `isActive = true`, Caddy tự động cấp và gia hạn chứng chỉ SSL miễn phí. Các tên miền lạ bị từ chối (`403`) để chống lạm dụng cấp chứng chỉ.
 
 ---
@@ -49,16 +49,16 @@ sudo ufw enable
 ## 4. Cài đặt Mã nguồn & Biến môi trường `.env`
 
 ```bash
-git clone https://github.com/nvhl/loptoancomai.git /opt/webchambai
-cd /opt/webchambai
+git clone https://github.com/nvhl/loptoancomai.git /opt/webdayhoc
+cd /opt/webdayhoc
 cp .env.example .env
 nano .env
 ```
 
 Các biến bắt buộc cần điền thật trong `.env`:
 - `POSTGRES_USER`, `POSTGRES_PASSWORD` (mật khẩu mạnh ngẫu nhiên), `POSTGRES_DB`
-- `APP_URL="https://webchambai.vn"`
-- `BASE_DOMAIN="webchambai.vn"`
+- `APP_URL="https://webdayhoc.vn"`
+- `BASE_DOMAIN="webdayhoc.vn"`
 - `CADDY_EMAIL="your-email@domain.com"`
 - `SESSION_SECRET` (tạo bằng `openssl rand -hex 32`)
 - `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET_NAME`
@@ -69,7 +69,7 @@ Các biến bắt buộc cần điền thật trong `.env`:
 ## 5. Khởi chạy Production Lần đầu
 
 ```bash
-cd /opt/webchambai
+cd /opt/webdayhoc
 docker compose build
 docker compose up -d
 
@@ -78,9 +78,9 @@ docker compose ps
 docker compose logs -f web caddy
 ```
 
-Nếu cần chạy seed tài khoản Super Admin / Tenant ban đầu:
+Nếu cần chạy seed tài khoản Super Admin / Tenant ban đầu (image production đã bundle sẵn script `.mjs` vào `./scripts/`):
 ```bash
-docker compose exec web npx tsx prisma/seed.ts
+docker compose exec web node scripts/seed.mjs
 ```
 
 Để khởi tạo đồng thời 2 không gian thực tế độc lập cho **Cô Mai** (`loptoancomai` / `0983528303`) và **Cô Kim Nga** (`loptoancokimnga` / `0768247153`) kèm thông tin liên hệ/địa chỉ sẵn sàng cho production:
@@ -90,13 +90,13 @@ docker compose exec \
   -e CO_KIM_NGA_DOMAIN="loptoancokimnga.vn" \
   -e CO_MAI_INITIAL_PASSWORD="<mat-khau-ban-dau-co-mai>" \
   -e CO_KIM_NGA_INITIAL_PASSWORD="<mat-khau-ban-dau-co-kim-nga>" \
-  web npm run db:seed:teachers
+  web node scripts/seed-production-tenants.mjs
 ```
 *(Script chạy idempotent, không ghi đè mật khẩu giáo viên đã đổi trừ khi truyền thêm `FORCE_RESET_PASSWORD=true`.)*
 
 Kiểm tra nhanh ứng dụng đang hoạt động:
 ```bash
-curl -i https://webchambai.vn/api/health
+curl -i https://webdayhoc.vn/api/health
 ```
 
 ---
@@ -104,7 +104,7 @@ curl -i https://webchambai.vn/api/health
 ## 6. Quy trình Cập nhật phiên bản mới (Deploy Update)
 
 ```bash
-cd /opt/webchambai
+cd /opt/webdayhoc
 
 # 1. Tạo bản sao lưu DB lên R2 ngay trước khi cập nhật
 docker compose exec backup /usr/local/bin/backup.sh
@@ -137,7 +137,7 @@ docker compose exec backup /usr/local/bin/backup.sh
 
 ### Kiểm tra toàn vẹn một file backup (chưa ghi đè DB)
 ```bash
-docker compose exec backup /usr/local/bin/restore.sh webchambai_20261201_030000.sql.gz
+docker compose exec backup /usr/local/bin/restore.sh webdayhoc_20261201_030000.sql.gz
 ```
 
 ### Khôi phục dữ liệu (CẢNH BÁO: ghi đè toàn bộ cơ sở dữ liệu hiện tại)
@@ -146,7 +146,7 @@ docker compose exec backup /usr/local/bin/restore.sh webchambai_20261201_030000.
 docker compose stop web
 
 # Khôi phục từ file backup đã chọn
-docker compose exec backup /usr/local/bin/restore.sh webchambai_20261201_030000.sql.gz --confirm
+docker compose exec backup /usr/local/bin/restore.sh webdayhoc_20261201_030000.sql.gz --confirm
 
 # Khởi động lại web
 docker compose start web

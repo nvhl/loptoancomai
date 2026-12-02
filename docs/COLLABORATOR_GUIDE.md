@@ -1,4 +1,4 @@
-# Hướng dẫn Phối hợp & Chuẩn Chất lượng Code cho Collaborator & AI Agent (`WebChamBai`)
+# Hướng dẫn Phối hợp & Chuẩn Chất lượng Code cho Collaborator & AI Agent (`WebDayHoc`)
 
 Tài liệu này giúp **thành viên mới (Collaborator)** và **AI Coding Agent** (Antigravity, Claude Code, Codex, Cursor, OpenCode, v.v.) nắm đúng quy trình Git, chuẩn kiến trúc, nguyên tắc bảo mật Multi-Tenant và cổng kiểm định chất lượng trước khi mở Pull Request (PR).
 

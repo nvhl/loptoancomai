@@ -1,10 +1,10 @@
-# WebChamBai (`loptoancomai`)
+# WebDayHoc — Web Dạy Học (`webdayhoc`)
 
 Hệ thống Website **Dạy học, Chấm bài chuẩn GDPT 2018, Quản lý Học phí VietQR & Xây dựng Thương hiệu Cá nhân Giáo viên** theo kiến trúc **Multi-Tenant** tách biệt hoàn toàn giữa các không gian giáo viên trên cùng một VPS.
 
 > **Tài liệu dành cho thành viên mới & AI Agent tham gia dự án:**
 > - **Hướng dẫn Phối hợp Git, TDD & Chuẩn Chất lượng Code:** [`docs/COLLABORATOR_GUIDE.md`](./docs/COLLABORATOR_GUIDE.md)
-> - Bản tóm tắt định hướng & các điểm đã chốt (PDF): [`docs/tong-quan-du-an-webchambai.pdf`](./docs/tong-quan-du-an-webchambai.pdf)
+> - Bản tóm tắt định hướng & các điểm đã chốt (PDF): [`docs/tong-quan-du-an-webdayhoc.pdf`](./docs/tong-quan-du-an-webdayhoc.pdf)
 > - Đặc tả thiết kế gốc (Spec): [`docs/superpowers/specs/2026-11-29-web-cham-bai-design.md`](./docs/superpowers/specs/2026-11-29-web-cham-bai-design.md)
 > - Sổ bàn giao tiến độ hiện tại: [`docs/STATUS.md`](./docs/STATUS.md)
 > - Luật bất biến & quy chuẩn kỹ thuật: [`AGENTS.md`](./AGENTS.md)
@@ -23,7 +23,7 @@ Hệ thống Website **Dạy học, Chấm bài chuẩn GDPT 2018, Quản lý H�
 | **Triển khai mục tiêu** | Modular Monolith trên 1 VPS (`Docker Compose`: `Caddy` + `Next.js` + `PostgreSQL 16` + cron `pg_dump` lên R2) |
 
 ### Các nguyên tắc kiến trúc cốt lõi (Không thay đổi)
-- **Multi-Tenant khép kín (`tenantId`):** Mỗi giáo viên sở hữu 1 `Tenant` độc lập (`customDomain` → `<slug>.<BASE_DOMAIN>` → `/t/[slug]`). Cùng một SĐT hoặc tài khoản Google học ở 2 cô sẽ là 2 tài khoản hoàn toàn tách biệt; cookie phiên (`wcb_session_<slug>`) và tiền tố lưu trữ R2 (`tenants/<tenantId>/...`) cách ly tuyệt đối. Cổng `/super-admin` (`SUPER_ADMIN`, `tenantId = null`) chỉ dùng để tạo/quản lý không gian giáo viên.
+- **Multi-Tenant khép kín (`tenantId`):** Mỗi giáo viên sở hữu 1 `Tenant` độc lập (`customDomain` → `<slug>.<BASE_DOMAIN>` → `/t/[slug]`). Cùng một SĐT hoặc tài khoản Google học ở 2 cô sẽ là 2 tài khoản hoàn toàn tách biệt; cookie phiên (`wdh_session_<slug>`) và tiền tố lưu trữ R2 (`tenants/<tenantId>/...`) cách ly tuyệt đối. Cổng `/super-admin` (`SUPER_ADMIN`, `tenantId = null`) chỉ dùng để tạo/quản lý không gian giáo viên.
 - **Tách `Course` (Khóa học/Khối) và `ClassGroup` (Lớp/Ca học):** Học liệu (`Term → Chapter → Lesson → Exam`) đăng 1 lần ở `Course` và dùng chung cho nhiều ca học có `joinCode`, học phí và lịch mở/đóng đề (`ClassExamOverride`) độc lập.
 - **Không parse `.docx` / Không đảo đề / Không tự host video:** Đề thi dùng trực tiếp PDF/ảnh gốc để giữ nguyên công thức Toán/Lý/Hóa/Sinh; video bài giảng & chữa đề nhúng qua YouTube *Unlisted*.
 - **Độ tin cậy phòng thi & chống gian lận oan:** Lưu nháp 2 tầng (`localStorage` + PostgreSQL 45s), jitter nộp bài `0–8s`, đồng hồ 2 pha (`MCQ_LOCKED_UPLOADING_ESSAY` bù giờ chụp tự luận), miễn trừ chuyển tab/blur khi mở camera chọn ảnh (tối đa 90s) và trong pha bù giờ tự luận.
@@ -44,6 +44,7 @@ Hệ thống Website **Dạy học, Chấm bài chuẩn GDPT 2018, Quản lý H�
 | **Phase 5.5** | Điểm danh Lớp Offline (`ClassSession` / `AttendanceRecord`), Lịch học tuần (`scheduleText`), Gắn bài học bù, Cảnh báo vắng & Copy báo vắng Zalo | **Hoàn tất** (`main` — 39/39 test files, 314/314 tests pass) |
 | **Phase 6** | Trang chủ thương hiệu (KPI, Lịch học, Bảng vàng che tên, Bảng tin ảnh lớp, QR Zalo/Map), Thi thử Freemium, Tiến bộ HS, Phiếu điểm Zalo, Excel & Docker VPS | **Hoàn tất** (`main` — 43/43 test files, 330/330 tests pass) |
 | **Phase 6.5** | Phản hồi thực tế giáo viên: Nhận xét bài tự động + thủ công mọi đề, SĐT phụ huynh & Zalo cá nhân hóa, TKB Math House + `/lich-hoc` + TKB lớp, Điều chỉnh học phí lẻ, Ma trận tổng hợp làm bài & Seed 2 cô giáo | **Hoàn tất** (`main` — 47/47 test files, 344/344 tests pass) |
+| **Prod Cleanup & Rebrand** | Đổi thương hiệu `WebDayHoc` (`wdh`), xóa 4 route/UI dư thừa, Rate Limit Auth/Join-Class, dọn session hết hạn & file R2 mồ côi, tối ưu `Dockerfile` (seed `.mjs` + `icon.tsx`) & Dashboard tác vụ `/admin` | **Hoàn tất** (`main` — 47/47 test files, 346/346 tests pass) |
 
 ---
 
@@ -53,7 +54,7 @@ Hệ thống Website **Dạy học, Chấm bài chuẩn GDPT 2018, Quản lý H�
 ├── AGENTS.md                  # Luật dự án (tự nạp ở mọi session)
 ├── docs/
 │   ├── STATUS.md              # Sổ bàn giao trạng thái mới nhất
-│   ├── tong-quan-du-an-webchambai.pdf  # Bản tóm tắt dự án gửi thành viên
+│   ├── tong-quan-du-an-webdayhoc.pdf   # Bản tóm tắt dự án gửi thành viên
 │   └── superpowers/           # Spec thiết kế gốc & Plan chi tiết từng Phase
 ├── prisma/
 │   ├── schema.prisma          # Lược đồ PostgreSQL toàn hệ thống
