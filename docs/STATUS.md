@@ -126,7 +126,7 @@ npm test           # Chạy toàn bộ Vitest suite
 npm run build      # Build production standalone (--turbopack)
 ```
 
-## Giai đoạn tiếp theo (Triển khai VPS & Kiểm thử thực tế)
+## Giai đoạn tiếp theo (Phase 7 — Quy trình Kiểm thử Toàn diện 6 Tầng trước khi Go-Live VPS)
 ```text
-Triển khai Docker Compose lên VPS cho 2 không gian giáo viên thực tế (`loptoancomai` & `loptoancokimnga` qua `node scripts/seed-production-tenants.mjs` trong container Docker hoặc `npm run db:seed:teachers` ở local), gắn tên miền riêng với Caddy On-Demand TLS và kiểm thử thực tế trên Zalo Browser / iOS / Android trước khi bàn giao đầu HK2.
+Thực thi 6 Task trong docs/QA_MASTER_PLAN.md (E2E chức năng trên Playwright + R2 Mock, Bảo mật IDOR/RSC Leak/Headers, UI Responsive/Zalo WebView/PNG, Accessibility WCAG 2.2 AA & Chaos UX, Load Benchmark 500 HS đồng thời trên PostgreSQL 16 + Docker DR Drill, GitHub Actions CI & QA_REPORT.md) bằng subagent-driven-development trước khi trỏ DNS Go-Live cho 2 không gian thực tế (`loptoancomai` & `loptoancokimnga`).
 ```

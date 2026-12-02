@@ -7,6 +7,7 @@ Hệ thống Website **Dạy học, Chấm bài chuẩn GDPT 2018, Quản lý H�
 > - Bản tóm tắt định hướng & các điểm đã chốt (PDF): [`docs/tong-quan-du-an-webdayhoc.pdf`](./docs/tong-quan-du-an-webdayhoc.pdf)
 > - Đặc tả thiết kế gốc (Spec): [`docs/superpowers/specs/2026-11-29-web-cham-bai-design.md`](./docs/superpowers/specs/2026-11-29-web-cham-bai-design.md)
 > - Sổ bàn giao tiến độ hiện tại: [`docs/STATUS.md`](./docs/STATUS.md)
+> - Kế hoạch Kiểm thử Toàn diện 6 Tầng (E2E, Security, UI/UX/A11y & Load 500 HS): [`docs/QA_MASTER_PLAN.md`](./docs/QA_MASTER_PLAN.md)
 > - Luật bất biến & quy chuẩn kỹ thuật: [`AGENTS.md`](./AGENTS.md)
 
 ---
