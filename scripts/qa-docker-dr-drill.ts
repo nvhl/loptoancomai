@@ -677,11 +677,6 @@ async function runNativePg16DrDrill(): Promise<void> {
 }
 
 async function runDockerComposeDrDrill(): Promise<void> {
-  console.log("[qa-docker-dr] Docker daemon detected. Building web & backup images...");
-  await execFileAsync("docker", ["compose", "build", "web", "backup"], {
-    maxBuffer: 20 * 1024 * 1024,
-  });
-
   const envFlags = {
     ...process.env,
     POSTGRES_USER: process.env.POSTGRES_USER || "webdayhoc",
@@ -697,8 +692,40 @@ async function runDockerComposeDrDrill(): Promise<void> {
     R2_BUCKET_NAME: process.env.R2_BUCKET_NAME || "dummy",
   };
 
+  const overrideComposePath = path.join(
+    os.tmpdir(),
+    `wdh-dr-override-${process.pid}-${Date.now()}.yml`
+  );
+  // Override web container env explicitly because docker-compose.yml loads env_file (.env)
+  // and does not forward host BASE_DOMAIN / CADDY_ASK_SECRET directly into web.environment.
+  const overrideYaml = [
+    "services:",
+    "  web:",
+    "    environment:",
+    '      BASE_DOMAIN: "webdayhoc.vn"',
+    '      CADDY_ASK_SECRET: ""',
+    "",
+  ].join("\n");
+  writeFileSync(overrideComposePath, overrideYaml, "utf8");
+
+  const composeBaseArgs = [
+    "compose",
+    "--project-directory",
+    process.cwd(),
+    "-f",
+    "docker-compose.yml",
+    "-f",
+    overrideComposePath,
+  ];
+
   try {
-    await execFileAsync("docker", ["compose", "up", "-d", "db", "web"], {
+    console.log("[qa-docker-dr] Docker daemon detected. Building web & backup images...");
+    await execFileAsync("docker", [...composeBaseArgs, "build", "web", "backup"], {
+      env: envFlags,
+      maxBuffer: 20 * 1024 * 1024,
+    });
+
+    await execFileAsync("docker", [...composeBaseArgs, "up", "-d", "db", "web"], {
       env: envFlags,
     });
 
@@ -710,7 +737,7 @@ async function runDockerComposeDrDrill(): Promise<void> {
         await execFileAsync(
           "docker",
           [
-            "compose",
+            ...composeBaseArgs,
             "exec",
             "-T",
             "web",
@@ -727,18 +754,25 @@ async function runDockerComposeDrDrill(): Promise<void> {
       }
     }
     if (!healthy) {
-      throw new Error("Docker web container did not pass /api/health");
+      const { stdout: logsOut, stderr: logsErr } = await execFileAsync(
+        "docker",
+        [...composeBaseArgs, "logs", "--no-color", "--tail=80", "db", "web"],
+        { env: envFlags }
+      ).catch(() => ({ stdout: "", stderr: "" }));
+      throw new Error(
+        `Docker web container did not pass /api/health.\n${logsOut}\n${logsErr}`
+      );
     }
 
     await execFileAsync(
       "docker",
-      ["compose", "exec", "-T", "web", "node", "scripts/seed.mjs"],
+      [...composeBaseArgs, "exec", "-T", "web", "node", "scripts/seed.mjs"],
       { env: envFlags }
     );
     await execFileAsync(
       "docker",
       [
-        "compose",
+        ...composeBaseArgs,
         "exec",
         "-T",
         "web",
@@ -770,7 +804,7 @@ async function runDockerComposeDrDrill(): Promise<void> {
     `;
     await execFileAsync(
       "docker",
-      ["compose", "exec", "-T", "web", "node", "-e", verifyCaddyScript],
+      [...composeBaseArgs, "exec", "-T", "web", "node", "-e", verifyCaddyScript],
       { env: envFlags }
     );
 
@@ -788,7 +822,7 @@ async function runDockerComposeDrDrill(): Promise<void> {
 
     await execFileAsync(
       "docker",
-      ["compose", "exec", "-T", "db", "bash", "-lc", dumpCmd],
+      [...composeBaseArgs, "exec", "-T", "db", "bash", "-lc", dumpCmd],
       { env: envFlags }
     );
 
@@ -799,7 +833,7 @@ async function runDockerComposeDrDrill(): Promise<void> {
     const { stdout: srcOut } = await execFileAsync(
       "docker",
       [
-        "compose",
+        ...composeBaseArgs,
         "exec",
         "-T",
         "db",
@@ -817,7 +851,7 @@ async function runDockerComposeDrDrill(): Promise<void> {
     const { stdout: dstOut } = await execFileAsync(
       "docker",
       [
-        "compose",
+        ...composeBaseArgs,
         "exec",
         "-T",
         "db",
@@ -839,9 +873,10 @@ async function runDockerComposeDrDrill(): Promise<void> {
 
     console.log("DOCKER COMPOSE DR PASSED");
   } finally {
-    await execFileAsync("docker", ["compose", "down", "-v"], {
+    await execFileAsync("docker", [...composeBaseArgs, "down", "-v"], {
       env: envFlags,
     }).catch(() => undefined);
+    rmSync(overrideComposePath, { force: true });
   }
 }
 
