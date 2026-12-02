@@ -842,6 +842,29 @@ describe("Security: R2 Traversal/Purpose Guards, Stored XSS/URL Guards & CSV/Exc
     };
     expect(unclosedTagBody.teacherComment).toBeNull();
 
+    // Control-character obfuscation ("<\u0000script>") must not bypass tag stripping or reassemble <script>
+    const ctrlBypassRes = await adminSubmissionGradePatch(
+      makeReq(
+        hostA,
+        `/api/admin/exams/${examAId}/submissions/${attemptAId}/grade`,
+        {
+          method: "PATCH",
+          cookie: teacherACookie,
+          jsonBody: {
+            essayScores: { "1": 4.5 },
+            teacherComment: "<\u0000script>alert(1)</\u0000script>",
+          },
+        }
+      ),
+      makeCtx({ examId: examAId, attemptId: attemptAId })
+    );
+    expect(ctrlBypassRes.status).toBe(200);
+    const ctrlBypassBody = (await ctrlBypassRes.json()) as {
+      teacherComment: string | null;
+    };
+    expect(ctrlBypassBody.teacherComment ?? "").not.toContain("<script");
+    expect(ctrlBypassBody.teacherComment ?? "").not.toContain("</script");
+
     // Pure math inequalities remain intact without loss
     const mathCommentRes = await adminSubmissionGradePatch(
       makeReq(

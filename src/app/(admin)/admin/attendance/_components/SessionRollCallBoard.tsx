@@ -194,8 +194,8 @@ export function SessionRollCallBoard({
           });
         }
       } finally {
-        pendingStudentIdsRef.current.delete(input.studentId);
         if (activeSessionIdRef.current === targetSessionId) {
+          pendingStudentIdsRef.current.delete(input.studentId);
           setPendingStudentIds((prev) =>
             prev.filter((id) => id !== input.studentId)
           );
@@ -263,8 +263,8 @@ export function SessionRollCallBoard({
           );
         }
       } finally {
-        savingMetaRef.current = false;
         if (activeSessionIdRef.current === targetSessionId) {
+          savingMetaRef.current = false;
           setSavingMeta(false);
         }
       }

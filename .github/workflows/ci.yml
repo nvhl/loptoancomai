@@ -8,6 +8,9 @@ on:
     branches:
       - main
 
+permissions:
+  contents: read
+
 env:
   DATABASE_URL: "postgresql://postgres:postgres@127.0.0.1:5432/webdayhoc_ci?sslmode=disable"
   APP_URL: "http://127.0.0.1:3100"
@@ -22,6 +25,7 @@ jobs:
   verify-unit-security-build:
     name: Unit, Security, Typecheck & Build
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -50,6 +54,7 @@ jobs:
   verify-e2e-ui-a11y:
     name: Playwright E2E, Security & UI/UX/A11y
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
