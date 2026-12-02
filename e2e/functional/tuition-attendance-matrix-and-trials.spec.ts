@@ -454,9 +454,18 @@ test.describe("Spec 3: Tuition Paywall/VietQR, Attendance/Zalo, Progress Matrix/
         .locator("article")
         .filter({ hasText: "Nguyễn Thị Học Phí QA" })
         .first();
-      await pendingInvoiceCard
-        .getByRole("button", { name: /Duyệt ✓/ })
-        .click();
+      await Promise.all([
+        teacherPage.waitForResponse(
+          (res) =>
+            res.url().includes("/api/admin/tuition/invoices/") &&
+            res.request().method() === "PATCH" &&
+            res.ok()
+        ),
+        pendingInvoiceCard.getByRole("button", { name: /Duyệt ✓/ }).click(),
+      ]);
+      await expect(teacherPage.locator("body")).toContainText(
+        "Đã xác nhận thanh toán học phí (mở khóa học liệu tự động)."
+      );
 
       // Student reloads previously locked lesson AND exam -> UNLOCKED immediately!
       await studentPage.goto(
@@ -650,9 +659,17 @@ test.describe("Spec 3: Tuition Paywall/VietQR, Attendance/Zalo, Progress Matrix/
         .locator("article")
         .filter({ hasText: "Học Sinh Vắng Hai Buổi" })
         .first();
-      await todayStudent1Card
-        .getByRole("button", { name: "Vắng KP", exact: true })
-        .click();
+      await Promise.all([
+        teacherPage.waitForResponse(
+          (res) =>
+            res.url().includes("/api/admin/attendance/sessions/") &&
+            res.request().method() === "PATCH" &&
+            res.status() === 200
+        ),
+        todayStudent1Card
+          .getByRole("button", { name: "Vắng KP", exact: true })
+          .click(),
+      ]);
       await expect(todayStudent1Card).toContainText(
         "Vắng KP liên tiếp 2 buổi"
       );
@@ -661,9 +678,17 @@ test.describe("Spec 3: Tuition Paywall/VietQR, Attendance/Zalo, Progress Matrix/
         .locator("article")
         .filter({ hasText: "Học Sinh Đi Muộn" })
         .first();
-      await todayStudent2Card
-        .getByRole("button", { name: "Đi muộn", exact: true })
-        .click();
+      await Promise.all([
+        teacherPage.waitForResponse(
+          (res) =>
+            res.url().includes("/api/admin/attendance/sessions/") &&
+            res.request().method() === "PATCH" &&
+            res.status() === 200
+        ),
+        todayStudent2Card
+          .getByRole("button", { name: "Đi muộn", exact: true })
+          .click(),
+      ]);
       await expect(todayStudent2Card).toContainText("Đi muộn");
 
       // Verify class Zalo group link & individual parent Zalo links (`https://zalo.me/<parentPhone>`).
@@ -967,7 +992,7 @@ test.describe("Spec 3: Tuition Paywall/VietQR, Attendance/Zalo, Progress Matrix/
         .click();
       await expect(anRow).toContainText("9,5 · ×2");
 
-      // Toggle name masking ("Che tên khi đăng công khai")
+      // Toggle name masking ("Che tên khi đăng công khai") ON then back OFF
       await teacherPage
         .getByRole("button", { name: "Che tên khi đăng công khai" })
         .click();
@@ -976,7 +1001,15 @@ test.describe("Spec 3: Tuition Paywall/VietQR, Attendance/Zalo, Progress Matrix/
         "Đoàn Văn An"
       );
 
-      // Export `.xlsx` and verify 2 worksheets with ExcelJS
+      await teacherPage
+        .getByRole("button", { name: "Đang che tên HS" })
+        .click();
+      await expect(teacherPage.locator("body")).toContainText(
+        "Che tên khi đăng công khai"
+      );
+      await expect(teacherPage.locator("table")).toContainText("Đoàn Văn An");
+
+      // Export `.xlsx` and verify 2 worksheets, cell scores, and exam legend sheet with ExcelJS
       const [download] = await Promise.all([
         teacherPage.waitForEvent("download"),
         teacherPage
@@ -991,12 +1024,28 @@ test.describe("Spec 3: Tuition Paywall/VietQR, Attendance/Zalo, Progress Matrix/
         "Danh sách đề",
       ]);
 
-      const sheet1Text = workbook.worksheets[0]
-        .getSheetValues()
-        .map((row) => JSON.stringify(row ?? ""))
-        .join("\n");
-      expect(sheet1Text).toContain("Đoàn Văn An");
-      expect(sheet1Text).toContain("CHƯA LÀM ĐỀ NÀO");
+      const sheet1Rows: string[] = [];
+      workbook.worksheets[0].eachRow((row) => {
+        sheet1Rows.push(JSON.stringify(row.values));
+      });
+      const anSheetRow = sheet1Rows.find((r) => r.includes("Đoàn Văn An"));
+      const binhSheetRow = sheet1Rows.find((r) => r.includes("Trần Minh Bình"));
+      const cuongSheetRow = sheet1Rows.find((r) => r.includes("Lê Hải Cường"));
+      const dungSheetRow = sheet1Rows.find((r) => r.includes("Phạm Bảo Dung"));
+
+      expect(anSheetRow).toBeTruthy();
+      expect(anSheetRow).toContain("9,5");
+      expect(binhSheetRow).toContain("7");
+      expect(cuongSheetRow).toContain("3,5");
+      expect(dungSheetRow).toContain("CHƯA LÀM ĐỀ NÀO");
+
+      const sheet2Rows: string[] = [];
+      workbook.worksheets[1].eachRow((row) => {
+        sheet2Rows.push(JSON.stringify(row.values));
+      });
+      const sheet2Text = sheet2Rows.join("\n");
+      expect(sheet2Text).toContain("Đề Matrix 1 Spec 3");
+      expect(sheet2Text).toContain("Đề Matrix 2 Spec 3");
     } finally {
       await teacherContext.close();
     }

@@ -71,6 +71,7 @@ export function SessionRollCallBoard({
     mutationSeqRef.current += 1;
     setOptimisticOverrides({});
     setPendingStudentIds([]);
+    setSavingMeta(false);
     setEditingNoteStudentId(null);
     setNoteDraft("");
     setErrorMessage(null);
@@ -141,14 +142,18 @@ export function SessionRollCallBoard({
         );
 
         if (!res.ok) {
-          setErrorMessage(
-            await extractApiError(res, "Không thể lưu cập nhật điểm danh.")
+          const message = await extractApiError(
+            res,
+            "Không thể lưu cập nhật điểm danh."
           );
-          setOptimisticOverrides((prev) => {
-            const next = { ...prev };
-            delete next[input.studentId];
-            return next;
-          });
+          if (activeSessionIdRef.current === targetSessionId) {
+            setErrorMessage(message);
+            setOptimisticOverrides((prev) => {
+              const next = { ...prev };
+              delete next[input.studentId];
+              return next;
+            });
+          }
           return;
         }
 
@@ -160,25 +165,32 @@ export function SessionRollCallBoard({
           setOptimisticOverrides({});
           onSessionUpdated(data.session);
         }
-        if (input.closeNoteEditor) {
+        if (
+          input.closeNoteEditor &&
+          activeSessionIdRef.current === targetSessionId
+        ) {
           setEditingNoteStudentId((cur) =>
             cur === input.studentId ? null : cur
           );
           setNoteDraft("");
         }
       } catch (err) {
-        setErrorMessage(
-          err instanceof Error ? err.message : "Lỗi kết nối khi lưu điểm danh."
-        );
-        setOptimisticOverrides((prev) => {
-          const next = { ...prev };
-          delete next[input.studentId];
-          return next;
-        });
+        if (activeSessionIdRef.current === targetSessionId) {
+          setErrorMessage(
+            err instanceof Error ? err.message : "Lỗi kết nối khi lưu điểm danh."
+          );
+          setOptimisticOverrides((prev) => {
+            const next = { ...prev };
+            delete next[input.studentId];
+            return next;
+          });
+        }
       } finally {
-        setPendingStudentIds((prev) =>
-          prev.filter((id) => id !== input.studentId)
-        );
+        if (activeSessionIdRef.current === targetSessionId) {
+          setPendingStudentIds((prev) =>
+            prev.filter((id) => id !== input.studentId)
+          );
+        }
       }
     });
   }
@@ -217,12 +229,13 @@ export function SessionRollCallBoard({
           }
         );
         if (!res.ok) {
-          setErrorMessage(
-            await extractApiError(
-              res,
-              "Không thể cập nhật thông tin buổi học."
-            )
+          const message = await extractApiError(
+            res,
+            "Không thể cập nhật thông tin buổi học."
           );
+          if (activeSessionIdRef.current === targetSessionId) {
+            setErrorMessage(message);
+          }
           return;
         }
         const data = (await res.json()) as { session: SessionDetailDto };
@@ -234,11 +247,15 @@ export function SessionRollCallBoard({
           onSessionUpdated(data.session);
         }
       } catch (err) {
-        setErrorMessage(
-          err instanceof Error ? err.message : "Lỗi cập nhật thông tin buổi học."
-        );
+        if (activeSessionIdRef.current === targetSessionId) {
+          setErrorMessage(
+            err instanceof Error ? err.message : "Lỗi cập nhật thông tin buổi học."
+          );
+        }
       } finally {
-        setSavingMeta(false);
+        if (activeSessionIdRef.current === targetSessionId) {
+          setSavingMeta(false);
+        }
       }
     });
 

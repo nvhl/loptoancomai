@@ -584,9 +584,23 @@ test.describe("Spec 2: Curriculum Authoring, GDPT 2018 4-Part Exam, 2-Phase Time
       await studentPage.reload({ waitUntil: "networkidle" });
       await expect(studentPage.locator("body")).toContainText("Đã chấm điểm");
       await expect(studentPage.locator("body")).toContainText("8.75");
+      await expect(studentPage.locator("body")).toContainText("5.5/6đ");
+      await expect(studentPage.locator("body")).toContainText("5.5 / 6 đ");
       await expect(studentPage.locator("body")).toContainText(
         "Cô đã chấm Phần IV: lập luận chặt chẽ."
       );
+
+      const studentEssayImg = studentPage.locator(
+        'img[alt="Bài tự luận trang 1"]'
+      );
+      await studentEssayImg.scrollIntoViewIfNeeded();
+      await expect(studentEssayImg).toBeVisible();
+      await expect(studentEssayImg).toHaveJSProperty("complete", true);
+      const naturalWidth = await studentEssayImg.evaluate(
+        (img) => (img as HTMLImageElement).naturalWidth
+      );
+      expect(naturalWidth).toBeGreaterThan(0);
+
       await expect(studentPage.locator("body")).toContainText("Đã mở");
       await expect(
         studentPage.getByRole("link", { name: "Mở PDF lời giải" })
