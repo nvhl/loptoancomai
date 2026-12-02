@@ -130,8 +130,17 @@ function sendJson(res: ServerResponse, status: number, payload: unknown): void {
   res.end(json);
 }
 
+function escapeXml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&apos;");
+}
+
 function sendS3NotFound(res: ServerResponse, key: string): void {
-  const xml = `<?xml version="1.0" encoding="UTF-8"?><Error><Code>NoSuchKey</Code><Message>The specified key does not exist.</Message><Key>${key}</Key></Error>`;
+  const xml = `<?xml version="1.0" encoding="UTF-8"?><Error><Code>NoSuchKey</Code><Message>The specified key does not exist.</Message><Key>${escapeXml(key)}</Key></Error>`;
   const body = Buffer.from(xml, "utf8");
   res.statusCode = 404;
   res.setHeader("Content-Type", "application/xml; charset=utf-8");
@@ -224,115 +233,136 @@ export async function startR2MockServer(
     store.clear();
   };
 
-  const server: Server = createServer(async (req, res) => {
-    applyCorsHeaders(req, res);
+  const handleRequest = async (
+    req: IncomingMessage,
+    res: ServerResponse
+  ): Promise<void> => {
+    try {
+      applyCorsHeaders(req, res);
 
-    const method = (req.method ?? "GET").toUpperCase();
-    const requestUrl = new URL(req.url ?? "/", "http://127.0.0.1");
-    const pathname = requestUrl.pathname;
+      const method = (req.method ?? "GET").toUpperCase();
+      const requestUrl = new URL(req.url ?? "/", "http://127.0.0.1");
+      const pathname = requestUrl.pathname;
 
-    if (method === "OPTIONS") {
-      res.statusCode = 204;
-      res.setHeader("Content-Length", "0");
-      res.end();
-      return;
-    }
-
-    if (method === "GET" && pathname === "/__qa/objects") {
-      const objects = listObjects();
-      sendJson(res, 200, {
-        count: objects.length,
-        keys: objects.map((item) => item.key),
-        objects,
-      });
-      return;
-    }
-
-    if (method === "POST" && pathname === "/__qa/reset") {
-      reset();
-      sendJson(res, 200, { ok: true });
-      return;
-    }
-
-    const target = parseBucketAndKey(pathname);
-    if (!target) {
-      sendJson(res, 400, { error: "Invalid bucket/key path" });
-      return;
-    }
-
-    if (method === "PUT") {
-      const body = await readRequestBody(req);
-      const rawContentType = req.headers["content-type"];
-      const contentType =
-        typeof rawContentType === "string" && rawContentType.trim().length > 0
-          ? rawContentType
-          : "application/octet-stream";
-
-      putObject(target.bucket, target.key, body, contentType);
-      const stored = store.get(target.storeKey);
-      res.statusCode = 200;
-      if (stored) {
-        res.setHeader("ETag", stored.etag);
-      }
-      res.setHeader("Content-Length", "0");
-      res.end();
-      return;
-    }
-
-    if (method === "GET" || method === "HEAD") {
-      const entry = store.get(target.storeKey);
-      if (!entry) {
-        if (method === "HEAD") {
-          res.statusCode = 404;
-          res.end();
-          return;
-        }
-        sendS3NotFound(res, target.key);
-        return;
-      }
-
-      res.setHeader("Content-Type", entry.contentType);
-      res.setHeader("ETag", entry.etag);
-      res.setHeader("Accept-Ranges", "bytes");
-      res.setHeader("Cache-Control", "no-store");
-
-      if (method === "HEAD") {
-        res.statusCode = 200;
-        res.setHeader("Content-Length", String(entry.body.length));
+      if (method === "OPTIONS") {
+        res.statusCode = 204;
+        res.setHeader("Content-Length", "0");
         res.end();
         return;
       }
 
-      const rangeHeader =
-        typeof req.headers.range === "string" ? req.headers.range : undefined;
-      const range = parseByteRange(rangeHeader, entry.body.length);
-      if (range) {
-        const slice = entry.body.subarray(range.start, range.end + 1);
-        res.statusCode = 206;
-        res.setHeader(
-          "Content-Range",
-          `bytes ${range.start}-${range.end}/${entry.body.length}`
-        );
-        res.setHeader("Content-Length", String(slice.length));
-        res.end(slice);
+      if (method === "GET" && pathname === "/__qa/objects") {
+        const objects = listObjects();
+        sendJson(res, 200, {
+          count: objects.length,
+          keys: objects.map((item) => item.key),
+          objects,
+        });
         return;
       }
 
-      res.statusCode = 200;
-      res.setHeader("Content-Length", String(entry.body.length));
-      res.end(entry.body);
-      return;
-    }
+      if (method === "POST" && pathname === "/__qa/reset") {
+        reset();
+        sendJson(res, 200, { ok: true });
+        return;
+      }
 
-    if (method === "DELETE") {
-      store.delete(target.storeKey);
-      res.statusCode = 204;
-      res.setHeader("Content-Length", "0");
-      res.end();
-      return;
-    }
+      const target = parseBucketAndKey(pathname);
+      if (!target) {
+        sendJson(res, 400, { error: "Invalid bucket/key path" });
+        return;
+      }
 
-    sendJson(res, 405, { error: `Method ${method} not supported` });
+      if (method === "PUT") {
+        const body = await readRequestBody(req);
+        if (!req.complete || res.destroyed || res.writableEnded) {
+          return;
+        }
+        const rawContentType = req.headers["content-type"];
+        const contentType =
+          typeof rawContentType === "string" && rawContentType.trim().length > 0
+            ? rawContentType
+            : "application/octet-stream";
+
+        putObject(target.bucket, target.key, body, contentType);
+        const stored = store.get(target.storeKey);
+        res.statusCode = 200;
+        if (stored) {
+          res.setHeader("ETag", stored.etag);
+        }
+        res.setHeader("Content-Length", "0");
+        res.end();
+        return;
+      }
+
+      if (method === "GET" || method === "HEAD") {
+        const entry = store.get(target.storeKey);
+        if (!entry) {
+          if (method === "HEAD") {
+            res.statusCode = 404;
+            res.end();
+            return;
+          }
+          sendS3NotFound(res, target.key);
+          return;
+        }
+
+        res.setHeader("Content-Type", entry.contentType);
+        res.setHeader("ETag", entry.etag);
+        res.setHeader("Accept-Ranges", "bytes");
+        res.setHeader("Cache-Control", "no-store");
+
+        if (method === "HEAD") {
+          res.statusCode = 200;
+          res.setHeader("Content-Length", String(entry.body.length));
+          res.end();
+          return;
+        }
+
+        const rangeHeader =
+          typeof req.headers.range === "string" ? req.headers.range : undefined;
+        const range = parseByteRange(rangeHeader, entry.body.length);
+        if (range) {
+          const slice = entry.body.subarray(range.start, range.end + 1);
+          res.statusCode = 206;
+          res.setHeader(
+            "Content-Range",
+            `bytes ${range.start}-${range.end}/${entry.body.length}`
+          );
+          res.setHeader("Content-Length", String(slice.length));
+          res.end(slice);
+          return;
+        }
+
+        res.statusCode = 200;
+        res.setHeader("Content-Length", String(entry.body.length));
+        res.end(entry.body);
+        return;
+      }
+
+      if (method === "DELETE") {
+        store.delete(target.storeKey);
+        res.statusCode = 204;
+        res.setHeader("Content-Length", "0");
+        res.end();
+        return;
+      }
+
+      sendJson(res, 405, { error: `Method ${method} not supported` });
+    } catch {
+      if (res.destroyed || res.writableEnded) {
+        return;
+      }
+      if (!res.headersSent) {
+        sendJson(res, 500, { error: "Internal mock R2 error" });
+      } else {
+        res.end();
+      }
+    }
+  };
+
+  const server: Server = createServer((req, res) => {
+    void handleRequest(req, res);
   });
 
   await new Promise<void>((resolveListen, rejectListen) => {

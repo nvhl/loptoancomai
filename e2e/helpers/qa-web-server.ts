@@ -155,8 +155,32 @@ async function main(): Promise<void> {
       R2_SECRET_ACCESS_KEY: "qa-r2-secret-key",
       R2_BUCKET_NAME: QA_BUCKET,
       R2_ENDPOINT_URL: r2Mock.baseUrl,
+      BASE_DOMAIN: "",
+      GOOGLE_CLIENT_ID: "",
+      GOOGLE_CLIENT_SECRET: "",
     },
   });
+
+  const waitForNextExit = async (): Promise<void> => {
+    if (nextChild.exitCode !== null || nextChild.signalCode !== null) {
+      return;
+    }
+    await new Promise<void>((resolveExit) => {
+      const timer = setTimeout(() => {
+        if (nextChild.exitCode === null) {
+          nextChild.kill("SIGKILL");
+        }
+        resolveExit();
+      }, 5_000);
+      nextChild.once("exit", () => {
+        clearTimeout(timer);
+        resolveExit();
+      });
+      if (!nextChild.killed) {
+        nextChild.kill("SIGTERM");
+      }
+    });
+  };
 
   let shuttingDown = false;
   const shutdown = async (exitCode = 0): Promise<void> => {
@@ -165,10 +189,7 @@ async function main(): Promise<void> {
     }
     shuttingDown = true;
 
-    if (nextChild.exitCode === null && !nextChild.killed) {
-      nextChild.kill("SIGTERM");
-    }
-
+    await waitForNextExit();
     await r2Mock.close().catch(() => undefined);
     await pgSocketServer.stop().catch(() => undefined);
     await pg.close().catch(() => undefined);

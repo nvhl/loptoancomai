@@ -1,6 +1,7 @@
 import { defineConfig } from "@playwright/test";
 
-const QA_BASE_URL = "http://127.0.0.1:3100";
+const QA_PORT = Number(process.env.QA_PORT ?? 3100);
+const QA_BASE_URL = `http://127.0.0.1:${QA_PORT}`;
 
 export default defineConfig({
   testDir: "./e2e",

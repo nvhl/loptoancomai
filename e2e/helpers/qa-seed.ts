@@ -123,6 +123,15 @@ export interface QaRuntimeMetadata {
   seed: QaSeedResult;
 }
 
+interface QaSeedTimeContext {
+  periodMonth: string;
+  dueDate: Date;
+  twoHoursAgo: Date;
+  oneHourAgo: Date;
+  sevenDaysLater: Date;
+  tenDaysLater: Date;
+}
+
 export const QA_RUNTIME_ARTIFACT_PATH = resolve(
   process.cwd(),
   ".qa-artifacts/qa-runtime.json"
@@ -189,597 +198,143 @@ function toJsonValue(value: unknown): Prisma.InputJsonValue {
   return JSON.parse(JSON.stringify(value)) as Prisma.InputJsonValue;
 }
 
-/**
- * Deterministic, idempotent multi-tenant QA seed matching Tenant A (`loptoancomai`),
- * Tenant B (`loptoancokimnga`), and `SUPER_ADMIN` fixtures.
- */
-export async function seedQaWorld(db: PrismaClient): Promise<QaSeedResult> {
-  const now = new Date();
-  const periodMonth = getVnPeriodMonth(now);
-  const dueDate = new Date(now.getTime() + 7 * 86_400_000);
-  const twoHoursAgo = new Date(now.getTime() - 2 * 3_600_000);
-  const oneHourAgo = new Date(now.getTime() - 1 * 3_600_000);
-  const sevenDaysLater = new Date(now.getTime() + 7 * 86_400_000);
-  const tenDaysLater = new Date(now.getTime() + 10 * 86_400_000);
+function buildTimeContext(now = new Date()): QaSeedTimeContext {
+  return {
+    periodMonth: getVnPeriodMonth(now),
+    dueDate: new Date(now.getTime() + 7 * 86_400_000),
+    twoHoursAgo: new Date(now.getTime() - 2 * 3_600_000),
+    oneHourAgo: new Date(now.getTime() - 1 * 3_600_000),
+    sevenDaysLater: new Date(now.getTime() + 7 * 86_400_000),
+    tenDaysLater: new Date(now.getTime() + 10 * 86_400_000),
+  };
+}
 
-  const superAdminPhone = normalizeVnPhone("0900000000");
-  const superAdminPassword = "QaSuperAdmin@2026";
-  const superAdminName = "QA Super Admin";
+async function upsertTenantPasswordUser(
+  db: PrismaClient,
+  input: {
+    id: string;
+    tenantId: string;
+    phone: string;
+    password: string;
+    fullName: string;
+    role: UserRole;
+    schoolGrade?: string | null;
+  }
+): Promise<QaSeedCredential> {
+  const normalizedPhone = normalizeVnPhone(input.phone);
+  const passwordHash = await hashPassword(input.password);
+  const sharedData = {
+    passwordHash,
+    fullName: input.fullName,
+    schoolGrade: input.schoolGrade ?? null,
+    role: input.role,
+    mustChangePassword: false,
+    isActive: true,
+  };
 
-  const teacherAPhone = normalizeVnPhone("0983528303");
-  const teacherAPassword = "CoMai@2026";
-  const teacherAName = "Cô Lê Thị Ngọc Mai";
+  const user = await db.user.upsert({
+    where: {
+      tenantId_phone: {
+        tenantId: input.tenantId,
+        phone: normalizedPhone,
+      },
+    },
+    create: {
+      id: input.id,
+      tenantId: input.tenantId,
+      phone: normalizedPhone,
+      ...sharedData,
+    },
+    update: sharedData,
+    select: { id: true },
+  });
 
-  const hs1Phone = normalizeVnPhone("0911111101");
-  const hs1Password = "Student@2026";
-  const hs1Name = "Nguyễn Minh Khôi";
+  return {
+    userId: user.id,
+    phone: normalizedPhone,
+    password: input.password,
+    fullName: input.fullName,
+  };
+}
 
-  const hs2Phone = normalizeVnPhone("0911111102");
-  const hs2Password = "Student@2026";
-  const hs2Name = "Trần Thảo Vy";
+async function seedSuperAdmin(db: PrismaClient): Promise<QaSeedCredential> {
+  const phone = normalizeVnPhone("0900000000");
+  const password = "QaSuperAdmin@2026";
+  const fullName = "QA Super Admin";
+  const passwordHash = await hashPassword(password);
 
-  const googleStudentPhone = normalizeVnPhone("0911111103");
-  const googleStudentId = "qa-google-student-loptoancomai";
-  const googleStudentName = "Lê Hoàng Google";
+  const sharedData = {
+    passwordHash,
+    fullName,
+    role: UserRole.SUPER_ADMIN,
+    tenantId: null,
+    mustChangePassword: false,
+    isActive: true,
+  };
 
-  const teacherBPhone = normalizeVnPhone("0768247153");
-  const teacherBPassword = "CoKimNga@2026";
-  const teacherBName = "Cô Kim Nga";
-
-  const hsBPhone = normalizeVnPhone("0922222201");
-  const hsBPassword = "StudentB@2026";
-  const hsBName = "Phạm Gia Bảo";
-
-  const [
-    superAdminHash,
-    teacherAHash,
-    hs1Hash,
-    hs2Hash,
-    teacherBHash,
-    hsBHash,
-  ] = await Promise.all([
-    hashPassword(superAdminPassword),
-    hashPassword(teacherAPassword),
-    hashPassword(hs1Password),
-    hashPassword(hs2Password),
-    hashPassword(teacherBPassword),
-    hashPassword(hsBPassword),
-  ]);
-
-  // 1. SUPER_ADMIN (tenantId = null)
-  const existingSuperAdmin = await db.user.findFirst({
+  const existing = await db.user.findFirst({
     where: {
       role: UserRole.SUPER_ADMIN,
       tenantId: null,
-      phone: superAdminPhone,
+      phone,
     },
     select: { id: true },
   });
 
-  const superAdmin = existingSuperAdmin
+  const user = existing
     ? await db.user.update({
-        where: { id: existingSuperAdmin.id },
-        data: {
-          passwordHash: superAdminHash,
-          fullName: superAdminName,
-          mustChangePassword: false,
-          isActive: true,
-        },
+        where: { id: existing.id },
+        data: sharedData,
         select: { id: true },
       })
     : await db.user.create({
         data: {
           id: "qa-super-admin",
-          tenantId: null,
-          phone: superAdminPhone,
-          passwordHash: superAdminHash,
-          fullName: superAdminName,
-          role: UserRole.SUPER_ADMIN,
-          mustChangePassword: false,
-          isActive: true,
+          phone,
+          ...sharedData,
         },
         select: { id: true },
       });
 
-  // 2. Tenant A: loptoancomai
-  const tenantA = await db.tenant.upsert({
-    where: { slug: "loptoancomai" },
-    create: {
-      id: "qa-tenant-a",
-      slug: "loptoancomai",
-      name: "Lớp Toán Cô Mai",
-      isActive: true,
-    },
-    update: {
-      name: "Lớp Toán Cô Mai",
-      isActive: true,
-    },
-    select: { id: true, slug: true, name: true },
-  });
+  return { userId: user.id, phone, password, fullName };
+}
 
-  const logoAKey = `tenants/${tenantA.id}/branding/2026/01/qa-logo-a.png`;
+function buildTrialValidatedExam() {
+  const questionsRaw: ExamQuestionsSchema = {
+    part1: [
+      { questionNumber: 1, maxScore: 1 },
+      { questionNumber: 2, maxScore: 1 },
+      { questionNumber: 3, maxScore: 1 },
+      { questionNumber: 4, maxScore: 1 },
+    ],
+    part2: [
+      { questionNumber: 1, maxScore: 2 },
+      { questionNumber: 2, maxScore: 2 },
+    ],
+    part3: [
+      { questionNumber: 1, maxScore: 1 },
+      { questionNumber: 2, maxScore: 1 },
+    ],
+    part4: [],
+  };
 
-  await db.siteSetting.upsert({
-    where: { tenantId: tenantA.id },
-    create: {
-      tenantId: tenantA.id,
-      brandName: "Lớp Toán Cô Mai",
-      logoKey: logoAKey,
-      teacherName: teacherAName,
-      teacherBio: "Giáo viên Toán THPT — Ôn thi ĐGNL & Tốt nghiệp THPT 2027.",
-      hotlinePhone: teacherAPhone,
-      zaloPhone: teacherAPhone,
-      addressText: "277/26 Nguyễn Hoàng, P. Tam Phước, TP. Biên Hòa",
-      scheduleTitle: "Lịch học năm học 2026–2027",
-      scheduleSubtitle: "Mỗi lớp học 2 buổi một tuần, lịch cố định suốt năm học.",
-      primaryColor: "#1d4ed8",
-      enrollmentBanner: "Khai giảng lớp Toán 12 — Ôn thi THPT Quốc Gia 2027",
+  const answerKeyRaw: ExamAnswerKey = {
+    part1: { "1": "B", "2": "C", "3": "A", "4": "D" },
+    part2: {
+      "1": [true, true, false, false],
+      "2": [false, false, true, true],
     },
-    update: {
-      brandName: "Lớp Toán Cô Mai",
-      logoKey: logoAKey,
-      teacherName: teacherAName,
-      hotlinePhone: teacherAPhone,
-      zaloPhone: teacherAPhone,
-      primaryColor: "#1d4ed8",
+    part3: {
+      "1": ["2026"],
+      "2": ["4.5", "4,5"],
     },
-  });
+  };
 
-  const teacherA = await db.user.upsert({
-    where: {
-      tenantId_phone: {
-        tenantId: tenantA.id,
-        phone: teacherAPhone,
-      },
-    },
-    create: {
-      id: "qa-teacher-a",
-      tenantId: tenantA.id,
-      phone: teacherAPhone,
-      passwordHash: teacherAHash,
-      fullName: teacherAName,
-      role: UserRole.TEACHER,
-      mustChangePassword: false,
-      isActive: true,
-    },
-    update: {
-      passwordHash: teacherAHash,
-      fullName: teacherAName,
-      role: UserRole.TEACHER,
-      mustChangePassword: false,
-      isActive: true,
-    },
-    select: { id: true },
-  });
+  return validateExamQuestionsAndKey(questionsRaw, answerKeyRaw);
+}
 
-  const hs1 = await db.user.upsert({
-    where: {
-      tenantId_phone: {
-        tenantId: tenantA.id,
-        phone: hs1Phone,
-      },
-    },
-    create: {
-      id: "qa-student-a-hs1",
-      tenantId: tenantA.id,
-      phone: hs1Phone,
-      passwordHash: hs1Hash,
-      fullName: hs1Name,
-      schoolGrade: "Lớp 12A1",
-      role: UserRole.STUDENT,
-      mustChangePassword: false,
-      isActive: true,
-    },
-    update: {
-      passwordHash: hs1Hash,
-      fullName: hs1Name,
-      schoolGrade: "Lớp 12A1",
-      role: UserRole.STUDENT,
-      mustChangePassword: false,
-      isActive: true,
-    },
-    select: { id: true },
-  });
-
-  const hs2 = await db.user.upsert({
-    where: {
-      tenantId_phone: {
-        tenantId: tenantA.id,
-        phone: hs2Phone,
-      },
-    },
-    create: {
-      id: "qa-student-a-hs2",
-      tenantId: tenantA.id,
-      phone: hs2Phone,
-      passwordHash: hs2Hash,
-      fullName: hs2Name,
-      schoolGrade: "Lớp 12A2",
-      role: UserRole.STUDENT,
-      mustChangePassword: false,
-      isActive: true,
-    },
-    update: {
-      passwordHash: hs2Hash,
-      fullName: hs2Name,
-      schoolGrade: "Lớp 12A2",
-      role: UserRole.STUDENT,
-      mustChangePassword: false,
-      isActive: true,
-    },
-    select: { id: true },
-  });
-
-  const googleStudent = await db.user.upsert({
-    where: {
-      tenantId_googleId: {
-        tenantId: tenantA.id,
-        googleId: googleStudentId,
-      },
-    },
-    create: {
-      id: "qa-student-a-google",
-      tenantId: tenantA.id,
-      phone: googleStudentPhone,
-      googleId: googleStudentId,
-      passwordHash: null,
-      fullName: googleStudentName,
-      schoolGrade: "Lớp 12A3",
-      role: UserRole.STUDENT,
-      mustChangePassword: false,
-      isActive: true,
-    },
-    update: {
-      phone: googleStudentPhone,
-      passwordHash: null,
-      fullName: googleStudentName,
-      schoolGrade: "Lớp 12A3",
-      role: UserRole.STUDENT,
-      mustChangePassword: false,
-      isActive: true,
-    },
-    select: { id: true },
-  });
-
-  // 2 BankAccounts for Tenant A
-  const bankA1 = await db.bankAccount.upsert({
-    where: { id: "qa-bank-a-1" },
-    create: {
-      id: "qa-bank-a-1",
-      tenantId: tenantA.id,
-      bankBin: "970436",
-      bankShortName: "VCB",
-      accountNumber: "1029384756",
-      accountHolder: "LE THI NGOC MAI",
-      monthlyTargetCap: 10_000_000,
-      priorityOrder: 1,
-      isActive: true,
-    },
-    update: {
-      tenantId: tenantA.id,
-      bankBin: "970436",
-      bankShortName: "VCB",
-      accountNumber: "1029384756",
-      accountHolder: "LE THI NGOC MAI",
-      monthlyTargetCap: 10_000_000,
-      priorityOrder: 1,
-      isActive: true,
-    },
-  });
-
-  const bankA2 = await db.bankAccount.upsert({
-    where: { id: "qa-bank-a-2" },
-    create: {
-      id: "qa-bank-a-2",
-      tenantId: tenantA.id,
-      bankBin: "970415",
-      bankShortName: "VietinBank",
-      accountNumber: "108877665544",
-      accountHolder: "LE THI NGOC MAI",
-      monthlyTargetCap: 20_000_000,
-      priorityOrder: 2,
-      isActive: true,
-    },
-    update: {
-      tenantId: tenantA.id,
-      bankBin: "970415",
-      bankShortName: "VietinBank",
-      accountNumber: "108877665544",
-      accountHolder: "LE THI NGOC MAI",
-      monthlyTargetCap: 20_000_000,
-      priorityOrder: 2,
-      isActive: true,
-    },
-  });
-
-  // Course + Curriculum for Tenant A
-  const courseA = await db.course.upsert({
-    where: {
-      tenantId_slug: {
-        tenantId: tenantA.id,
-        slug: "toan-12-thpt-2026",
-      },
-    },
-    create: {
-      id: "qa-course-a",
-      tenantId: tenantA.id,
-      slug: "toan-12-thpt-2026",
-      title: "Toán 12 Ôn thi THPT 2026",
-      description:
-        "Chuyên đề Hàm số, Tích phân và Hình học Oxyz theo cấu trúc GDPT 2018.",
-      gradeLevel: "Lớp 12",
-      isPublished: true,
-      sortOrder: 1,
-    },
-    update: {
-      title: "Toán 12 Ôn thi THPT 2026",
-      isPublished: true,
-      sortOrder: 1,
-    },
-  });
-
-  const termA = await db.term.upsert({
-    where: { id: "qa-term-a" },
-    create: {
-      id: "qa-term-a",
-      courseId: courseA.id,
-      title: "Học kỳ I — Giải tích 12",
-      sortOrder: 1,
-      isPublished: true,
-    },
-    update: {
-      courseId: courseA.id,
-      title: "Học kỳ I — Giải tích 12",
-      isPublished: true,
-    },
-  });
-
-  const chapterA = await db.chapter.upsert({
-    where: { id: "qa-chapter-a" },
-    create: {
-      id: "qa-chapter-a",
-      termId: termA.id,
-      title: "Chương 1: Ứng dụng đạo hàm",
-      sortOrder: 1,
-      unlockLocked: false,
-      isFreePreview: false,
-      isPublished: true,
-    },
-    update: {
-      termId: termA.id,
-      title: "Chương 1: Ứng dụng đạo hàm",
-      unlockLocked: false,
-      isPublished: true,
-    },
-  });
-
-  const lessonA = await db.lesson.upsert({
-    where: { id: "qa-lesson-a" },
-    create: {
-      id: "qa-lesson-a",
-      chapterId: chapterA.id,
-      title: "Bài 1: Tính đơn điệu và cực trị hàm số",
-      contentNote: "Ôn tập đạo hàm và bảng biến thiên trước khi làm bài thi.",
-      isFreePreview: true,
-      isPublished: true,
-      sortOrder: 1,
-    },
-    update: {
-      chapterId: chapterA.id,
-      title: "Bài 1: Tính đơn điệu và cực trị hàm số",
-      isFreePreview: true,
-      isPublished: true,
-    },
-  });
-
-  const lessonDocAKey = `tenants/${tenantA.id}/lessons/2026/01/qa-lesson-doc-a.pdf`;
-  const lessonDocA = await db.lessonDocument.upsert({
-    where: { id: "qa-lesson-doc-a" },
-    create: {
-      id: "qa-lesson-doc-a",
-      lessonId: lessonA.id,
-      title: "Tài liệu lý thuyết Bài 1 (PDF)",
-      r2Key: lessonDocAKey,
-      allowDownload: true,
-      sortOrder: 1,
-    },
-    update: {
-      lessonId: lessonA.id,
-      r2Key: lessonDocAKey,
-      allowDownload: true,
-    },
-  });
-
-  await db.lessonVideo.upsert({
-    where: { id: "qa-lesson-video-a" },
-    create: {
-      id: "qa-lesson-video-a",
-      lessonId: lessonA.id,
-      title: "Video bài giảng Bài 1",
-      youtubeUrl: "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
-      sortOrder: 1,
-    },
-    update: {
-      lessonId: lessonA.id,
-      youtubeUrl: "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
-    },
-  });
-
-  // 2 ClassGroups for Tenant A: Ca 1 MONTHLY + Ca 2 FREE
-  const classGroupACa1 = await db.classGroup.upsert({
-    where: {
-      tenantId_joinCode: {
-        tenantId: tenantA.id,
-        joinCode: "MAI12C1",
-      },
-    },
-    create: {
-      id: "qa-cg-a-ca1",
-      tenantId: tenantA.id,
-      courseId: courseA.id,
-      name: "Ca 1 - Thứ 2, 4, 6 (17h30)",
-      joinCode: "MAI12C1",
-      scheduleText: "Thứ 2, 4, 6 • 17:30 – 19:00",
-      isEnrolling: true,
-      autoApproveJoin: true,
-      billingMode: BillingMode.MONTHLY,
-      tuitionAmount: 600_000,
-      bankRoutingMode: BankRoutingMode.ROTATE_BY_CAP,
-      fixedBankAccountId: bankA1.id,
-      isActive: true,
-    },
-    update: {
-      courseId: courseA.id,
-      name: "Ca 1 - Thứ 2, 4, 6 (17h30)",
-      isEnrolling: true,
-      autoApproveJoin: true,
-      billingMode: BillingMode.MONTHLY,
-      tuitionAmount: 600_000,
-      bankRoutingMode: BankRoutingMode.ROTATE_BY_CAP,
-      fixedBankAccountId: bankA1.id,
-      isActive: true,
-    },
-  });
-
-  const classGroupACa2 = await db.classGroup.upsert({
-    where: {
-      tenantId_joinCode: {
-        tenantId: tenantA.id,
-        joinCode: "MAI12C2",
-      },
-    },
-    create: {
-      id: "qa-cg-a-ca2",
-      tenantId: tenantA.id,
-      courseId: courseA.id,
-      name: "Ca 2 - Thứ 3, 5, 7 (19h30)",
-      joinCode: "MAI12C2",
-      scheduleText: "Thứ 3, 5, 7 • 19:30 – 21:00",
-      isEnrolling: true,
-      autoApproveJoin: false,
-      billingMode: BillingMode.FREE,
-      tuitionAmount: 0,
-      bankRoutingMode: BankRoutingMode.FIXED,
-      fixedBankAccountId: null,
-      isActive: true,
-    },
-    update: {
-      courseId: courseA.id,
-      name: "Ca 2 - Thứ 3, 5, 7 (19h30)",
-      isEnrolling: true,
-      autoApproveJoin: false,
-      billingMode: BillingMode.FREE,
-      tuitionAmount: 0,
-      bankRoutingMode: BankRoutingMode.FIXED,
-      fixedBankAccountId: null,
-      isActive: true,
-    },
-  });
-
-  // Enrollments in Tenant A
-  await db.enrollment.upsert({
-    where: {
-      userId_classGroupId: {
-        userId: hs1.id,
-        classGroupId: classGroupACa1.id,
-      },
-    },
-    create: {
-      id: "qa-enroll-a-hs1",
-      userId: hs1.id,
-      classGroupId: classGroupACa1.id,
-      status: EnrollmentStatus.ACTIVE,
-    },
-    update: {
-      status: EnrollmentStatus.ACTIVE,
-    },
-  });
-
-  await db.enrollment.upsert({
-    where: {
-      userId_classGroupId: {
-        userId: hs2.id,
-        classGroupId: classGroupACa2.id,
-      },
-    },
-    create: {
-      id: "qa-enroll-a-hs2",
-      userId: hs2.id,
-      classGroupId: classGroupACa2.id,
-      status: EnrollmentStatus.ACTIVE,
-    },
-    update: {
-      status: EnrollmentStatus.ACTIVE,
-    },
-  });
-
-  await db.enrollment.upsert({
-    where: {
-      userId_classGroupId: {
-        userId: googleStudent.id,
-        classGroupId: classGroupACa2.id,
-      },
-    },
-    create: {
-      id: "qa-enroll-a-google",
-      userId: googleStudent.id,
-      classGroupId: classGroupACa2.id,
-      status: EnrollmentStatus.ACTIVE,
-    },
-    update: {
-      status: EnrollmentStatus.ACTIVE,
-    },
-  });
-
-  // BillingCycle + Settled Invoice for hs1 so Ca 1 MONTHLY is unlocked for hs1
-  const billingCycleA = await db.billingCycle.upsert({
-    where: { id: "qa-cycle-a-ca1" },
-    create: {
-      id: "qa-cycle-a-ca1",
-      classGroupId: classGroupACa1.id,
-      title: `Học phí tháng ${periodMonth}`,
-      amount: 600_000,
-      dueDate,
-      graceDays: 5,
-      periodMonth,
-    },
-    update: {
-      classGroupId: classGroupACa1.id,
-      amount: 600_000,
-      dueDate,
-      periodMonth,
-    },
-  });
-
-  const invoiceA = await db.tuitionInvoice.upsert({
-    where: { transferCode: "HP QAA001" },
-    create: {
-      id: "qa-invoice-a-hs1",
-      tenantId: tenantA.id,
-      userId: hs1.id,
-      classGroupId: classGroupACa1.id,
-      billingCycleId: billingCycleA.id,
-      transferCode: "HP QAA001",
-      amount: 600_000,
-      status: InvoiceStatus.APPROVED,
-      bankAccountId: bankA1.id,
-      qrPinnedAt: twoHoursAgo,
-      approvedAt: oneHourAgo,
-    },
-    update: {
-      tenantId: tenantA.id,
-      userId: hs1.id,
-      classGroupId: classGroupACa1.id,
-      billingCycleId: billingCycleA.id,
-      amount: 600_000,
-      status: InvoiceStatus.APPROVED,
-      bankAccountId: bankA1.id,
-      approvedAt: oneHourAgo,
-    },
-  });
-
-  // 4-part GDPT 2018 Exam for Tenant A
-  const gdptQuestionsRaw: ExamQuestionsSchema = {
+function buildGdpt2018ValidatedExam() {
+  const questionsRaw: ExamQuestionsSchema = {
     part1: [
       { questionNumber: 1, maxScore: 0.5 },
       { questionNumber: 2, maxScore: 0.5 },
@@ -803,7 +358,7 @@ export async function seedQaWorld(db: PrismaClient): Promise<QaSeedResult> {
     ],
   };
 
-  const gdptAnswerKeyRaw: ExamAnswerKey = {
+  const answerKeyRaw: ExamAnswerKey = {
     part1: { "1": "A", "2": "B", "3": "C", "4": "D" },
     part2: {
       "1": [true, false, true, false],
@@ -815,60 +370,394 @@ export async function seedQaWorld(db: PrismaClient): Promise<QaSeedResult> {
     },
   };
 
-  const validatedGdptExam = validateExamQuestionsAndKey(
-    gdptQuestionsRaw,
-    gdptAnswerKeyRaw
-  );
+  return validateExamQuestionsAndKey(questionsRaw, answerKeyRaw);
+}
 
+async function seedTenantA(
+  db: PrismaClient,
+  ctx: QaSeedTimeContext
+): Promise<{ tenantA: QaSeedResult["tenantA"]; assets: QaSeededAsset[] }> {
+  const tenantAData = { name: "Lớp Toán Cô Mai", isActive: true };
+  const tenantA = await db.tenant.upsert({
+    where: { slug: "loptoancomai" },
+    create: { id: "qa-tenant-a", slug: "loptoancomai", ...tenantAData },
+    update: tenantAData,
+    select: { id: true, slug: true, name: true },
+  });
+
+  const teacherAPhone = normalizeVnPhone("0983528303");
+  const logoAKey = `tenants/${tenantA.id}/branding/2026/01/qa-logo-a.png`;
+  const siteSettingAData = {
+    brandName: "Lớp Toán Cô Mai",
+    logoKey: logoAKey,
+    teacherName: "Cô Lê Thị Ngọc Mai",
+    teacherBio: "Giáo viên Toán THPT — Ôn thi ĐGNL & Tốt nghiệp THPT 2027.",
+    hotlinePhone: teacherAPhone,
+    zaloPhone: teacherAPhone,
+    addressText: "277/26 Nguyễn Hoàng, P. Tam Phước, TP. Biên Hòa",
+    scheduleTitle: "Lịch học năm học 2026–2027",
+    scheduleSubtitle: "Mỗi lớp học 2 buổi một tuần, lịch cố định suốt năm học.",
+    primaryColor: "#1d4ed8",
+    enrollmentBanner: "Khai giảng lớp Toán 12 — Ôn thi THPT Quốc Gia 2027",
+  };
+  await db.siteSetting.upsert({
+    where: { tenantId: tenantA.id },
+    create: { tenantId: tenantA.id, ...siteSettingAData },
+    update: siteSettingAData,
+  });
+
+  const teacherA = await upsertTenantPasswordUser(db, {
+    id: "qa-teacher-a",
+    tenantId: tenantA.id,
+    phone: teacherAPhone,
+    password: "CoMai@2026",
+    fullName: "Cô Lê Thị Ngọc Mai",
+    role: UserRole.TEACHER,
+  });
+
+  const hs1 = await upsertTenantPasswordUser(db, {
+    id: "qa-student-a-hs1",
+    tenantId: tenantA.id,
+    phone: "0911111101",
+    password: "Student@2026",
+    fullName: "Nguyễn Minh Khôi",
+    role: UserRole.STUDENT,
+    schoolGrade: "Lớp 12A1",
+  });
+
+  const hs2 = await upsertTenantPasswordUser(db, {
+    id: "qa-student-a-hs2",
+    tenantId: tenantA.id,
+    phone: "0911111102",
+    password: "Student@2026",
+    fullName: "Trần Thảo Vy",
+    role: UserRole.STUDENT,
+    schoolGrade: "Lớp 12A2",
+  });
+
+  const googleStudentPhone = normalizeVnPhone("0911111103");
+  const googleStudentId = "qa-google-student-loptoancomai";
+  const googleStudentName = "Lê Hoàng Google";
+  const googleStudentData = {
+    phone: googleStudentPhone,
+    passwordHash: null,
+    fullName: googleStudentName,
+    schoolGrade: "Lớp 12A3",
+    role: UserRole.STUDENT,
+    mustChangePassword: false,
+    isActive: true,
+  };
+  const googleStudent = await db.user.upsert({
+    where: {
+      tenantId_googleId: {
+        tenantId: tenantA.id,
+        googleId: googleStudentId,
+      },
+    },
+    create: {
+      id: "qa-student-a-google",
+      tenantId: tenantA.id,
+      googleId: googleStudentId,
+      ...googleStudentData,
+    },
+    update: googleStudentData,
+    select: { id: true },
+  });
+
+  const bankA1Data = {
+    tenantId: tenantA.id,
+    bankBin: "970436",
+    bankShortName: "VCB",
+    accountNumber: "1029384756",
+    accountHolder: "LE THI NGOC MAI",
+    monthlyTargetCap: 10_000_000,
+    priorityOrder: 1,
+    isActive: true,
+  };
+  const bankA1 = await db.bankAccount.upsert({
+    where: { id: "qa-bank-a-1" },
+    create: { id: "qa-bank-a-1", ...bankA1Data },
+    update: bankA1Data,
+  });
+
+  const bankA2Data = {
+    tenantId: tenantA.id,
+    bankBin: "970415",
+    bankShortName: "VietinBank",
+    accountNumber: "108877665544",
+    accountHolder: "LE THI NGOC MAI",
+    monthlyTargetCap: 20_000_000,
+    priorityOrder: 2,
+    isActive: true,
+  };
+  const bankA2 = await db.bankAccount.upsert({
+    where: { id: "qa-bank-a-2" },
+    create: { id: "qa-bank-a-2", ...bankA2Data },
+    update: bankA2Data,
+  });
+
+  const courseAData = {
+    title: "Toán 12 Ôn thi THPT 2026",
+    description:
+      "Chuyên đề Hàm số, Tích phân và Hình học Oxyz theo cấu trúc GDPT 2018.",
+    gradeLevel: "Lớp 12",
+    isPublished: true,
+    sortOrder: 1,
+  };
+  const courseA = await db.course.upsert({
+    where: {
+      tenantId_slug: { tenantId: tenantA.id, slug: "toan-12-thpt-2026" },
+    },
+    create: {
+      id: "qa-course-a",
+      tenantId: tenantA.id,
+      slug: "toan-12-thpt-2026",
+      ...courseAData,
+    },
+    update: courseAData,
+  });
+
+  const termAData = {
+    courseId: courseA.id,
+    title: "Học kỳ I — Giải tích 12",
+    sortOrder: 1,
+    isPublished: true,
+  };
+  const termA = await db.term.upsert({
+    where: { id: "qa-term-a" },
+    create: { id: "qa-term-a", ...termAData },
+    update: termAData,
+  });
+
+  const chapterAData = {
+    termId: termA.id,
+    title: "Chương 1: Ứng dụng đạo hàm",
+    sortOrder: 1,
+    unlockLocked: false,
+    isFreePreview: false,
+    isPublished: true,
+  };
+  const chapterA = await db.chapter.upsert({
+    where: { id: "qa-chapter-a" },
+    create: { id: "qa-chapter-a", ...chapterAData },
+    update: chapterAData,
+  });
+
+  const lessonAData = {
+    chapterId: chapterA.id,
+    title: "Bài 1: Tính đơn điệu và cực trị hàm số",
+    contentNote: "Ôn tập đạo hàm và bảng biến thiên trước khi làm bài thi.",
+    isFreePreview: true,
+    isPublished: true,
+    sortOrder: 1,
+  };
+  const lessonA = await db.lesson.upsert({
+    where: { id: "qa-lesson-a" },
+    create: { id: "qa-lesson-a", ...lessonAData },
+    update: lessonAData,
+  });
+
+  const lessonDocAKey = `tenants/${tenantA.id}/lessons/2026/01/qa-lesson-doc-a.pdf`;
+  const lessonDocAData = {
+    lessonId: lessonA.id,
+    title: "Tài liệu lý thuyết Bài 1 (PDF)",
+    r2Key: lessonDocAKey,
+    allowDownload: true,
+    sortOrder: 1,
+  };
+  const lessonDocA = await db.lessonDocument.upsert({
+    where: { id: "qa-lesson-doc-a" },
+    create: { id: "qa-lesson-doc-a", ...lessonDocAData },
+    update: lessonDocAData,
+  });
+
+  const lessonVideoAData = {
+    lessonId: lessonA.id,
+    title: "Video bài giảng Bài 1",
+    youtubeUrl: "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+    sortOrder: 1,
+  };
+  await db.lessonVideo.upsert({
+    where: { id: "qa-lesson-video-a" },
+    create: { id: "qa-lesson-video-a", ...lessonVideoAData },
+    update: lessonVideoAData,
+  });
+
+  const classGroupACa1Data = {
+    courseId: courseA.id,
+    name: "Ca 1 - Thứ 2, 4, 6 (17h30)",
+    scheduleText: "Thứ 2, 4, 6 • 17:30 – 19:00",
+    isEnrolling: true,
+    autoApproveJoin: true,
+    billingMode: BillingMode.MONTHLY,
+    tuitionAmount: 600_000,
+    bankRoutingMode: BankRoutingMode.ROTATE_BY_CAP,
+    fixedBankAccountId: bankA1.id,
+    isActive: true,
+  };
+  const classGroupACa1 = await db.classGroup.upsert({
+    where: { tenantId_joinCode: { tenantId: tenantA.id, joinCode: "MAI12C1" } },
+    create: {
+      id: "qa-cg-a-ca1",
+      tenantId: tenantA.id,
+      joinCode: "MAI12C1",
+      ...classGroupACa1Data,
+    },
+    update: classGroupACa1Data,
+  });
+
+  const classGroupACa2Data = {
+    courseId: courseA.id,
+    name: "Ca 2 - Thứ 3, 5, 7 (19h30)",
+    scheduleText: "Thứ 3, 5, 7 • 19:30 – 21:00",
+    isEnrolling: true,
+    autoApproveJoin: false,
+    billingMode: BillingMode.FREE,
+    tuitionAmount: 0,
+    bankRoutingMode: BankRoutingMode.FIXED,
+    fixedBankAccountId: null,
+    isActive: true,
+  };
+  const classGroupACa2 = await db.classGroup.upsert({
+    where: { tenantId_joinCode: { tenantId: tenantA.id, joinCode: "MAI12C2" } },
+    create: {
+      id: "qa-cg-a-ca2",
+      tenantId: tenantA.id,
+      joinCode: "MAI12C2",
+      ...classGroupACa2Data,
+    },
+    update: classGroupACa2Data,
+  });
+
+  const activeEnrollmentData = {
+    status: EnrollmentStatus.ACTIVE,
+    manualAccessUntil: null,
+  };
+  await db.enrollment.upsert({
+    where: {
+      userId_classGroupId: {
+        userId: hs1.userId,
+        classGroupId: classGroupACa1.id,
+      },
+    },
+    create: {
+      id: "qa-enroll-a-hs1",
+      userId: hs1.userId,
+      classGroupId: classGroupACa1.id,
+      ...activeEnrollmentData,
+    },
+    update: activeEnrollmentData,
+  });
+  await db.enrollment.upsert({
+    where: {
+      userId_classGroupId: {
+        userId: hs2.userId,
+        classGroupId: classGroupACa2.id,
+      },
+    },
+    create: {
+      id: "qa-enroll-a-hs2",
+      userId: hs2.userId,
+      classGroupId: classGroupACa2.id,
+      ...activeEnrollmentData,
+    },
+    update: activeEnrollmentData,
+  });
+  await db.enrollment.upsert({
+    where: {
+      userId_classGroupId: {
+        userId: googleStudent.id,
+        classGroupId: classGroupACa2.id,
+      },
+    },
+    create: {
+      id: "qa-enroll-a-google",
+      userId: googleStudent.id,
+      classGroupId: classGroupACa2.id,
+      ...activeEnrollmentData,
+    },
+    update: activeEnrollmentData,
+  });
+
+  const billingCycleAData = {
+    classGroupId: classGroupACa1.id,
+    title: `Học phí tháng ${ctx.periodMonth}`,
+    amount: 600_000,
+    dueDate: ctx.dueDate,
+    graceDays: 5,
+    periodMonth: ctx.periodMonth,
+  };
+  const billingCycleA = await db.billingCycle.upsert({
+    where: { id: "qa-cycle-a-ca1" },
+    create: { id: "qa-cycle-a-ca1", ...billingCycleAData },
+    update: billingCycleAData,
+  });
+
+  const invoiceAData = {
+    tenantId: tenantA.id,
+    userId: hs1.userId,
+    classGroupId: classGroupACa1.id,
+    billingCycleId: billingCycleA.id,
+    amount: 600_000,
+    status: InvoiceStatus.APPROVED,
+    bankAccountId: bankA1.id,
+    qrPinnedAt: ctx.twoHoursAgo,
+    approvedAt: ctx.oneHourAgo,
+    rejectReason: null,
+    adjustmentNote: null,
+  };
+  const invoiceA = await db.tuitionInvoice.upsert({
+    where: { transferCode: "HP QAA001" },
+    create: {
+      id: "qa-invoice-a-hs1",
+      transferCode: "HP QAA001",
+      ...invoiceAData,
+    },
+    update: invoiceAData,
+  });
+
+  const validatedGdptExam = buildGdpt2018ValidatedExam();
   const examAPdfKey = `tenants/${tenantA.id}/exams/2026/01/qa-exam-gdpt2018-a.pdf`;
   const examASolutionKey = `tenants/${tenantA.id}/solutions/2026/01/qa-solution-gdpt2018-a.pdf`;
 
+  const examAGdptData = {
+    tenantId: tenantA.id,
+    courseId: courseA.id,
+    lessonId: lessonA.id,
+    title: "Đề kiểm tra Chương 1 Giải tích 12 (GDPT 2018)",
+    mode: ExamMode.TIMED_EXAM,
+    isPublicTrial: false,
+    isFreePreview: false,
+    examPdfKey: examAPdfKey,
+    solutionPdfKey: examASolutionKey,
+    solutionYoutubeUrl: "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+    solutionRevealRule: SolutionRevealRule.AFTER_ALL_GROUPS_CLOSE,
+    passScore: 5,
+    openAt: ctx.twoHoursAgo,
+    closeAt: ctx.sevenDaysLater,
+    durationMinutes: 60,
+    hardCutoffAtClose: true,
+    essayUploadGraceMinutes: 5,
+    maxAttempts: 2,
+    maxTabSwitches: 5,
+    autoSubmitOnMaxTab: false,
+    trueFalseScoringMode: TrueFalseScoringMode.PROGRESSIVE_2018,
+    questionsSchemaJson: toJsonValue(validatedGdptExam.questionsSchema),
+    answerKeyJson: toJsonValue(validatedGdptExam.answerKey),
+    totalMaxScore: validatedGdptExam.totalMaxScore,
+    isPublished: true,
+  };
   const examAGdpt = await db.exam.upsert({
     where: { id: "qa-exam-a-gdpt2018" },
-    create: {
-      id: "qa-exam-a-gdpt2018",
-      tenantId: tenantA.id,
-      courseId: courseA.id,
-      lessonId: lessonA.id,
-      title: "Đề kiểm tra Chương 1 Giải tích 12 (GDPT 2018)",
-      mode: ExamMode.TIMED_EXAM,
-      isPublicTrial: false,
-      isFreePreview: false,
-      examPdfKey: examAPdfKey,
-      solutionPdfKey: examASolutionKey,
-      solutionYoutubeUrl: "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
-      solutionRevealRule: SolutionRevealRule.AFTER_ALL_GROUPS_CLOSE,
-      passScore: 5,
-      openAt: twoHoursAgo,
-      closeAt: sevenDaysLater,
-      durationMinutes: 60,
-      hardCutoffAtClose: true,
-      essayUploadGraceMinutes: 5,
-      maxAttempts: 2,
-      maxTabSwitches: 5,
-      autoSubmitOnMaxTab: false,
-      trueFalseScoringMode: TrueFalseScoringMode.PROGRESSIVE_2018,
-      questionsSchemaJson: toJsonValue(validatedGdptExam.questionsSchema),
-      answerKeyJson: toJsonValue(validatedGdptExam.answerKey),
-      totalMaxScore: validatedGdptExam.totalMaxScore,
-      isPublished: true,
-    },
-    update: {
-      tenantId: tenantA.id,
-      courseId: courseA.id,
-      lessonId: lessonA.id,
-      examPdfKey: examAPdfKey,
-      solutionPdfKey: examASolutionKey,
-      openAt: twoHoursAgo,
-      closeAt: sevenDaysLater,
-      questionsSchemaJson: toJsonValue(validatedGdptExam.questionsSchema),
-      answerKeyJson: toJsonValue(validatedGdptExam.answerKey),
-      totalMaxScore: validatedGdptExam.totalMaxScore,
-      isPublished: true,
-    },
+    create: { id: "qa-exam-a-gdpt2018", ...examAGdptData },
+    update: examAGdptData,
   });
 
-  // Independent schedule windows for Ca 1 vs Ca 2
+  const overrideCa1Data = {
+    openAt: ctx.twoHoursAgo,
+    closeAt: ctx.sevenDaysLater,
+    isHidden: false,
+  };
   await db.classExamOverride.upsert({
     where: {
       examId_classGroupId: {
@@ -880,17 +769,16 @@ export async function seedQaWorld(db: PrismaClient): Promise<QaSeedResult> {
       id: "qa-override-a-ca1",
       examId: examAGdpt.id,
       classGroupId: classGroupACa1.id,
-      openAt: twoHoursAgo,
-      closeAt: sevenDaysLater,
-      isHidden: false,
+      ...overrideCa1Data,
     },
-    update: {
-      openAt: twoHoursAgo,
-      closeAt: sevenDaysLater,
-      isHidden: false,
-    },
+    update: overrideCa1Data,
   });
 
+  const overrideCa2Data = {
+    openAt: ctx.oneHourAgo,
+    closeAt: ctx.tenDaysLater,
+    isHidden: false,
+  };
   await db.classExamOverride.upsert({
     where: {
       examId_classGroupId: {
@@ -902,516 +790,57 @@ export async function seedQaWorld(db: PrismaClient): Promise<QaSeedResult> {
       id: "qa-override-a-ca2",
       examId: examAGdpt.id,
       classGroupId: classGroupACa2.id,
-      openAt: oneHourAgo,
-      closeAt: tenDaysLater,
-      isHidden: false,
+      ...overrideCa2Data,
     },
-    update: {
-      openAt: oneHourAgo,
-      closeAt: tenDaysLater,
-      isHidden: false,
-    },
+    update: overrideCa2Data,
   });
 
-  // Freemium Trial Exam for Tenant A
-  const trialQuestionsRaw: ExamQuestionsSchema = {
-    part1: [
-      { questionNumber: 1, maxScore: 1 },
-      { questionNumber: 2, maxScore: 1 },
-      { questionNumber: 3, maxScore: 1 },
-      { questionNumber: 4, maxScore: 1 },
-    ],
-    part2: [
-      { questionNumber: 1, maxScore: 2 },
-      { questionNumber: 2, maxScore: 2 },
-    ],
-    part3: [
-      { questionNumber: 1, maxScore: 1 },
-      { questionNumber: 2, maxScore: 1 },
-    ],
-    part4: [],
-  };
-
-  const trialAnswerKeyRaw: ExamAnswerKey = {
-    part1: { "1": "B", "2": "C", "3": "A", "4": "D" },
-    part2: {
-      "1": [true, true, false, false],
-      "2": [false, false, true, true],
-    },
-    part3: {
-      "1": ["2026"],
-      "2": ["4.5", "4,5"],
-    },
-  };
-
-  const validatedTrialExam = validateExamQuestionsAndKey(
-    trialQuestionsRaw,
-    trialAnswerKeyRaw
-  );
-
+  const validatedTrialExam = buildTrialValidatedExam();
   const trialAPdfKey = `tenants/${tenantA.id}/exams/2026/01/qa-trial-exam-a.pdf`;
   const trialASolutionKey = `tenants/${tenantA.id}/solutions/2026/01/qa-trial-solution-a.pdf`;
 
+  const examATrialData = {
+    tenantId: tenantA.id,
+    courseId: null,
+    lessonId: null,
+    title: "Đề thi thử THPT Quốc Gia — Miễn phí (Cô Mai)",
+    mode: ExamMode.PRACTICE,
+    isPublicTrial: true,
+    isFreePreview: true,
+    examPdfKey: trialAPdfKey,
+    solutionPdfKey: trialASolutionKey,
+    solutionYoutubeUrl: null,
+    solutionRevealRule: SolutionRevealRule.IMMEDIATELY,
+    passScore: null,
+    openAt: null,
+    closeAt: null,
+    durationMinutes: 45,
+    hardCutoffAtClose: false,
+    essayUploadGraceMinutes: 0,
+    maxAttempts: 5,
+    maxTabSwitches: 10,
+    autoSubmitOnMaxTab: false,
+    trueFalseScoringMode: TrueFalseScoringMode.PROGRESSIVE_2018,
+    questionsSchemaJson: toJsonValue(validatedTrialExam.questionsSchema),
+    answerKeyJson: toJsonValue(validatedTrialExam.answerKey),
+    totalMaxScore: validatedTrialExam.totalMaxScore,
+    isPublished: true,
+  };
   const examATrial = await db.exam.upsert({
     where: { id: "qa-exam-a-trial" },
-    create: {
-      id: "qa-exam-a-trial",
-      tenantId: tenantA.id,
-      courseId: null,
-      lessonId: null,
-      title: "Đề thi thử THPT Quốc Gia — Miễn phí (Cô Mai)",
-      mode: ExamMode.PRACTICE,
-      isPublicTrial: true,
-      isFreePreview: true,
-      examPdfKey: trialAPdfKey,
-      solutionPdfKey: trialASolutionKey,
-      solutionRevealRule: SolutionRevealRule.IMMEDIATELY,
-      durationMinutes: 45,
-      hardCutoffAtClose: false,
-      essayUploadGraceMinutes: 0,
-      maxAttempts: 5,
-      maxTabSwitches: 10,
-      autoSubmitOnMaxTab: false,
-      trueFalseScoringMode: TrueFalseScoringMode.PROGRESSIVE_2018,
-      questionsSchemaJson: toJsonValue(validatedTrialExam.questionsSchema),
-      answerKeyJson: toJsonValue(validatedTrialExam.answerKey),
-      totalMaxScore: validatedTrialExam.totalMaxScore,
-      isPublished: true,
-    },
-    update: {
-      tenantId: tenantA.id,
-      examPdfKey: trialAPdfKey,
-      solutionPdfKey: trialASolutionKey,
-      isPublicTrial: true,
-      isFreePreview: true,
-      questionsSchemaJson: toJsonValue(validatedTrialExam.questionsSchema),
-      answerKeyJson: toJsonValue(validatedTrialExam.answerKey),
-      totalMaxScore: validatedTrialExam.totalMaxScore,
-      isPublished: true,
-    },
+    create: { id: "qa-exam-a-trial", ...examATrialData },
+    update: examATrialData,
   });
-
-  // 3. Tenant B: loptoancokimnga (fully isolated)
-  const tenantB = await db.tenant.upsert({
-    where: { slug: "loptoancokimnga" },
-    create: {
-      id: "qa-tenant-b",
-      slug: "loptoancokimnga",
-      name: "Lớp Toán Cô Kim Nga",
-      isActive: true,
-    },
-    update: {
-      name: "Lớp Toán Cô Kim Nga",
-      isActive: true,
-    },
-    select: { id: true, slug: true, name: true },
-  });
-
-  await db.siteSetting.upsert({
-    where: { tenantId: tenantB.id },
-    create: {
-      tenantId: tenantB.id,
-      brandName: "Lớp Toán Cô Kim Nga",
-      teacherName: teacherBName,
-      hotlinePhone: teacherBPhone,
-      zaloPhone: teacherBPhone,
-      addressText: "Số 28, liên khu phố 3-5, P. Trị An, Đồng Nai",
-      scheduleTitle: "Lịch học năm học 2026–2027",
-      scheduleSubtitle: "Lịch học cố định theo từng khối lớp.",
-      primaryColor: "#047857",
-      enrollmentBanner: "Tuyển sinh Toán 11 nâng cao — Cô Kim Nga",
-    },
-    update: {
-      brandName: "Lớp Toán Cô Kim Nga",
-      teacherName: teacherBName,
-      hotlinePhone: teacherBPhone,
-      zaloPhone: teacherBPhone,
-      primaryColor: "#047857",
-    },
-  });
-
-  const teacherB = await db.user.upsert({
-    where: {
-      tenantId_phone: {
-        tenantId: tenantB.id,
-        phone: teacherBPhone,
-      },
-    },
-    create: {
-      id: "qa-teacher-b",
-      tenantId: tenantB.id,
-      phone: teacherBPhone,
-      passwordHash: teacherBHash,
-      fullName: teacherBName,
-      role: UserRole.TEACHER,
-      mustChangePassword: false,
-      isActive: true,
-    },
-    update: {
-      passwordHash: teacherBHash,
-      fullName: teacherBName,
-      role: UserRole.TEACHER,
-      mustChangePassword: false,
-      isActive: true,
-    },
-    select: { id: true },
-  });
-
-  const hsB = await db.user.upsert({
-    where: {
-      tenantId_phone: {
-        tenantId: tenantB.id,
-        phone: hsBPhone,
-      },
-    },
-    create: {
-      id: "qa-student-b-hs1",
-      tenantId: tenantB.id,
-      phone: hsBPhone,
-      passwordHash: hsBHash,
-      fullName: hsBName,
-      schoolGrade: "Lớp 11B1",
-      role: UserRole.STUDENT,
-      mustChangePassword: false,
-      isActive: true,
-    },
-    update: {
-      passwordHash: hsBHash,
-      fullName: hsBName,
-      schoolGrade: "Lớp 11B1",
-      role: UserRole.STUDENT,
-      mustChangePassword: false,
-      isActive: true,
-    },
-    select: { id: true },
-  });
-
-  const bankB1 = await db.bankAccount.upsert({
-    where: { id: "qa-bank-b-1" },
-    create: {
-      id: "qa-bank-b-1",
-      tenantId: tenantB.id,
-      bankBin: "970418",
-      bankShortName: "BIDV",
-      accountNumber: "3141000999888",
-      accountHolder: "CO KIM NGA",
-      monthlyTargetCap: 15_000_000,
-      priorityOrder: 1,
-      isActive: true,
-    },
-    update: {
-      tenantId: tenantB.id,
-      bankBin: "970418",
-      bankShortName: "BIDV",
-      accountNumber: "3141000999888",
-      accountHolder: "CO KIM NGA",
-      monthlyTargetCap: 15_000_000,
-      priorityOrder: 1,
-      isActive: true,
-    },
-  });
-
-  const courseB = await db.course.upsert({
-    where: {
-      tenantId_slug: {
-        tenantId: tenantB.id,
-        slug: "toan-11-kim-nga",
-      },
-    },
-    create: {
-      id: "qa-course-b",
-      tenantId: tenantB.id,
-      slug: "toan-11-kim-nga",
-      title: "Toán 11 Nâng Cao — Cô Kim Nga",
-      description: "Chuyên đề Lượng giác và Hình học không gian 11.",
-      gradeLevel: "Lớp 11",
-      isPublished: true,
-      sortOrder: 1,
-    },
-    update: {
-      title: "Toán 11 Nâng Cao — Cô Kim Nga",
-      isPublished: true,
-    },
-  });
-
-  const termB = await db.term.upsert({
-    where: { id: "qa-term-b" },
-    create: {
-      id: "qa-term-b",
-      courseId: courseB.id,
-      title: "Học kỳ I — Toán 11",
-      sortOrder: 1,
-      isPublished: true,
-    },
-    update: {
-      courseId: courseB.id,
-      isPublished: true,
-    },
-  });
-
-  const chapterB = await db.chapter.upsert({
-    where: { id: "qa-chapter-b" },
-    create: {
-      id: "qa-chapter-b",
-      termId: termB.id,
-      title: "Chương 1: Hàm số lượng giác",
-      sortOrder: 1,
-      unlockLocked: false,
-      isFreePreview: false,
-      isPublished: true,
-    },
-    update: {
-      termId: termB.id,
-      isPublished: true,
-    },
-  });
-
-  const lessonB = await db.lesson.upsert({
-    where: { id: "qa-lesson-b" },
-    create: {
-      id: "qa-lesson-b",
-      chapterId: chapterB.id,
-      title: "Bài 1: Công thức lượng giác cơ bản",
-      isFreePreview: false,
-      isPublished: true,
-      sortOrder: 1,
-    },
-    update: {
-      chapterId: chapterB.id,
-      isPublished: true,
-    },
-  });
-
-  const lessonDocBKey = `tenants/${tenantB.id}/lessons/2026/01/qa-lesson-doc-b.pdf`;
-  const lessonDocB = await db.lessonDocument.upsert({
-    where: { id: "qa-lesson-doc-b" },
-    create: {
-      id: "qa-lesson-doc-b",
-      lessonId: lessonB.id,
-      title: "Tài liệu Lượng giác 11 (PDF)",
-      r2Key: lessonDocBKey,
-      allowDownload: true,
-      sortOrder: 1,
-    },
-    update: {
-      lessonId: lessonB.id,
-      r2Key: lessonDocBKey,
-    },
-  });
-
-  const classGroupB = await db.classGroup.upsert({
-    where: {
-      tenantId_joinCode: {
-        tenantId: tenantB.id,
-        joinCode: "NGA11B1",
-      },
-    },
-    create: {
-      id: "qa-cg-b-11b1",
-      tenantId: tenantB.id,
-      courseId: courseB.id,
-      name: "Lớp 11B1 - Tối T3 & T5",
-      joinCode: "NGA11B1",
-      scheduleText: "Thứ 3, 5 • 18:00 – 19:30",
-      isEnrolling: true,
-      autoApproveJoin: true,
-      billingMode: BillingMode.MONTHLY,
-      tuitionAmount: 550_000,
-      bankRoutingMode: BankRoutingMode.FIXED,
-      fixedBankAccountId: bankB1.id,
-      isActive: true,
-    },
-    update: {
-      courseId: courseB.id,
-      billingMode: BillingMode.MONTHLY,
-      tuitionAmount: 550_000,
-      fixedBankAccountId: bankB1.id,
-      isActive: true,
-    },
-  });
-
-  await db.enrollment.upsert({
-    where: {
-      userId_classGroupId: {
-        userId: hsB.id,
-        classGroupId: classGroupB.id,
-      },
-    },
-    create: {
-      id: "qa-enroll-b-hs1",
-      userId: hsB.id,
-      classGroupId: classGroupB.id,
-      status: EnrollmentStatus.ACTIVE,
-    },
-    update: {
-      status: EnrollmentStatus.ACTIVE,
-    },
-  });
-
-  const billingCycleB = await db.billingCycle.upsert({
-    where: { id: "qa-cycle-b-11b1" },
-    create: {
-      id: "qa-cycle-b-11b1",
-      classGroupId: classGroupB.id,
-      title: `Học phí tháng ${periodMonth}`,
-      amount: 550_000,
-      dueDate,
-      graceDays: 5,
-      periodMonth,
-    },
-    update: {
-      classGroupId: classGroupB.id,
-      amount: 550_000,
-      dueDate,
-      periodMonth,
-    },
-  });
-
-  const invoiceB = await db.tuitionInvoice.upsert({
-    where: { transferCode: "HP QAB001" },
-    create: {
-      id: "qa-invoice-b-hs1",
-      tenantId: tenantB.id,
-      userId: hsB.id,
-      classGroupId: classGroupB.id,
-      billingCycleId: billingCycleB.id,
-      transferCode: "HP QAB001",
-      amount: 550_000,
-      status: InvoiceStatus.UNPAID,
-      bankAccountId: bankB1.id,
-    },
-    update: {
-      tenantId: tenantB.id,
-      userId: hsB.id,
-      classGroupId: classGroupB.id,
-      billingCycleId: billingCycleB.id,
-      amount: 550_000,
-      status: InvoiceStatus.UNPAID,
-      bankAccountId: bankB1.id,
-    },
-  });
-
-  const examBPdfKey = `tenants/${tenantB.id}/exams/2026/01/qa-exam-b.pdf`;
-  const examB = await db.exam.upsert({
-    where: { id: "qa-exam-b-11" },
-    create: {
-      id: "qa-exam-b-11",
-      tenantId: tenantB.id,
-      courseId: courseB.id,
-      lessonId: lessonB.id,
-      title: "Đề kiểm tra Lượng giác 11 — Cô Kim Nga",
-      mode: ExamMode.TIMED_EXAM,
-      isPublicTrial: false,
-      isFreePreview: false,
-      examPdfKey: examBPdfKey,
-      solutionPdfKey: null,
-      solutionRevealRule: SolutionRevealRule.AFTER_OWN_GROUP_CLOSE,
-      openAt: twoHoursAgo,
-      closeAt: sevenDaysLater,
-      durationMinutes: 45,
-      hardCutoffAtClose: true,
-      essayUploadGraceMinutes: 0,
-      maxAttempts: 1,
-      maxTabSwitches: 5,
-      autoSubmitOnMaxTab: false,
-      trueFalseScoringMode: TrueFalseScoringMode.PROGRESSIVE_2018,
-      questionsSchemaJson: toJsonValue(validatedTrialExam.questionsSchema),
-      answerKeyJson: toJsonValue(validatedTrialExam.answerKey),
-      totalMaxScore: validatedTrialExam.totalMaxScore,
-      isPublished: true,
-    },
-    update: {
-      tenantId: tenantB.id,
-      courseId: courseB.id,
-      lessonId: lessonB.id,
-      examPdfKey: examBPdfKey,
-      isPublished: true,
-    },
-  });
-
-  const seededAssets: QaSeededAsset[] = [
-    {
-      key: logoAKey,
-      contentType: "image/png",
-      kind: "png",
-      label: "Tenant A Logo",
-    },
-    {
-      key: lessonDocAKey,
-      contentType: "application/pdf",
-      kind: "pdf",
-      label: "Tenant A Lesson 1 Document",
-    },
-    {
-      key: examAPdfKey,
-      contentType: "application/pdf",
-      kind: "pdf",
-      label: "Tenant A GDPT 2018 Exam PDF",
-    },
-    {
-      key: examASolutionKey,
-      contentType: "application/pdf",
-      kind: "pdf",
-      label: "Tenant A GDPT 2018 Solution PDF",
-    },
-    {
-      key: trialAPdfKey,
-      contentType: "application/pdf",
-      kind: "pdf",
-      label: "Tenant A Trial Exam PDF",
-    },
-    {
-      key: trialASolutionKey,
-      contentType: "application/pdf",
-      kind: "pdf",
-      label: "Tenant A Trial Solution PDF",
-    },
-    {
-      key: lessonDocBKey,
-      contentType: "application/pdf",
-      kind: "pdf",
-      label: "Tenant B Lesson 1 Document",
-    },
-    {
-      key: examBPdfKey,
-      contentType: "application/pdf",
-      kind: "pdf",
-      label: "Tenant B Exam PDF",
-    },
-  ];
 
   return {
-    superAdmin: {
-      userId: superAdmin.id,
-      phone: superAdminPhone,
-      password: superAdminPassword,
-      fullName: superAdminName,
-    },
     tenantA: {
       id: tenantA.id,
       slug: tenantA.slug,
       name: tenantA.name,
-      teacher: {
-        userId: teacherA.id,
-        phone: teacherAPhone,
-        password: teacherAPassword,
-        fullName: teacherAName,
-      },
+      teacher: teacherA,
       students: {
-        hs1: {
-          userId: hs1.id,
-          phone: hs1Phone,
-          password: hs1Password,
-          fullName: hs1Name,
-          classGroupId: classGroupACa1.id,
-        },
-        hs2: {
-          userId: hs2.id,
-          phone: hs2Phone,
-          password: hs2Password,
-          fullName: hs2Name,
-          classGroupId: classGroupACa2.id,
-        },
+        hs1: { ...hs1, classGroupId: classGroupACa1.id },
+        hs2: { ...hs2, classGroupId: classGroupACa2.id },
         googleStudent: {
           userId: googleStudent.id,
           phone: googleStudentPhone,
@@ -1487,24 +916,311 @@ export async function seedQaWorld(db: PrismaClient): Promise<QaSeedResult> {
         hs1TransferCode: invoiceA.transferCode,
       },
     },
+    assets: [
+      {
+        key: logoAKey,
+        contentType: "image/png",
+        kind: "png",
+        label: "Tenant A Logo",
+      },
+      {
+        key: lessonDocAKey,
+        contentType: "application/pdf",
+        kind: "pdf",
+        label: "Tenant A Lesson 1 Document",
+      },
+      {
+        key: examAPdfKey,
+        contentType: "application/pdf",
+        kind: "pdf",
+        label: "Tenant A GDPT 2018 Exam PDF",
+      },
+      {
+        key: examASolutionKey,
+        contentType: "application/pdf",
+        kind: "pdf",
+        label: "Tenant A GDPT 2018 Solution PDF",
+      },
+      {
+        key: trialAPdfKey,
+        contentType: "application/pdf",
+        kind: "pdf",
+        label: "Tenant A Trial Exam PDF",
+      },
+      {
+        key: trialASolutionKey,
+        contentType: "application/pdf",
+        kind: "pdf",
+        label: "Tenant A Trial Solution PDF",
+      },
+    ],
+  };
+}
+
+async function seedTenantB(
+  db: PrismaClient,
+  ctx: QaSeedTimeContext
+): Promise<{ tenantB: QaSeedResult["tenantB"]; assets: QaSeededAsset[] }> {
+  const tenantBData = { name: "Lớp Toán Cô Kim Nga", isActive: true };
+  const tenantB = await db.tenant.upsert({
+    where: { slug: "loptoancokimnga" },
+    create: { id: "qa-tenant-b", slug: "loptoancokimnga", ...tenantBData },
+    update: tenantBData,
+    select: { id: true, slug: true, name: true },
+  });
+
+  const teacherBPhone = normalizeVnPhone("0768247153");
+  const siteSettingBData = {
+    brandName: "Lớp Toán Cô Kim Nga",
+    logoKey: null,
+    teacherName: "Cô Kim Nga",
+    teacherBio: null,
+    hotlinePhone: teacherBPhone,
+    zaloPhone: teacherBPhone,
+    addressText: "Số 28, liên khu phố 3-5, P. Trị An, Đồng Nai",
+    scheduleTitle: "Lịch học năm học 2026–2027",
+    scheduleSubtitle: "Lịch học cố định theo từng khối lớp.",
+    primaryColor: "#047857",
+    enrollmentBanner: "Tuyển sinh Toán 11 nâng cao — Cô Kim Nga",
+  };
+  await db.siteSetting.upsert({
+    where: { tenantId: tenantB.id },
+    create: { tenantId: tenantB.id, ...siteSettingBData },
+    update: siteSettingBData,
+  });
+
+  const teacherB = await upsertTenantPasswordUser(db, {
+    id: "qa-teacher-b",
+    tenantId: tenantB.id,
+    phone: teacherBPhone,
+    password: "CoKimNga@2026",
+    fullName: "Cô Kim Nga",
+    role: UserRole.TEACHER,
+  });
+
+  const hsB = await upsertTenantPasswordUser(db, {
+    id: "qa-student-b-hs1",
+    tenantId: tenantB.id,
+    phone: "0922222201",
+    password: "StudentB@2026",
+    fullName: "Phạm Gia Bảo",
+    role: UserRole.STUDENT,
+    schoolGrade: "Lớp 11B1",
+  });
+
+  const bankB1Data = {
+    tenantId: tenantB.id,
+    bankBin: "970418",
+    bankShortName: "BIDV",
+    accountNumber: "3141000999888",
+    accountHolder: "CO KIM NGA",
+    monthlyTargetCap: 15_000_000,
+    priorityOrder: 1,
+    isActive: true,
+  };
+  const bankB1 = await db.bankAccount.upsert({
+    where: { id: "qa-bank-b-1" },
+    create: { id: "qa-bank-b-1", ...bankB1Data },
+    update: bankB1Data,
+  });
+
+  const courseBData = {
+    title: "Toán 11 Nâng Cao — Cô Kim Nga",
+    description: "Chuyên đề Lượng giác và Hình học không gian 11.",
+    gradeLevel: "Lớp 11",
+    isPublished: true,
+    sortOrder: 1,
+  };
+  const courseB = await db.course.upsert({
+    where: {
+      tenantId_slug: { tenantId: tenantB.id, slug: "toan-11-kim-nga" },
+    },
+    create: {
+      id: "qa-course-b",
+      tenantId: tenantB.id,
+      slug: "toan-11-kim-nga",
+      ...courseBData,
+    },
+    update: courseBData,
+  });
+
+  const termBData = {
+    courseId: courseB.id,
+    title: "Học kỳ I — Toán 11",
+    sortOrder: 1,
+    isPublished: true,
+  };
+  const termB = await db.term.upsert({
+    where: { id: "qa-term-b" },
+    create: { id: "qa-term-b", ...termBData },
+    update: termBData,
+  });
+
+  const chapterBData = {
+    termId: termB.id,
+    title: "Chương 1: Hàm số lượng giác",
+    sortOrder: 1,
+    unlockLocked: false,
+    isFreePreview: false,
+    isPublished: true,
+  };
+  const chapterB = await db.chapter.upsert({
+    where: { id: "qa-chapter-b" },
+    create: { id: "qa-chapter-b", ...chapterBData },
+    update: chapterBData,
+  });
+
+  const lessonBData = {
+    chapterId: chapterB.id,
+    title: "Bài 1: Công thức lượng giác cơ bản",
+    contentNote: null,
+    isFreePreview: false,
+    isPublished: true,
+    sortOrder: 1,
+  };
+  const lessonB = await db.lesson.upsert({
+    where: { id: "qa-lesson-b" },
+    create: { id: "qa-lesson-b", ...lessonBData },
+    update: lessonBData,
+  });
+
+  const lessonDocBKey = `tenants/${tenantB.id}/lessons/2026/01/qa-lesson-doc-b.pdf`;
+  const lessonDocBData = {
+    lessonId: lessonB.id,
+    title: "Tài liệu Lượng giác 11 (PDF)",
+    r2Key: lessonDocBKey,
+    allowDownload: true,
+    sortOrder: 1,
+  };
+  const lessonDocB = await db.lessonDocument.upsert({
+    where: { id: "qa-lesson-doc-b" },
+    create: { id: "qa-lesson-doc-b", ...lessonDocBData },
+    update: lessonDocBData,
+  });
+
+  const classGroupBData = {
+    courseId: courseB.id,
+    name: "Lớp 11B1 - Tối T3 & T5",
+    scheduleText: "Thứ 3, 5 • 18:00 – 19:30",
+    isEnrolling: true,
+    autoApproveJoin: true,
+    billingMode: BillingMode.MONTHLY,
+    tuitionAmount: 550_000,
+    bankRoutingMode: BankRoutingMode.FIXED,
+    fixedBankAccountId: bankB1.id,
+    isActive: true,
+  };
+  const classGroupB = await db.classGroup.upsert({
+    where: { tenantId_joinCode: { tenantId: tenantB.id, joinCode: "NGA11B1" } },
+    create: {
+      id: "qa-cg-b-11b1",
+      tenantId: tenantB.id,
+      joinCode: "NGA11B1",
+      ...classGroupBData,
+    },
+    update: classGroupBData,
+  });
+
+  const activeEnrollmentData = {
+    status: EnrollmentStatus.ACTIVE,
+    manualAccessUntil: null,
+  };
+  await db.enrollment.upsert({
+    where: {
+      userId_classGroupId: {
+        userId: hsB.userId,
+        classGroupId: classGroupB.id,
+      },
+    },
+    create: {
+      id: "qa-enroll-b-hs1",
+      userId: hsB.userId,
+      classGroupId: classGroupB.id,
+      ...activeEnrollmentData,
+    },
+    update: activeEnrollmentData,
+  });
+
+  const billingCycleBData = {
+    classGroupId: classGroupB.id,
+    title: `Học phí tháng ${ctx.periodMonth}`,
+    amount: 550_000,
+    dueDate: ctx.dueDate,
+    graceDays: 5,
+    periodMonth: ctx.periodMonth,
+  };
+  const billingCycleB = await db.billingCycle.upsert({
+    where: { id: "qa-cycle-b-11b1" },
+    create: { id: "qa-cycle-b-11b1", ...billingCycleBData },
+    update: billingCycleBData,
+  });
+
+  const invoiceBData = {
+    tenantId: tenantB.id,
+    userId: hsB.userId,
+    classGroupId: classGroupB.id,
+    billingCycleId: billingCycleB.id,
+    amount: 550_000,
+    status: InvoiceStatus.UNPAID,
+    bankAccountId: bankB1.id,
+    qrPinnedAt: null,
+    approvedAt: null,
+    rejectReason: null,
+    adjustmentNote: null,
+  };
+  const invoiceB = await db.tuitionInvoice.upsert({
+    where: { transferCode: "HP QAB001" },
+    create: {
+      id: "qa-invoice-b-hs1",
+      transferCode: "HP QAB001",
+      ...invoiceBData,
+    },
+    update: invoiceBData,
+  });
+
+  const validatedExamB = buildTrialValidatedExam();
+  const examBPdfKey = `tenants/${tenantB.id}/exams/2026/01/qa-exam-b.pdf`;
+  const examBData = {
+    tenantId: tenantB.id,
+    courseId: courseB.id,
+    lessonId: lessonB.id,
+    title: "Đề kiểm tra Lượng giác 11 — Cô Kim Nga",
+    mode: ExamMode.TIMED_EXAM,
+    isPublicTrial: false,
+    isFreePreview: false,
+    examPdfKey: examBPdfKey,
+    solutionPdfKey: null,
+    solutionYoutubeUrl: null,
+    solutionRevealRule: SolutionRevealRule.AFTER_OWN_GROUP_CLOSE,
+    passScore: null,
+    openAt: ctx.twoHoursAgo,
+    closeAt: ctx.sevenDaysLater,
+    durationMinutes: 45,
+    hardCutoffAtClose: true,
+    essayUploadGraceMinutes: 0,
+    maxAttempts: 1,
+    maxTabSwitches: 5,
+    autoSubmitOnMaxTab: false,
+    trueFalseScoringMode: TrueFalseScoringMode.PROGRESSIVE_2018,
+    questionsSchemaJson: toJsonValue(validatedExamB.questionsSchema),
+    answerKeyJson: toJsonValue(validatedExamB.answerKey),
+    totalMaxScore: validatedExamB.totalMaxScore,
+    isPublished: true,
+  };
+  const examB = await db.exam.upsert({
+    where: { id: "qa-exam-b-11" },
+    create: { id: "qa-exam-b-11", ...examBData },
+    update: examBData,
+  });
+
+  return {
     tenantB: {
       id: tenantB.id,
       slug: tenantB.slug,
       name: tenantB.name,
-      teacher: {
-        userId: teacherB.id,
-        phone: teacherBPhone,
-        password: teacherBPassword,
-        fullName: teacherBName,
-      },
+      teacher: teacherB,
       students: {
-        hsB: {
-          userId: hsB.id,
-          phone: hsBPhone,
-          password: hsBPassword,
-          fullName: hsBName,
-          classGroupId: classGroupB.id,
-        },
+        hsB: { ...hsB, classGroupId: classGroupB.id },
       },
       bankAccounts: [
         {
@@ -1550,6 +1266,37 @@ export async function seedQaWorld(db: PrismaClient): Promise<QaSeedResult> {
         hsBTransferCode: invoiceB.transferCode,
       },
     },
-    seededAssets,
+    assets: [
+      {
+        key: lessonDocBKey,
+        contentType: "application/pdf",
+        kind: "pdf",
+        label: "Tenant B Lesson 1 Document",
+      },
+      {
+        key: examBPdfKey,
+        contentType: "application/pdf",
+        kind: "pdf",
+        label: "Tenant B Exam PDF",
+      },
+    ],
+  };
+}
+
+/**
+ * Deterministic, idempotent multi-tenant QA seed matching Tenant A (`loptoancomai`),
+ * Tenant B (`loptoancokimnga`), and `SUPER_ADMIN` fixtures.
+ */
+export async function seedQaWorld(db: PrismaClient): Promise<QaSeedResult> {
+  const ctx = buildTimeContext();
+  const superAdmin = await seedSuperAdmin(db);
+  const { tenantA, assets: assetsA } = await seedTenantA(db, ctx);
+  const { tenantB, assets: assetsB } = await seedTenantB(db, ctx);
+
+  return {
+    superAdmin,
+    tenantA,
+    tenantB,
+    seededAssets: [...assetsA, ...assetsB],
   };
 }
