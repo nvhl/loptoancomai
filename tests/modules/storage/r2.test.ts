@@ -8,6 +8,7 @@ import {
   type UploadPurpose,
   createPresignedDownloadUrlForTenant,
   createPresignedUpload,
+  createR2Client,
   deleteObjectFromR2BestEffort,
   validateAndBuildUploadSpec,
 } from "@/modules/storage/r2";
@@ -94,6 +95,7 @@ describe("Cloudflare R2 private storage service (Review Focus #4 & #5)", () => {
     process.env.R2_ACCESS_KEY_ID = "test-access-key-id";
     process.env.R2_SECRET_ACCESS_KEY = "test-secret-access-key";
     process.env.R2_BUCKET_NAME = "webchambai-private";
+    delete process.env.R2_ENDPOINT_URL;
   }
 
   describe("role authorization & tenant isolation on upload spec", () => {
@@ -423,6 +425,39 @@ describe("Cloudflare R2 private storage service (Review Focus #4 & #5)", () => {
       );
       expect(downloadUrl).toContain("X-Amz-Signature=");
       expect(downloadUrl).toContain("X-Amz-Expires=7200");
+    });
+
+    it("createR2Client() resolves R2_ENDPOINT_URL with forcePathStyle: true when set, and Cloudflare R2 with forcePathStyle: false when omitted", async () => {
+      setTestR2Env();
+      delete process.env.R2_ENDPOINT_URL;
+
+      const prodClient = createR2Client();
+      expect(prodClient.config.forcePathStyle).toBe(false);
+      const prodEndpoint = await prodClient.config.endpoint?.();
+      expect(prodEndpoint?.protocol).toBe("https:");
+      expect(prodEndpoint?.hostname).toBe(
+        "test-account-id.r2.cloudflarestorage.com"
+      );
+
+      process.env.R2_ENDPOINT_URL = "http://127.0.0.1:4566";
+      const localClient = createR2Client();
+      expect(localClient.config.forcePathStyle).toBe(true);
+      const localEndpoint = await localClient.config.endpoint?.();
+      expect(localEndpoint?.protocol).toBe("http:");
+      expect(localEndpoint?.hostname).toBe("127.0.0.1");
+      expect(localEndpoint?.port).toBe(4566);
+
+      const teacher = makeUser({ role: UserRole.TEACHER, tenantId: "tenantA" });
+      const upload = await createPresignedUpload({
+        user: teacher,
+        tenantId: "tenantA",
+        purpose: "EXAM_PDF",
+        contentType: "application/pdf",
+        contentLength: 1024,
+      });
+      expect(upload.uploadUrl).toMatch(
+        /^http:\/\/127\.0\.0\.1:4566\/webchambai-private\/tenants\/tenantA\/exams\//
+      );
     });
 
     it("rejects cross-tenant keys (403), prefix collisions (403), and un-namespaced keys (403)", async () => {

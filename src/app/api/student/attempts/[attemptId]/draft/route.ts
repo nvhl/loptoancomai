@@ -5,11 +5,10 @@ import { db } from "@/lib/db";
 import { parseRequiredJson } from "@/modules/courses/admin-http";
 import { syncExamAttemptDraft } from "@/modules/exams/attempts";
 import { ExamAccessError, examErrorResponse } from "@/modules/exams/errors";
-import { studentAnswersPayloadSchema } from "@/modules/exams/schema";
 import { requireTenantApiSession } from "@/modules/tenant/api-auth";
 
 const draftBodySchema = z.object({
-  answers: studentAnswersPayloadSchema,
+  answers: z.object({}).passthrough(),
 });
 
 const NO_STORE_HEADERS = {

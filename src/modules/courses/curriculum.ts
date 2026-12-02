@@ -440,6 +440,7 @@ function validateLessonR2Key(tenantId: string, rawKey: string): string {
     rawKey !== rawKey.trim() ||
     CONTROL_OR_SPACE_REGEX.test(rawKey) ||
     rawKey.includes("\\") ||
+    rawKey.includes("%") ||
     Buffer.byteLength(rawKey, "utf8") > MAX_R2_KEY_BYTES
   ) {
     throw new CourseValidationError(
@@ -986,7 +987,7 @@ export async function deleteLessonDocument(
     );
   }
 
-  void deleteObjectFromR2BestEffort(tenantId, existing.r2Key);
+  await deleteObjectFromR2BestEffort(tenantId, existing.r2Key);
   return { id: documentId, deleted: true };
 }
 

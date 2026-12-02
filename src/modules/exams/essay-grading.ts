@@ -492,7 +492,23 @@ function normalizeTeacherCommentInput(raw: unknown): string | null {
       "INVALID_TEACHER_COMMENT"
     );
   }
-  const trimmed = raw.trim();
+  // Strip ASCII control characters before tag-stripping so payloads like
+  // "<\u0000script>" cannot bypass the tag regex and reassemble after cleanup.
+  let cleaned = raw.replace(
+    /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g,
+    ""
+  );
+  // Repeatedly strip HTML tags/comments (including nested & unclosed tag prefixes)
+  // while preserving math inequalities like "x < 5" and "a < b".
+  let previous: string;
+  do {
+    previous = cleaned;
+    cleaned = cleaned
+      .replace(/<!--[\s\S]*?(?:-->|$)/g, "")
+      .replace(/<\/?[a-zA-Z][^>]*>?/g, "");
+  } while (cleaned !== previous);
+
+  const trimmed = cleaned.trim();
   if (trimmed.length === 0) {
     return null;
   }

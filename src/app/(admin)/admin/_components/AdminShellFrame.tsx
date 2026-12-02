@@ -31,7 +31,10 @@ export function AdminShellFrame({
             isGradingWorkspace ? "max-w-[1600px]" : "max-w-6xl"
           }`}
         >
-          <Link href="/admin" className="flex min-w-0 items-center gap-2.5">
+          <Link
+            href="/admin"
+            className="flex min-h-[44px] min-w-0 items-center gap-2.5 sm:min-h-[36px]"
+          >
             <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#1D4ED8] text-white">
               <GraduationCap className="h-5 w-5" />
             </div>
@@ -53,7 +56,8 @@ export function AdminShellFrame({
             <Link
               href="/change-password"
               title="Đổi mật khẩu"
-              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[#E4E3DD] bg-white px-2.5 py-1.5 text-xs font-medium text-[#52525B] transition-colors hover:bg-[#F8F7F4] hover:text-[#18181B]"
+              aria-label="Đổi mật khẩu"
+              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-lg border border-[#E4E3DD] bg-white px-2.5 py-1.5 text-xs font-medium text-[#52525B] transition-colors hover:bg-[#F8F7F4] hover:text-[#18181B] sm:min-h-[36px] sm:min-w-0"
             >
               <KeyRound className="h-3.5 w-3.5" />
               <span className="hidden sm:inline">Đổi MK</span>
@@ -64,12 +68,12 @@ export function AdminShellFrame({
       </header>
 
       {isGradingWorkspace ? (
-        <main className="mx-auto max-w-[1600px] px-4 py-4 sm:px-6">
+        <main className="mx-auto min-w-0 max-w-[1600px] px-4 py-4 sm:px-6">
           {children}
         </main>
       ) : (
-        <div className="mx-auto grid max-w-6xl gap-6 px-4 py-6 sm:px-6 md:grid-cols-[232px_1fr]">
-          <aside className="h-fit rounded-xl border border-[#E4E3DD] bg-[#F2F0EA] p-2">
+        <div className="mx-auto grid max-w-6xl grid-cols-1 gap-6 px-4 py-6 sm:px-6 md:grid-cols-[232px_minmax(0,1fr)]">
+          <aside className="min-w-0 h-fit rounded-xl border border-[#E4E3DD] bg-[#F2F0EA] p-2">
             <AdminSidebarNav />
           </aside>
 

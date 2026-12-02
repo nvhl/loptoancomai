@@ -259,6 +259,7 @@ export function validateReceiptR2Key(tenantId: string, rawKey: string): string {
     rawKey !== rawKey.trim() ||
     CONTROL_OR_SPACE_REGEX.test(rawKey) ||
     rawKey.includes("\\") ||
+    rawKey.includes("%") ||
     Buffer.byteLength(rawKey, "utf8") > MAX_R2_KEY_BYTES
   ) {
     throw new TuitionValidationError(
@@ -925,34 +926,36 @@ export async function getStudentInvoiceQr(
   }
 ): Promise<StudentInvoiceQrResult> {
   const tenantId = requireTenantId(input.tenantId);
-  const student = await verifyActiveStudent(database, tenantId, input.userId);
   const invoiceId = requireEntityId(
     input.invoiceId,
     "Không tìm thấy hóa đơn học phí."
   );
 
-  const invoice = await database.tuitionInvoice.findFirst({
-    where: { id: invoiceId, tenantId },
-    select: {
-      id: true,
-      userId: true,
-      transferCode: true,
-      amount: true,
-      status: true,
-      classGroup: {
-        select: {
-          name: true,
-          course: { select: { title: true } },
+  const [student, invoice] = await Promise.all([
+    verifyActiveStudent(database, tenantId, input.userId),
+    database.tuitionInvoice.findFirst({
+      where: { id: invoiceId, tenantId },
+      select: {
+        id: true,
+        userId: true,
+        transferCode: true,
+        amount: true,
+        status: true,
+        classGroup: {
+          select: {
+            name: true,
+            course: { select: { title: true } },
+          },
+        },
+        billingCycle: {
+          select: {
+            title: true,
+            dueDate: true,
+          },
         },
       },
-      billingCycle: {
-        select: {
-          title: true,
-          dueDate: true,
-        },
-      },
-    },
-  });
+    }),
+  ]);
 
   if (!invoice) {
     throw new TuitionNotFoundError("Không tìm thấy hóa đơn học phí.");

@@ -37,3 +37,8 @@ next-env.d.ts
 /.pglite-data/
 /.superpowers/
 /.worktrees/
+
+# qa & playwright artifacts
+/playwright-report/
+/test-results/
+/.qa-artifacts/

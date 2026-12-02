@@ -47,7 +47,10 @@ export function PublicTenantLanding({
       {/* Top sticky bar */}
       <header className="sticky top-0 z-30 border-b border-[#E4E3DD] bg-white/95 backdrop-blur">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
-          <Link href="/" className="flex min-w-0 items-center gap-2.5">
+          <Link
+            href="/"
+            className="flex min-h-[44px] min-w-0 items-center gap-2.5 sm:min-h-[36px]"
+          >
             {branding.logoUrl ? (
               /* eslint-disable-next-line @next/next/no-img-element */
               <img
@@ -76,7 +79,7 @@ export function PublicTenantLanding({
           <div className="flex shrink-0 items-center gap-2">
             <Link
               href="/lich-hoc"
-              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[#E4E3DD] bg-[#F8F7F4] px-3 py-2 text-xs font-semibold text-[#18181B] hover:bg-[#F2F0EA] sm:text-sm"
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-[#E4E3DD] bg-[#F8F7F4] px-3 py-2 text-xs font-semibold text-[#18181B] hover:bg-[#F2F0EA] sm:min-h-[40px] sm:text-sm"
             >
               <CalendarClock className="h-4 w-4" style={{ color: accentColor }} />
               <span>Lịch học</span>
@@ -85,7 +88,7 @@ export function PublicTenantLanding({
               <>
                 <Link
                   href={loggedInUser.dashboardHref}
-                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold text-white transition-opacity hover:opacity-90 sm:text-sm"
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold text-white transition-opacity hover:opacity-90 sm:min-h-[40px] sm:text-sm"
                   style={{ backgroundColor: accentColor }}
                 >
                   <span>{loggedInUser.dashboardLabel}</span>
@@ -97,7 +100,7 @@ export function PublicTenantLanding({
               <>
                 <Link
                   href="/login"
-                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold text-white transition-opacity hover:opacity-90 sm:text-sm"
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold text-white transition-opacity hover:opacity-90 sm:min-h-[40px] sm:text-sm"
                   style={{ backgroundColor: accentColor }}
                 >
                   <LogIn className="h-4 w-4" />
@@ -105,7 +108,7 @@ export function PublicTenantLanding({
                 </Link>
                 <Link
                   href="/register"
-                  className="hidden min-h-[40px] items-center gap-1.5 rounded-lg border border-[#E4E3DD] bg-white px-3.5 py-2 text-sm font-medium text-[#18181B] hover:bg-[#F2F0EA] sm:inline-flex"
+                  className="hidden min-h-[44px] items-center gap-1.5 rounded-lg border border-[#E4E3DD] bg-white px-3.5 py-2 text-sm font-medium text-[#18181B] hover:bg-[#F2F0EA] sm:inline-flex sm:min-h-[40px]"
                 >
                   <UserPlus className="h-4 w-4" />
                   <span>Đăng ký</span>
@@ -242,7 +245,7 @@ export function PublicTenantLanding({
                   </div>
                   <Link
                     href="/lich-hoc"
-                    className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[#E4E3DD] bg-white px-3.5 py-2 text-xs font-semibold text-[#1D4ED8] hover:bg-[#EFF6FF]"
+                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-[#E4E3DD] bg-white px-3.5 py-2 text-xs font-semibold text-[#1D4ED8] hover:bg-[#EFF6FF] sm:min-h-[40px]"
                   >
                     <span>Xem trang thời khóa biểu đầy đủ</span>
                     <ArrowRight className="h-3.5 w-3.5" />
@@ -317,7 +320,7 @@ export function PublicTenantLanding({
                         </span>
                         <Link
                           href={loggedInUser ? "/student" : "/register"}
-                          className="inline-flex min-h-[36px] items-center gap-1 rounded-lg bg-[#EFF6FF] px-3 py-1.5 text-xs font-semibold text-[#1D4ED8] hover:bg-[#DBEAFE]"
+                          className="inline-flex min-h-[44px] items-center gap-1 rounded-lg bg-[#EFF6FF] px-3 py-1.5 text-xs font-semibold text-[#1D4ED8] hover:bg-[#DBEAFE] sm:min-h-[36px]"
                         >
                           <span>Đăng ký lớp</span>
                           <ArrowRight className="h-3.5 w-3.5" />

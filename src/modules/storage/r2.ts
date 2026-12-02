@@ -119,7 +119,8 @@ function validateSafeObjectKey(key: string): void {
     key.length === 0 ||
     key !== key.trim() ||
     key.includes("\\") ||
-    key.includes("\0")
+    key.includes("\0") ||
+    key.includes("%")
   ) {
     throw new StorageValidationError("Khóa tệp không hợp lệ.", 400);
   }
@@ -197,7 +198,10 @@ export function createR2Client(): S3Client {
   const env = getEnv();
   return new S3Client({
     region: "auto",
-    endpoint: `https://${env.R2_ACCOUNT_ID}.r2.cloudflarestorage.com`,
+    endpoint:
+      env.R2_ENDPOINT_URL ??
+      `https://${env.R2_ACCOUNT_ID}.r2.cloudflarestorage.com`,
+    forcePathStyle: Boolean(env.R2_ENDPOINT_URL),
     credentials: {
       accessKeyId: env.R2_ACCESS_KEY_ID,
       secretAccessKey: env.R2_SECRET_ACCESS_KEY,

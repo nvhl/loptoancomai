@@ -32,8 +32,8 @@ const createTenantSchema = z.object({
   mustChangePassword: z.boolean().optional(),
 });
 
-export async function GET() {
-  const guard = await requireSuperAdminApiSession();
+export async function GET(request?: Request) {
+  const guard = await requireSuperAdminApiSession(request);
   if (guard.errorResponse) {
     return guard.errorResponse;
   }
@@ -47,7 +47,7 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
-  const guard = await requireSuperAdminApiSession();
+  const guard = await requireSuperAdminApiSession(request);
   if (guard.errorResponse) {
     return guard.errorResponse;
   }

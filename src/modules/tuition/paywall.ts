@@ -215,30 +215,51 @@ export async function getStudentClassPaywallState(
 
   const now = input.now ?? new Date();
 
-  const enrollment = await database.enrollment.findFirst({
-    where: {
-      userId,
-      classGroupId,
-      user: { tenantId },
-      classGroup: { tenantId },
-    },
-    select: {
-      joinedAt: true,
-      manualAccessUntil: true,
-      classGroup: {
-        select: {
-          billingMode: true,
-          billingCycles: {
-            select: {
-              periodMonth: true,
-              createdAt: true,
-              dueDate: true,
+  const [enrollment, invoices] = await Promise.all([
+    database.enrollment.findFirst({
+      where: {
+        userId,
+        classGroupId,
+        user: { tenantId },
+        classGroup: { tenantId },
+      },
+      select: {
+        joinedAt: true,
+        manualAccessUntil: true,
+        classGroup: {
+          select: {
+            billingMode: true,
+            billingCycles: {
+              select: {
+                periodMonth: true,
+                createdAt: true,
+                dueDate: true,
+              },
             },
           },
         },
       },
-    },
-  });
+    }),
+    database.tuitionInvoice.findMany({
+      where: {
+        tenantId,
+        userId,
+        classGroupId,
+      },
+      orderBy: [{ createdAt: "asc" }],
+      select: {
+        id: true,
+        status: true,
+        billingCycleId: true,
+        billingCycle: {
+          select: {
+            dueDate: true,
+            graceDays: true,
+          },
+        },
+      },
+    }),
+  ]);
 
   if (!enrollment) {
     throw new TuitionNotFoundError(
@@ -262,26 +283,6 @@ export async function getStudentClassPaywallState(
       cycle.createdAt.getTime() >= enrollment.joinedAt.getTime() ||
       cycle.dueDate.getTime() >= enrollment.joinedAt.getTime()
   );
-
-  const invoices = await database.tuitionInvoice.findMany({
-    where: {
-      tenantId,
-      userId,
-      classGroupId,
-    },
-    orderBy: [{ createdAt: "asc" }],
-    select: {
-      id: true,
-      status: true,
-      billingCycleId: true,
-      billingCycle: {
-        select: {
-          dueDate: true,
-          graceDays: true,
-        },
-      },
-    },
-  });
 
   return evaluateClassPaywallFromRecords({
     billingMode: enrollment.classGroup.billingMode,

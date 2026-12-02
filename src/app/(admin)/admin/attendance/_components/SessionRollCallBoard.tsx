@@ -59,14 +59,23 @@ export function SessionRollCallBoard({
 
   const mutationSeqRef = useRef(0);
   const mutationQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const pendingStudentIdsRef = useRef<Set<string>>(new Set());
+  const savingMetaRef = useRef(false);
+  const activeSessionIdRef = useRef(session.id);
+  activeSessionIdRef.current = session.id;
 
   useEffect(() => {
     setSessionNoteDraft(session.note ?? "");
   }, [session.id, session.note]);
 
   useEffect(() => {
+    // Invalidate any in-flight mutation responses belonging to a previously open session.
+    mutationSeqRef.current += 1;
+    pendingStudentIdsRef.current.clear();
+    savingMetaRef.current = false;
     setOptimisticOverrides({});
     setPendingStudentIds([]);
+    setSavingMeta(false);
     setEditingNoteStudentId(null);
     setNoteDraft("");
     setErrorMessage(null);
@@ -100,6 +109,10 @@ export function SessionRollCallBoard({
     note?: string | null;
     closeNoteEditor?: boolean;
   }) {
+    if (pendingStudentIdsRef.current.has(input.studentId)) {
+      return;
+    }
+    pendingStudentIdsRef.current.add(input.studentId);
     const targetSessionId = session.id;
     const seq = ++mutationSeqRef.current;
 
@@ -137,41 +150,56 @@ export function SessionRollCallBoard({
         );
 
         if (!res.ok) {
-          setErrorMessage(
-            await extractApiError(res, "Không thể lưu cập nhật điểm danh.")
+          const message = await extractApiError(
+            res,
+            "Không thể lưu cập nhật điểm danh."
           );
-          setOptimisticOverrides((prev) => {
-            const next = { ...prev };
-            delete next[input.studentId];
-            return next;
-          });
+          if (activeSessionIdRef.current === targetSessionId) {
+            setErrorMessage(message);
+            setOptimisticOverrides((prev) => {
+              const next = { ...prev };
+              delete next[input.studentId];
+              return next;
+            });
+          }
           return;
         }
 
         const data = (await res.json()) as { session: SessionDetailDto };
-        if (seq === mutationSeqRef.current) {
+        if (
+          seq === mutationSeqRef.current &&
+          activeSessionIdRef.current === targetSessionId
+        ) {
           setOptimisticOverrides({});
           onSessionUpdated(data.session);
         }
-        if (input.closeNoteEditor) {
+        if (
+          input.closeNoteEditor &&
+          activeSessionIdRef.current === targetSessionId
+        ) {
           setEditingNoteStudentId((cur) =>
             cur === input.studentId ? null : cur
           );
           setNoteDraft("");
         }
       } catch (err) {
-        setErrorMessage(
-          err instanceof Error ? err.message : "Lỗi kết nối khi lưu điểm danh."
-        );
-        setOptimisticOverrides((prev) => {
-          const next = { ...prev };
-          delete next[input.studentId];
-          return next;
-        });
+        if (activeSessionIdRef.current === targetSessionId) {
+          setErrorMessage(
+            err instanceof Error ? err.message : "Lỗi kết nối khi lưu điểm danh."
+          );
+          setOptimisticOverrides((prev) => {
+            const next = { ...prev };
+            delete next[input.studentId];
+            return next;
+          });
+        }
       } finally {
-        setPendingStudentIds((prev) =>
-          prev.filter((id) => id !== input.studentId)
-        );
+        if (activeSessionIdRef.current === targetSessionId) {
+          pendingStudentIdsRef.current.delete(input.studentId);
+          setPendingStudentIds((prev) =>
+            prev.filter((id) => id !== input.studentId)
+          );
+        }
       }
     });
   }
@@ -193,35 +221,56 @@ export function SessionRollCallBoard({
     lessonId?: string | null;
     note?: string | null;
   }) {
-    if (savingMeta) return;
+    if (savingMeta || savingMetaRef.current) return;
+    savingMetaRef.current = true;
+    const targetSessionId = session.id;
     const seq = ++mutationSeqRef.current;
     setErrorMessage(null);
     setSavingMeta(true);
 
-    try {
-      const res = await fetch(`/api/admin/attendance/sessions/${session.id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      if (!res.ok) {
-        setErrorMessage(
-          await extractApiError(res, "Không thể cập nhật thông tin buổi học.")
+    mutationQueueRef.current = mutationQueueRef.current.then(async () => {
+      try {
+        const res = await fetch(
+          `/api/admin/attendance/sessions/${targetSessionId}`,
+          {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload),
+          }
         );
-        return;
+        if (!res.ok) {
+          const message = await extractApiError(
+            res,
+            "Không thể cập nhật thông tin buổi học."
+          );
+          if (activeSessionIdRef.current === targetSessionId) {
+            setErrorMessage(message);
+          }
+          return;
+        }
+        const data = (await res.json()) as { session: SessionDetailDto };
+        if (
+          seq === mutationSeqRef.current &&
+          activeSessionIdRef.current === targetSessionId
+        ) {
+          setOptimisticOverrides({});
+          onSessionUpdated(data.session);
+        }
+      } catch (err) {
+        if (activeSessionIdRef.current === targetSessionId) {
+          setErrorMessage(
+            err instanceof Error ? err.message : "Lỗi cập nhật thông tin buổi học."
+          );
+        }
+      } finally {
+        if (activeSessionIdRef.current === targetSessionId) {
+          savingMetaRef.current = false;
+          setSavingMeta(false);
+        }
       }
-      const data = (await res.json()) as { session: SessionDetailDto };
-      if (seq === mutationSeqRef.current) {
-        setOptimisticOverrides({});
-        onSessionUpdated(data.session);
-      }
-    } catch (err) {
-      setErrorMessage(
-        err instanceof Error ? err.message : "Lỗi cập nhật thông tin buổi học."
-      );
-    } finally {
-      setSavingMeta(false);
-    }
+    });
+
+    await mutationQueueRef.current;
   }
 
   async function handleChangeMakeupLesson(lessonId: string) {
@@ -377,8 +426,8 @@ export function SessionRollCallBoard({
           </div>
         </div>
 
-        <div className="mt-3 grid gap-3 md:grid-cols-2">
-          <div>
+        <div className="mt-3 grid min-w-0 gap-3 md:grid-cols-2">
+          <div className="min-w-0">
             <label
               htmlFor="makeup-lesson-select"
               className="flex items-center gap-1.5 text-xs font-semibold text-[#18181B]"
@@ -392,7 +441,7 @@ export function SessionRollCallBoard({
               disabled={savingMeta}
               value={session.lesson?.id ?? ""}
               onChange={(e) => void handleChangeMakeupLesson(e.target.value)}
-              className="mt-1.5 min-h-[44px] w-full rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm text-[#18181B]"
+              className="mt-1.5 min-h-[44px] w-full min-w-0 max-w-full rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm text-[#18181B]"
             >
               <option value="">-- Không gắn bài học bù --</option>
               {session.availableLessons.map((lesson) => (

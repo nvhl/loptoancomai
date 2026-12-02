@@ -113,70 +113,83 @@ export async function validateSessionToken(
   const checkNow = options.now ?? new Date();
   const tokenHash = hashSessionToken(rawToken);
 
-  const session = await db.session.findUnique({
-    where: { tokenHash },
-    select: {
-      id: true,
-      tenantId: true,
-      expiresAt: true,
-      tenant: {
-        select: {
-          id: true,
-          isActive: true,
-        },
-      },
-      user: {
-        select: {
-          id: true,
-          tenantId: true,
-          role: true,
-          fullName: true,
-          phone: true,
-          mustChangePassword: true,
-          isActive: true,
-        },
-      },
-    },
-  });
+  const rows = await db.$queryRaw<
+    Array<{
+      sessionId: string;
+      tenantId: string | null;
+      lastActiveAt: Date;
+      expiresAt: Date;
+      tenantIsActive: boolean | null;
+      userId: string;
+      userTenantId: string | null;
+      userRole: UserRole;
+      userFullName: string;
+      userPhone: string | null;
+      userMustChangePassword: boolean;
+      userIsActive: boolean;
+    }>
+  >`
+    SELECT
+      s.id AS "sessionId",
+      s."tenantId" AS "tenantId",
+      s."lastActiveAt" AS "lastActiveAt",
+      s."expiresAt" AS "expiresAt",
+      t."isActive" AS "tenantIsActive",
+      u.id AS "userId",
+      u."tenantId" AS "userTenantId",
+      u.role AS "userRole",
+      u."fullName" AS "userFullName",
+      u.phone AS "userPhone",
+      u."mustChangePassword" AS "userMustChangePassword",
+      u."isActive" AS "userIsActive"
+    FROM "Session" s
+    INNER JOIN "User" u ON u.id = s."userId"
+    LEFT JOIN "Tenant" t ON t.id = s."tenantId"
+    WHERE s."tokenHash" = ${tokenHash}
+    LIMIT 1
+  `;
 
-  if (!session || session.expiresAt <= checkNow || !session.user.isActive) {
+  const session = rows[0];
+  if (!session || session.expiresAt <= checkNow || !session.userIsActive) {
     return null;
   }
 
   if (expectedTenantId === null) {
     if (
-      session.user.role !== UserRole.SUPER_ADMIN ||
-      session.user.tenantId !== null ||
+      session.userRole !== UserRole.SUPER_ADMIN ||
+      session.userTenantId !== null ||
       session.tenantId !== null
     ) {
       return null;
     }
   } else {
     if (
-      session.user.role === UserRole.SUPER_ADMIN ||
+      session.userRole === UserRole.SUPER_ADMIN ||
       session.tenantId !== expectedTenantId ||
-      session.user.tenantId !== expectedTenantId ||
-      session.tenant?.isActive !== true
+      session.userTenantId !== expectedTenantId ||
+      session.tenantIsActive !== true
     ) {
       return null;
     }
   }
 
-  await db.session.update({
-    where: { id: session.id },
-    data: { lastActiveAt: checkNow },
-  });
+  if (checkNow.getTime() - session.lastActiveAt.getTime() >= 60_000) {
+    await db.session.update({
+      where: { id: session.sessionId },
+      data: { lastActiveAt: checkNow },
+    });
+  }
 
   return {
-    sessionId: session.id,
+    sessionId: session.sessionId,
     expiresAt: session.expiresAt,
     user: {
-      id: session.user.id,
-      tenantId: session.user.tenantId,
-      role: session.user.role,
-      fullName: session.user.fullName,
-      phone: session.user.phone,
-      mustChangePassword: session.user.mustChangePassword,
+      id: session.userId,
+      tenantId: session.userTenantId,
+      role: session.userRole,
+      fullName: session.userFullName,
+      phone: session.userPhone,
+      mustChangePassword: session.userMustChangePassword,
     },
   };
 }

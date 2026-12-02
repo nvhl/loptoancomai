@@ -13,6 +13,19 @@ const optionalNormalizedDomain = optionalNonEmptyString.transform((val) => {
   return normalized === "" ? undefined : normalized;
 });
 
+const optionalHttpUrl = z.preprocess(
+  (val) => (typeof val === "string" && val.trim() === "" ? undefined : val),
+  z
+    .string()
+    .trim()
+    .url("R2_ENDPOINT_URL must be a valid URL")
+    .refine(
+      (u) => u.startsWith("http://") || u.startsWith("https://"),
+      "R2_ENDPOINT_URL must use http:// or https://"
+    )
+    .optional()
+);
+
 const envSchema = z.object({
   DATABASE_URL: z.string().trim().min(1, "DATABASE_URL is required"),
   APP_URL: z.string().trim().url("APP_URL must be a valid URL"),
@@ -26,6 +39,7 @@ const envSchema = z.object({
     .trim()
     .min(1, "R2_SECRET_ACCESS_KEY is required"),
   R2_BUCKET_NAME: z.string().trim().min(1, "R2_BUCKET_NAME is required"),
+  R2_ENDPOINT_URL: optionalHttpUrl,
   BASE_DOMAIN: optionalNormalizedDomain,
   GOOGLE_CLIENT_ID: optionalNonEmptyString,
   GOOGLE_CLIENT_SECRET: optionalNonEmptyString,

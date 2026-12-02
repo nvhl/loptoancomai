@@ -293,7 +293,7 @@ export function TuitionReviewTable({
           <div className="mt-1 font-mono text-xl font-bold text-[#B45309] tabular-nums">
             {summary.pendingReview}
           </div>
-          <div className="mt-0.5 text-[11px] text-[#B45309]/80">
+          <div className="mt-0.5 text-[11px] text-[#92400E]">
             Thẻ màu vàng · Cần kiểm tra
           </div>
         </div>
@@ -303,7 +303,7 @@ export function TuitionReviewTable({
           <div className="mt-1 font-mono text-xl font-bold text-[#047857] tabular-nums">
             {summary.approved}
           </div>
-          <div className="mt-0.5 text-[11px] text-[#047857]/80 tabular-nums">
+          <div className="mt-0.5 text-[11px] text-[#065F46] tabular-nums">
             Đã thu {formatVnd(summary.totalAmountConfirmed)}
           </div>
         </div>
@@ -319,7 +319,7 @@ export function TuitionReviewTable({
           <div className="mt-1 font-mono text-xl font-bold text-[#B91C1C] tabular-nums">
             {summary.rejected}
           </div>
-          <div className="mt-0.5 text-[11px] text-[#B91C1C]/80">
+          <div className="mt-0.5 text-[11px] text-[#991B1B]">
             Chờ học sinh gửi lại
           </div>
         </div>
@@ -368,13 +368,13 @@ export function TuitionReviewTable({
 
       {/* Filter & search bar */}
       <section className="rounded-xl border border-[#E4E3DD] bg-white p-4">
-        <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-5">
+        <div className="grid min-w-0 gap-3 md:grid-cols-2 lg:grid-cols-5">
           <form
             onSubmit={(e) => {
               e.preventDefault();
               onFiltersChange({ ...filters, search: searchDraft.trim() });
             }}
-            className="relative flex items-center lg:col-span-2"
+            className="relative flex min-w-0 items-center lg:col-span-2"
           >
             <Search className="pointer-events-none absolute left-3 h-4 w-4 text-[#52525B]" />
             <label htmlFor="tuition-search" className="sr-only">
@@ -392,11 +392,11 @@ export function TuitionReviewTable({
                 }
               }}
               placeholder="Tìm tên học sinh, SĐT hoặc mã CK (VD: HP ...)"
-              className="min-h-[44px] w-full rounded-lg border border-[#E4E3DD] bg-white pl-9 pr-3 py-2 text-sm text-[#18181B] placeholder:text-[#52525B]/70"
+              className="min-h-[44px] w-full min-w-0 rounded-lg border border-[#E4E3DD] bg-white pl-9 pr-3 py-2 text-sm text-[#18181B] placeholder:text-[#52525B]"
             />
           </form>
 
-          <div>
+          <div className="min-w-0">
             <label htmlFor="tuition-class-filter" className="sr-only">
               Lọc theo lớp học
             </label>
@@ -410,7 +410,7 @@ export function TuitionReviewTable({
                   billingCycleId: "",
                 })
               }
-              className="min-h-[44px] w-full rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm text-[#18181B]"
+              className="min-h-[44px] w-full min-w-0 max-w-full rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm text-[#18181B]"
             >
               <option value="">Tất cả lớp học</option>
               {classGroups.map((group) => (
@@ -421,7 +421,7 @@ export function TuitionReviewTable({
             </select>
           </div>
 
-          <div>
+          <div className="min-w-0">
             <label htmlFor="tuition-cycle-filter" className="sr-only">
               Lọc theo đợt thu tháng
             </label>
@@ -434,7 +434,7 @@ export function TuitionReviewTable({
                   billingCycleId: e.target.value,
                 })
               }
-              className="min-h-[44px] w-full rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm text-[#18181B]"
+              className="min-h-[44px] w-full min-w-0 max-w-full rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm text-[#18181B]"
             >
               <option value="">Tất cả đợt thu / khóa</option>
               {visibleCycles.map((cycle) => (
@@ -445,7 +445,7 @@ export function TuitionReviewTable({
             </select>
           </div>
 
-          <div>
+          <div className="min-w-0">
             <label htmlFor="tuition-status-filter" className="sr-only">
               Lọc theo trạng thái
             </label>
@@ -455,7 +455,7 @@ export function TuitionReviewTable({
               onChange={(e) =>
                 onFiltersChange({ ...filters, status: e.target.value })
               }
-              className="min-h-[44px] w-full rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm text-[#18181B]"
+              className="min-h-[44px] w-full min-w-0 max-w-full rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm text-[#18181B]"
             >
               <option value={InvoiceStatus.PENDING_REVIEW}>
                 Chờ duyệt minh chứng (Vàng)
@@ -647,7 +647,7 @@ export function TuitionReviewTable({
                   {/* Distinct status indicators */}
                   <div className="mt-3 space-y-1.5">
                     {inv.reviewStatus === "PENDING_REVIEW" && (
-                      <div className="flex items-center gap-1.5 rounded-md border border-[#F59E0B]/50 bg-white/80 px-2.5 py-1.5 text-xs font-semibold text-[#B45309]">
+                      <div className="flex items-center gap-1.5 rounded-md border border-[#F59E0B]/50 bg-white px-2.5 py-1.5 text-xs font-semibold text-[#B45309]">
                         <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
                         <span>! Chưa duyệt minh chứng — Chờ xác nhận</span>
                       </div>
@@ -675,7 +675,7 @@ export function TuitionReviewTable({
                     )}
 
                     {inv.reviewStatus === "APPROVED" && (
-                      <div className="flex items-center gap-1.5 rounded-md border border-[#A7F3D0] bg-white/75 px-2.5 py-1.5 text-xs font-semibold text-[#047857]">
+                      <div className="flex items-center gap-1.5 rounded-md border border-[#A7F3D0] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#047857]">
                         <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
                         <span>{INVOICE_STATUS_LABELS[inv.status]}</span>
                       </div>

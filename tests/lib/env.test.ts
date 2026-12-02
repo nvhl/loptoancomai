@@ -34,6 +34,7 @@ describe("env validation", () => {
     expect(parsed.INITIAL_TEACHER_PASSWORD).toBeUndefined();
     expect(parsed.INITIAL_TEACHER_NAME).toBeUndefined();
     expect(parsed.BASE_DOMAIN).toBeUndefined();
+    expect(parsed.R2_ENDPOINT_URL).toBeUndefined();
   });
 
   it("rejects SESSION_SECRET shorter than 32 characters", () => {
@@ -129,5 +130,40 @@ describe("env validation", () => {
       BASE_DOMAIN: "  WebChamBai.VN. ",
     });
     expect(normalized.BASE_DOMAIN).toBe("webchambai.vn");
+  });
+
+  it("validates optional R2_ENDPOINT_URL presence, blank handling, and protocol", () => {
+    const withLocalEndpoint = parseEnv({
+      ...validEnvInput,
+      R2_ENDPOINT_URL: "http://127.0.0.1:4566",
+    });
+    expect(withLocalEndpoint.R2_ENDPOINT_URL).toBe("http://127.0.0.1:4566");
+
+    const withHttpsEndpoint = parseEnv({
+      ...validEnvInput,
+      R2_ENDPOINT_URL: "  https://mock-r2.local:8443 ",
+    });
+    expect(withHttpsEndpoint.R2_ENDPOINT_URL).toBe("https://mock-r2.local:8443");
+
+    expect(
+      parseEnv({ ...validEnvInput, R2_ENDPOINT_URL: "" }).R2_ENDPOINT_URL
+    ).toBeUndefined();
+    expect(
+      parseEnv({ ...validEnvInput, R2_ENDPOINT_URL: "   " }).R2_ENDPOINT_URL
+    ).toBeUndefined();
+
+    expect(() =>
+      parseEnv({
+        ...validEnvInput,
+        R2_ENDPOINT_URL: "not-a-url",
+      })
+    ).toThrow(/Invalid environment variables/);
+
+    expect(() =>
+      parseEnv({
+        ...validEnvInput,
+        R2_ENDPOINT_URL: "ftp://127.0.0.1:4566",
+      })
+    ).toThrow(/Invalid environment variables/);
   });
 });

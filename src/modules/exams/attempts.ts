@@ -1,9 +1,11 @@
+import { randomUUID } from "node:crypto";
 import {
   AttemptStatus,
   ExamMode,
   Prisma,
   type PrismaClient,
   SolutionRevealRule,
+  UserRole,
 } from "@prisma/client";
 import { buildYoutubeEmbedUrl } from "@/modules/courses/youtube";
 import {
@@ -38,6 +40,7 @@ import {
   FINISHED_ATTEMPT_STATUSES,
   OPEN_ATTEMPT_STATUSES,
   type ResolvedStudentExamContext,
+  UNSAFE_OBJECT_KEYS,
   normalizeAnswerKeyFromDb,
   normalizeEssayPhotoKeysFromDb,
   normalizeEssayScoresFromDb,
@@ -60,6 +63,10 @@ const MAX_PART3_DRAFT_STRING_LENGTH = 100;
 
 const FINISHED_STATUS_SET: ReadonlySet<AttemptStatus> = new Set(
   FINISHED_ATTEMPT_STATUSES
+);
+
+const OPEN_STATUS_SET: ReadonlySet<AttemptStatus> = new Set(
+  OPEN_ATTEMPT_STATUSES
 );
 
 const VALID_TAB_EVENT_TYPES = new Set<AttemptTabEventType>([
@@ -279,56 +286,117 @@ function normalizeStudentAnswersFromDb(raw: unknown): StudentAnswersPayload {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
     return {};
   }
+  if (Object.keys(raw).length === 0) {
+    return {};
+  }
   const parsed = studentAnswersPayloadSchema.safeParse(raw);
   return parsed.success ? parsed.data : {};
 }
 
+const VALID_PART1_CHOICES = new Set(["A", "B", "C", "D"]);
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
 function validateDraftAnswersPayload(rawAnswers: unknown): StudentAnswersPayload {
-  const parsed = studentAnswersPayloadSchema.safeParse(rawAnswers);
-  if (!parsed.success) {
-    throw new ExamValidationError(
-      parsed.error.issues[0]?.message ?? "Dữ liệu bài làm không hợp lệ."
-    );
+  if (!isPlainRecord(rawAnswers)) {
+    throw new ExamValidationError("Dữ liệu bài làm không hợp lệ.");
   }
 
-  const data = parsed.data;
-  const partEntries = [
-    ["Phần I", data.part1],
-    ["Phần II", data.part2],
-    ["Phần III", data.part3],
-  ] as const;
+  const result: StudentAnswersPayload = {};
 
-  for (const [partLabel, partRecord] of partEntries) {
-    if (
-      partRecord &&
-      Object.keys(partRecord).length > MAX_DRAFT_ENTRIES_PER_PART
-    ) {
+  if (rawAnswers.part1 !== undefined) {
+    if (!isPlainRecord(rawAnswers.part1)) {
+      throw new ExamValidationError("Dữ liệu bài làm không hợp lệ.");
+    }
+    const keys = Object.keys(rawAnswers.part1);
+    if (keys.length > MAX_DRAFT_ENTRIES_PER_PART) {
       throw new ExamValidationError(
-        `${partLabel} vượt quá giới hạn tối đa ${MAX_DRAFT_ENTRIES_PER_PART} câu trả lời lưu nháp.`,
+        `Phần I vượt quá giới hạn tối đa ${MAX_DRAFT_ENTRIES_PER_PART} câu trả lời lưu nháp.`,
         "DRAFT_TOO_MANY_ENTRIES"
       );
     }
-  }
-
-  if (data.part3) {
-    for (const [questionKey, answerValue] of Object.entries(data.part3)) {
-      if (
-        typeof answerValue === "string" &&
-        answerValue.length > MAX_PART3_DRAFT_STRING_LENGTH
-      ) {
-        throw new ExamValidationError(
-          `Câu ${questionKey} Phần III vượt quá giới hạn ${MAX_PART3_DRAFT_STRING_LENGTH} ký tự khi lưu nháp.`,
-          "DRAFT_SHORT_ANSWER_TOO_LONG"
-        );
+    const part1: NonNullable<StudentAnswersPayload["part1"]> = {};
+    for (const k of keys) {
+      if (UNSAFE_OBJECT_KEYS.has(k)) continue;
+      const v = rawAnswers.part1[k];
+      if (v === null) {
+        part1[k] = null;
+      } else if (typeof v === "string" && VALID_PART1_CHOICES.has(v)) {
+        part1[k] = v as "A" | "B" | "C" | "D";
+      } else {
+        throw new ExamValidationError("Dữ liệu bài làm không hợp lệ.");
       }
     }
+    result.part1 = part1;
   }
 
-  return {
-    ...(data.part1 !== undefined ? { part1: data.part1 } : {}),
-    ...(data.part2 !== undefined ? { part2: data.part2 } : {}),
-    ...(data.part3 !== undefined ? { part3: data.part3 } : {}),
-  };
+  if (rawAnswers.part2 !== undefined) {
+    if (!isPlainRecord(rawAnswers.part2)) {
+      throw new ExamValidationError("Dữ liệu bài làm không hợp lệ.");
+    }
+    const keys = Object.keys(rawAnswers.part2);
+    if (keys.length > MAX_DRAFT_ENTRIES_PER_PART) {
+      throw new ExamValidationError(
+        `Phần II vượt quá giới hạn tối đa ${MAX_DRAFT_ENTRIES_PER_PART} câu trả lời lưu nháp.`,
+        "DRAFT_TOO_MANY_ENTRIES"
+      );
+    }
+    const part2: NonNullable<StudentAnswersPayload["part2"]> = {};
+    for (const k of keys) {
+      if (UNSAFE_OBJECT_KEYS.has(k)) continue;
+      const v = rawAnswers.part2[k];
+      if (
+        !Array.isArray(v) ||
+        v.length !== 4 ||
+        !v.every((item) => item === null || typeof item === "boolean")
+      ) {
+        throw new ExamValidationError("Dữ liệu bài làm không hợp lệ.");
+      }
+      part2[k] = [
+        v[0] as boolean | null,
+        v[1] as boolean | null,
+        v[2] as boolean | null,
+        v[3] as boolean | null,
+      ];
+    }
+    result.part2 = part2;
+  }
+
+  if (rawAnswers.part3 !== undefined) {
+    if (!isPlainRecord(rawAnswers.part3)) {
+      throw new ExamValidationError("Dữ liệu bài làm không hợp lệ.");
+    }
+    const keys = Object.keys(rawAnswers.part3);
+    if (keys.length > MAX_DRAFT_ENTRIES_PER_PART) {
+      throw new ExamValidationError(
+        `Phần III vượt quá giới hạn tối đa ${MAX_DRAFT_ENTRIES_PER_PART} câu trả lời lưu nháp.`,
+        "DRAFT_TOO_MANY_ENTRIES"
+      );
+    }
+    const part3: NonNullable<StudentAnswersPayload["part3"]> = {};
+    for (const k of keys) {
+      if (UNSAFE_OBJECT_KEYS.has(k)) continue;
+      const v = rawAnswers.part3[k];
+      if (v === null) {
+        part3[k] = null;
+      } else if (typeof v === "string") {
+        if (v.length > MAX_PART3_DRAFT_STRING_LENGTH) {
+          throw new ExamValidationError(
+            `Câu ${k} Phần III vượt quá giới hạn ${MAX_PART3_DRAFT_STRING_LENGTH} ký tự khi lưu nháp.`,
+            "DRAFT_SHORT_ANSWER_TOO_LONG"
+          );
+        }
+        part3[k] = v;
+      } else {
+        throw new ExamValidationError("Dữ liệu bài làm không hợp lệ.");
+      }
+    }
+    result.part3 = part3;
+  }
+
+  return result;
 }
 
 function mapAttemptSessionDto(
@@ -590,36 +658,233 @@ export async function startOrResumeExamAttempt(
   } = await resolveStudentExamContext(database, input);
 
   const lockKey = `exam_attempt:${tenantId}:${exam.id}:${studentId}`;
+  const { mcqDeadlineAt, essayDeadlineAt } = computeAttemptDeadlines({
+    startedAt: now,
+    mode: exam.mode,
+    durationMinutes: exam.durationMinutes,
+    hardCutoffAtClose: exam.hardCutoffAtClose,
+    effectiveCloseAt: window.closeAt,
+    hasPart4,
+    essayUploadGraceMinutes: exam.essayUploadGraceMinutes,
+  });
+  const canCreateDirectly = window.availability === "OPEN";
+  const candidateId = `att_${randomUUID().replace(/-/g, "")}`;
 
+  type CteAttemptRow = SelectedAttemptSessionRow & { source: string };
+  // Batch $transaction runs pg_advisory_xact_lock BEFORE the CTE in one Prisma IPC call,
+  // guaranteeing Statement 2 acquires a fresh READ COMMITTED MVCC snapshot post-lock.
+  const [, cteRows] = await database.$transaction([
+    database.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey})::bigint)`,
+    database.$queryRaw<CteAttemptRow[]>`
+      WITH
+        existing AS (
+          SELECT
+            a.id,
+            a."examId",
+            a."classGroupId",
+            a.status,
+            a."startedAt",
+            a."mcqDeadlineAt",
+            a."essayDeadlineAt",
+            a."mcqLockedAt",
+            a."submittedAt",
+            a."updatedAt",
+            a."answersJson",
+            a."essayPhotoKeysJson",
+            a."autoScore",
+            a."essayScore",
+            a."totalScore",
+            a."tabSwitchCount"
+          FROM "ExamAttempt" a
+          WHERE a."examId" = ${exam.id}
+            AND a."userId" = ${studentId}
+          ORDER BY a."startedAt" DESC, a."createdAt" DESC
+        ),
+        ins AS (
+          INSERT INTO "ExamAttempt" (
+            id,
+            "examId",
+            "userId",
+            "classGroupId",
+            status,
+            "startedAt",
+            "mcqDeadlineAt",
+            "essayDeadlineAt",
+            "answersJson",
+            "tabSwitchCount",
+            "createdAt",
+            "updatedAt"
+          )
+          SELECT
+            ${candidateId},
+            ${exam.id},
+            ${studentId},
+            ${targetClassGroupId},
+            'IN_PROGRESS'::"AttemptStatus",
+            ${now},
+            ${mcqDeadlineAt},
+            ${essayDeadlineAt},
+            '{}'::jsonb,
+            0,
+            ${now},
+            ${now}
+          WHERE ${canCreateDirectly}
+            AND NOT EXISTS (
+              SELECT 1 FROM existing
+              WHERE status IN (
+                'IN_PROGRESS'::"AttemptStatus",
+                'MCQ_LOCKED_UPLOADING_ESSAY'::"AttemptStatus"
+              )
+            )
+            AND (
+              SELECT COUNT(*) FROM existing
+              WHERE status IN (
+                'SUBMITTED'::"AttemptStatus",
+                'WAITING_ESSAY'::"AttemptStatus",
+                'GRADED'::"AttemptStatus"
+              )
+            ) < ${exam.maxAttempts}
+          RETURNING
+            id,
+            "examId",
+            "classGroupId",
+            status,
+            "startedAt",
+            "mcqDeadlineAt",
+            "essayDeadlineAt",
+            "mcqLockedAt",
+            "submittedAt",
+            "updatedAt",
+            "answersJson",
+            "essayPhotoKeysJson",
+            "autoScore",
+            "essayScore",
+            "totalScore",
+            "tabSwitchCount"
+        )
+      SELECT 'CREATED' AS source, ins.* FROM ins
+      UNION ALL
+      SELECT 'EXISTING' AS source, existing.* FROM existing
+    `,
+  ]);
+
+  const createdFast = cteRows.find((r) => r.source === "CREATED");
+  if (createdFast) {
+    const existingFinishedCount = cteRows.filter(
+      (r) => r.source === "EXISTING" && FINISHED_STATUS_SET.has(r.status)
+    ).length;
+    return buildAttemptSessionDto(tenantId, createdFast, exam, {
+      isResumed: false,
+      attemptsUsed: existingFinishedCount,
+      hasPart4,
+    });
+  }
+
+  const existingRows: SelectedAttemptSessionRow[] = cteRows.filter(
+    (r) => r.source === "EXISTING"
+  );
+  const hasExpiredOrphan =
+    exam.mode === ExamMode.TIMED_EXAM &&
+    existingRows.some((row) => {
+      if (!OPEN_STATUS_SET.has(row.status)) {
+        return false;
+      }
+      const finalDeadline = row.essayDeadlineAt ?? row.mcqDeadlineAt;
+      return (
+        finalDeadline !== null &&
+        now.getTime() > finalDeadline.getTime() + ORPHAN_FINALIZE_GRACE_MS
+      );
+    });
+
+  const existingOpen =
+    existingRows.find((row) => OPEN_STATUS_SET.has(row.status)) ?? null;
+  const shouldAutoLockFast =
+    existingOpen !== null &&
+    existingOpen.status === AttemptStatus.IN_PROGRESS &&
+    existingOpen.mcqDeadlineAt !== null &&
+    existingOpen.essayDeadlineAt !== null &&
+    now.getTime() >
+      existingOpen.mcqDeadlineAt.getTime() + AUTO_SUBMIT_SERVER_GRACE_MS &&
+    hasPart4 &&
+    exam.essayUploadGraceMinutes > 0;
+
+  if (!hasExpiredOrphan && !shouldAutoLockFast) {
+    const existingFinishedCount = existingRows.filter((row) =>
+      FINISHED_STATUS_SET.has(row.status)
+    ).length;
+    if (existingOpen) {
+      return buildAttemptSessionDto(tenantId, existingOpen, exam, {
+        isResumed: true,
+        attemptsUsed: existingFinishedCount,
+        hasPart4,
+      });
+    }
+    if (window.availability === "BEFORE_OPEN") {
+      throw new ExamAccessError("Đề thi chưa tới thời gian mở.", "EXAM_NOT_OPEN");
+    }
+    if (window.availability === "CLOSED") {
+      throw new ExamAccessError("Đề thi đã hết thời gian mở.", "EXAM_CLOSED");
+    }
+    if (existingFinishedCount >= exam.maxAttempts) {
+      throw new ExamAccessError(
+        "Bạn đã sử dụng hết số lượt làm bài cho phép.",
+        "MAX_ATTEMPTS_REACHED"
+      );
+    }
+  }
+
+  // Fallback transactional path for expired orphan finalization or Phase 2 auto-lock
   const txResult = await database.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey})::bigint)`;
 
-    await finalizeExpiredOrphanAttempts(tx, {
-      tenantId,
-      examId: exam.id,
-      userId: studentId,
-      now,
-    });
-
-    const openAttempt = await tx.examAttempt.findFirst({
+    let attemptRows = await tx.examAttempt.findMany({
       where: {
         examId: exam.id,
         userId: studentId,
         exam: { tenantId },
-        status: { in: OPEN_ATTEMPT_STATUSES },
       },
       orderBy: [{ startedAt: "desc" }, { createdAt: "desc" }],
       select: ATTEMPT_SESSION_SELECT,
     });
 
-    const attemptsUsed = await tx.examAttempt.count({
-      where: {
-        examId: exam.id,
-        userId: studentId,
-        exam: { tenantId },
-        status: { in: FINISHED_ATTEMPT_STATUSES },
-      },
-    });
+    if (exam.mode === ExamMode.TIMED_EXAM) {
+      const needsOrphanFinalize = attemptRows.some((row) => {
+        if (!OPEN_STATUS_SET.has(row.status)) {
+          return false;
+        }
+        const finalDeadline = row.essayDeadlineAt ?? row.mcqDeadlineAt;
+        return (
+          finalDeadline !== null &&
+          now.getTime() > finalDeadline.getTime() + ORPHAN_FINALIZE_GRACE_MS
+        );
+      });
+
+      if (needsOrphanFinalize) {
+        const finalized = await finalizeExpiredOrphanAttempts(tx, {
+          tenantId,
+          examId: exam.id,
+          userId: studentId,
+          now,
+        });
+        if (finalized > 0) {
+          attemptRows = await tx.examAttempt.findMany({
+            where: {
+              examId: exam.id,
+              userId: studentId,
+              exam: { tenantId },
+            },
+            orderBy: [{ startedAt: "desc" }, { createdAt: "desc" }],
+            select: ATTEMPT_SESSION_SELECT,
+          });
+        }
+      }
+    }
+
+    const openAttempt =
+      attemptRows.find((row) => OPEN_STATUS_SET.has(row.status)) ?? null;
+    const attemptsUsed = attemptRows.filter((row) =>
+      FINISHED_STATUS_SET.has(row.status)
+    ).length;
 
     if (openAttempt) {
       let currentAttempt = openAttempt;
@@ -687,16 +952,6 @@ export async function startOrResumeExamAttempt(
       );
     }
 
-    const { mcqDeadlineAt, essayDeadlineAt } = computeAttemptDeadlines({
-      startedAt: now,
-      mode: exam.mode,
-      durationMinutes: exam.durationMinutes,
-      hardCutoffAtClose: exam.hardCutoffAtClose,
-      effectiveCloseAt: window.closeAt,
-      hasPart4,
-      essayUploadGraceMinutes: exam.essayUploadGraceMinutes,
-    });
-
     const created = await tx.examAttempt.create({
       data: {
         examId: exam.id,
@@ -747,11 +1002,45 @@ export async function syncExamAttemptDraft(
   );
   const now = input.now ?? new Date();
   const validatedAnswers = validateDraftAnswersPayload(input.answers);
+  const rawUserId = typeof input.userId === "string" ? input.userId.trim() : "";
 
+  if (!rawUserId) {
+    throw new ExamAccessError("Bạn không có quyền truy cập phiên làm bài này.");
+  }
+
+  const graceCutoff = new Date(now.getTime() - AUTO_SUBMIT_SERVER_GRACE_MS);
+  const serializedAnswers = JSON.stringify(validatedAnswers);
+
+  const fastRows = await database.$queryRaw<
+    Array<{ id: string; status: AttemptStatus; updatedAt: Date }>
+  >`
+    UPDATE "ExamAttempt" a
+    SET
+      "answersJson" = ${serializedAnswers}::jsonb,
+      "updatedAt" = ${now}
+    FROM "Exam" e, "User" u
+    WHERE a.id = ${attemptId}
+      AND a."userId" = ${rawUserId}
+      AND a.status = 'IN_PROGRESS'::"AttemptStatus"
+      AND e.id = a."examId"
+      AND e."tenantId" = ${tenantId}
+      AND u.id = ${rawUserId}
+      AND u."tenantId" = ${tenantId}
+      AND u."isActive" = true
+      AND u.role = 'STUDENT'::"UserRole"
+      AND (a."mcqDeadlineAt" IS NULL OR a."mcqDeadlineAt" >= ${graceCutoff})
+    RETURNING a.id, a.status, a."updatedAt"
+  `;
+
+  if (fastRows[0]) {
+    return fastRows[0];
+  }
+
+  // Fallback path to preserve exact domain error distinction (access vs missing vs locked)
   const student = await verifyActiveStudentInTenant(
     database,
     tenantId,
-    input.userId,
+    rawUserId,
     "Bạn không có quyền truy cập phiên làm bài này."
   );
 
@@ -781,31 +1070,10 @@ export async function syncExamAttemptDraft(
     );
   }
 
-  const [updated] = await database.examAttempt.updateManyAndReturn({
-    where: {
-      id: attemptId,
-      userId: student.id,
-      status: AttemptStatus.IN_PROGRESS,
-      exam: { tenantId },
-    },
-    data: {
-      answersJson: validatedAnswers as unknown as Prisma.InputJsonValue,
-    },
-    select: {
-      id: true,
-      status: true,
-      updatedAt: true,
-    },
-  });
-
-  if (!updated) {
-    throw new ExamAccessError(
-      "Phần Trắc nghiệm đã được khóa, không thể lưu nháp đáp án.",
-      "MCQ_ALREADY_LOCKED"
-    );
-  }
-
-  return updated;
+  throw new ExamAccessError(
+    "Phần Trắc nghiệm đã được khóa, không thể lưu nháp đáp án.",
+    "MCQ_ALREADY_LOCKED"
+  );
 }
 
 function isFinishedAttemptStatus(status: AttemptStatus): boolean {
@@ -835,31 +1103,34 @@ async function loadOwnedAttemptHeader(
   studentId: string;
   examId: string;
   classGroupId: string | null;
+  attempt: SelectedAttemptDetailRow;
 }> {
   const tenantId = requireTenantId(input.tenantId);
   const attemptId = requireEntityId(
     input.attemptId,
     "Không tìm thấy phiên làm bài trong không gian này."
   );
-  const student = await verifyActiveStudentInTenant(
-    database,
-    tenantId,
-    input.userId,
-    "Bạn không có quyền truy cập phiên làm bài này."
-  );
+  const rawUserId = typeof input.userId === "string" ? input.userId.trim() : "";
+  if (!rawUserId) {
+    throw new ExamAccessError("Bạn không có quyền truy cập phiên làm bài này.");
+  }
 
-  const header = await database.examAttempt.findFirst({
-    where: {
-      id: attemptId,
-      userId: student.id,
-      exam: { tenantId },
-    },
-    select: {
-      id: true,
-      examId: true,
-      classGroupId: true,
-    },
-  });
+  const [student, header] = await Promise.all([
+    verifyActiveStudentInTenant(
+      database,
+      tenantId,
+      rawUserId,
+      "Bạn không có quyền truy cập phiên làm bài này."
+    ),
+    database.examAttempt.findFirst({
+      where: {
+        id: attemptId,
+        userId: rawUserId,
+        exam: { tenantId },
+      },
+      select: ATTEMPT_DETAIL_SELECT,
+    }),
+  ]);
 
   if (!header) {
     throw new ExamNotFoundError(
@@ -873,6 +1144,7 @@ async function loadOwnedAttemptHeader(
     studentId: student.id,
     examId: header.examId,
     classGroupId: header.classGroupId,
+    attempt: header,
   };
 }
 
@@ -1127,7 +1399,7 @@ async function finalizeOpenAttemptToDb(
       totalMaxScore: context.exam.totalMaxScore,
     });
 
-    const updateResult = await database.examAttempt.updateMany({
+    const [updatedFast] = await database.examAttempt.updateManyAndReturn({
       where: {
         id: current.id,
         userId: studentId,
@@ -1143,7 +1415,12 @@ async function finalizeOpenAttemptToDb(
         autoComment,
         answersJson: validatedAnswers as unknown as Prisma.InputJsonValue,
       },
+      select: ATTEMPT_DETAIL_SELECT,
     });
+
+    if (updatedFast) {
+      return updatedFast;
+    }
 
     const refetched = await database.examAttempt.findFirst({
       where: {
@@ -1160,7 +1437,7 @@ async function finalizeOpenAttemptToDb(
       );
     }
 
-    if (updateResult.count === 1 || isFinishedAttemptStatus(refetched.status)) {
+    if (isFinishedAttemptStatus(refetched.status)) {
       return refetched;
     }
 
@@ -1189,7 +1466,7 @@ async function finalizeOpenAttemptToDb(
     totalMaxScore: context.exam.totalMaxScore,
   });
 
-  await database.examAttempt.updateMany({
+  const [committed] = await database.examAttempt.updateManyAndReturn({
     where: {
       id: current.id,
       userId: studentId,
@@ -1204,9 +1481,14 @@ async function finalizeOpenAttemptToDb(
       totalScore: context.hasPart4 ? null : grading.autoScore,
       autoComment,
     },
+    select: ATTEMPT_DETAIL_SELECT,
   });
 
-  const committed = await database.examAttempt.findFirst({
+  if (committed && isFinishedAttemptStatus(committed.status)) {
+    return committed;
+  }
+
+  const fallbackCommitted = await database.examAttempt.findFirst({
     where: {
       id: current.id,
       userId: studentId,
@@ -1215,13 +1497,13 @@ async function finalizeOpenAttemptToDb(
     select: ATTEMPT_DETAIL_SELECT,
   });
 
-  if (!committed || !isFinishedAttemptStatus(committed.status)) {
+  if (!fallbackCommitted || !isFinishedAttemptStatus(fallbackCommitted.status)) {
     throw new ExamConflictError(
       "Trạng thái phiên làm bài đã thay đổi, vui lòng tải lại trang."
     );
   }
 
-  return committed;
+  return fallbackCommitted;
 }
 
 async function buildFinalizedLockSessionResponse(
@@ -1271,20 +1553,7 @@ export async function lockExamAttemptMcq(
     skipPaywallCheck: true,
   });
 
-  const attempt = await database.examAttempt.findFirst({
-    where: {
-      id: header.attemptId,
-      userId: header.studentId,
-      exam: { tenantId: header.tenantId },
-    },
-    select: ATTEMPT_DETAIL_SELECT,
-  });
-
-  if (!attempt) {
-    throw new ExamNotFoundError(
-      "Không tìm thấy phiên làm bài trong không gian này."
-    );
-  }
+  const attempt = header.attempt;
 
   if (isFinishedAttemptStatus(attempt.status)) {
     return buildFinalizedLockSessionResponse(database, context, attempt);
@@ -1420,20 +1689,7 @@ export async function submitExamAttempt(
     skipPaywallCheck: true,
   });
 
-  const attempt = await database.examAttempt.findFirst({
-    where: {
-      id: header.attemptId,
-      userId: header.studentId,
-      exam: { tenantId: header.tenantId },
-    },
-    select: ATTEMPT_DETAIL_SELECT,
-  });
-
-  if (!attempt) {
-    throw new ExamNotFoundError(
-      "Không tìm thấy phiên làm bài trong không gian này."
-    );
-  }
+  const attempt = header.attempt;
 
   const committed = await finalizeOpenAttemptToDb(database, {
     tenantId: header.tenantId,

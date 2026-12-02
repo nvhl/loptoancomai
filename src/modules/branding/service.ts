@@ -172,6 +172,7 @@ export function validateBrandingR2Key(tenantId: string, rawKey: string): string 
     rawKey !== rawKey.trim() ||
     CONTROL_OR_SPACE_REGEX.test(rawKey) ||
     rawKey.includes("\\") ||
+    rawKey.includes("%") ||
     Buffer.byteLength(rawKey, "utf8") > MAX_R2_KEY_BYTES
   ) {
     throw new BrandingValidationError("Khóa tệp hình ảnh thương hiệu không hợp lệ.");
@@ -1047,21 +1048,21 @@ export async function updateTeacherBrandingConfig(
       priorSetting.logoKey &&
       priorSetting.logoKey !== data.logoKey
     ) {
-      void deleteObjectFromR2BestEffort(tenantId, priorSetting.logoKey);
+      await deleteObjectFromR2BestEffort(tenantId, priorSetting.logoKey);
     }
     if (
       data.teacherAvatarKey !== undefined &&
       priorSetting.teacherAvatarKey &&
       priorSetting.teacherAvatarKey !== data.teacherAvatarKey
     ) {
-      void deleteObjectFromR2BestEffort(tenantId, priorSetting.teacherAvatarKey);
+      await deleteObjectFromR2BestEffort(tenantId, priorSetting.teacherAvatarKey);
     }
     if (
       data.zaloQrKey !== undefined &&
       priorSetting.zaloQrKey &&
       priorSetting.zaloQrKey !== data.zaloQrKey
     ) {
-      void deleteObjectFromR2BestEffort(tenantId, priorSetting.zaloQrKey);
+      await deleteObjectFromR2BestEffort(tenantId, priorSetting.zaloQrKey);
     }
     if (input.activityGallery !== undefined) {
       const prevGallery = (() => {
@@ -1084,7 +1085,7 @@ export async function updateTeacherBrandingConfig(
       const nextKeys = new Set(nextGallery.map((g) => g.imageKey));
       for (const oldItem of prevGallery) {
         if (!nextKeys.has(oldItem.imageKey)) {
-          void deleteObjectFromR2BestEffort(tenantId, oldItem.imageKey);
+          await deleteObjectFromR2BestEffort(tenantId, oldItem.imageKey);
         }
       }
     }
@@ -1222,7 +1223,7 @@ export async function deleteHonorEntry(
   }
 
   if (existing.avatarKey) {
-    void deleteObjectFromR2BestEffort(tenantId, existing.avatarKey);
+    await deleteObjectFromR2BestEffort(tenantId, existing.avatarKey);
   }
   return { id: input.honorId, deleted: true };
 }

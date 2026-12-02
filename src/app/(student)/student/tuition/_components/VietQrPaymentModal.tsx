@@ -45,6 +45,7 @@ export function VietQrPaymentModal({
   const [uploadError, setUploadError] = useState<string | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const submittingRef = useRef(false);
 
   useEffect(() => {
     let active = true;
@@ -130,7 +131,8 @@ export function VietQrPaymentModal({
   }
 
   async function handleSubmitReceipt() {
-    if (!selectedFile || uploadStep !== null) return;
+    if (!selectedFile || uploadStep !== null || submittingRef.current) return;
+    submittingRef.current = true;
     setUploadError(null);
 
     try {
@@ -203,6 +205,7 @@ export function VietQrPaymentModal({
           : "Đã xảy ra lỗi khi gửi ảnh minh chứng."
       );
     } finally {
+      submittingRef.current = false;
       setUploadStep(null);
     }
   }

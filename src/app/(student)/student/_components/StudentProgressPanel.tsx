@@ -296,7 +296,7 @@ export function StudentProgressPanel({
                           submittedAt: attempt.submittedAt,
                         })
                       }
-                      className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[#E4E3DD] bg-[#F8F7F4] px-3 text-xs font-semibold text-[#18181B] hover:bg-[#F2F0EA]"
+                      className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-[#E4E3DD] bg-[#F8F7F4] px-3 text-xs font-semibold text-[#18181B] hover:bg-[#F2F0EA] sm:min-h-[38px]"
                     >
                       <ImageDown className="h-3.5 w-3.5 text-[#1D4ED8]" />
                       Phiếu điểm

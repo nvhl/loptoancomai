@@ -239,7 +239,7 @@ export function BillingCyclesPanel({
                 type="number"
                 required
                 min={1000}
-                step={10000}
+                step={1000}
                 value={amount}
                 onChange={(e) => setAmount(e.target.value)}
                 className="mt-1.5 w-full min-h-[44px] rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 font-mono tabular-nums text-sm text-[#18181B]"
