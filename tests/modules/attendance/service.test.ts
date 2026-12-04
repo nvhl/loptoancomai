@@ -10,6 +10,7 @@ import {
   AttendanceValidationError,
 } from "@/modules/attendance/errors";
 import {
+  deleteClassSession,
   getClassMonthlyAttendanceSummary,
   getClassSessionDetail,
   getStudentAttendanceHistory,
@@ -838,6 +839,57 @@ describe("attendance/service hardening (phase 5.5 integration)", () => {
     ]);
   });
 
+  it("deduplicates pendingMakeupLessons by lessonId while retaining latest missed session metadata and keeping all monthly records", async () => {
+    const fx = await setupHardeningFixture("att-makeup-dedup");
+    const {
+      openOrGetClassSession: openSessionFn,
+      updateClassSession: updateSessionFn,
+      getStudentAttendanceHistory: getStudentHistoryFn,
+    } = await import("@/modules/attendance/service");
+
+    const earlier = await openSessionFn(db, {
+      tenantId: fx.tenant.id,
+      teacherId: fx.teacher.id,
+      classGroupId: fx.classGroup.id,
+      sessionDate: "2026-12-02",
+    });
+    await updateSessionFn(db, {
+      tenantId: fx.tenant.id,
+      teacherId: fx.teacher.id,
+      sessionId: earlier.id,
+      lessonId: fx.lesson.id,
+      updates: [{ studentId: fx.student.id, status: AttendanceStatus.ABSENT }],
+    });
+
+    const latest = await openSessionFn(db, {
+      tenantId: fx.tenant.id,
+      teacherId: fx.teacher.id,
+      classGroupId: fx.classGroup.id,
+      sessionDate: "2026-12-10",
+    });
+    await updateSessionFn(db, {
+      tenantId: fx.tenant.id,
+      teacherId: fx.teacher.id,
+      sessionId: latest.id,
+      lessonId: fx.lesson.id,
+      updates: [{ studentId: fx.student.id, status: AttendanceStatus.EXCUSED }],
+    });
+
+    const history = await getStudentHistoryFn(db, {
+      tenantId: fx.tenant.id,
+      userId: fx.student.id,
+      month: "2026-12",
+    });
+
+    expect(history.records).toHaveLength(2);
+    expect(history.pendingMakeupLessons).toHaveLength(1);
+    expect(history.pendingMakeupLessons[0]).toMatchObject({
+      lessonId: fx.lesson.id,
+      sessionDate: "2026-12-10",
+      status: AttendanceStatus.EXCUSED,
+    });
+  });
+
   it("rolls back atomic updateClassSession on invalid student and serializes concurrent attendance updates without P2002", async () => {
     const fx = await setupHardeningFixture("att-atomic-tx");
     const { AttendanceValidationError } = await import("@/modules/attendance/errors");
@@ -898,5 +950,118 @@ describe("attendance/service hardening (phase 5.5 integration)", () => {
     expect([AttendanceStatus.LATE, AttendanceStatus.ABSENT]).toContain(
       finalDetail.records[0]?.status
     );
+  });
+
+  it("deleteClassSession deletes session and AttendanceRecords within tenant and rejects cross-tenant", async () => {
+    const fxA = await setupHardeningFixture("att-del-a");
+    const fxB = await setupHardeningFixture("att-del-b");
+
+    const session = await openOrGetClassSession(db, {
+      tenantId: fxA.tenant.id,
+      teacherId: fxA.teacher.id,
+      classGroupId: fxA.classGroup.id,
+      sessionDate: "2026-12-08",
+    });
+
+    // Cross-tenant delete blocked with 404
+    await expect(
+      deleteClassSession(db, {
+        tenantId: fxB.tenant.id,
+        sessionId: session.id,
+      })
+    ).rejects.toThrow(AttendanceNotFoundError);
+
+    const deleted = await deleteClassSession(db, {
+      tenantId: fxA.tenant.id,
+      sessionId: session.id,
+    });
+    expect(deleted).toEqual({
+      id: session.id,
+      classGroupId: fxA.classGroup.id,
+      deleted: true,
+    });
+
+    expect(
+      await db.classSession.findUnique({ where: { id: session.id } })
+    ).toBeNull();
+    expect(
+      await db.attendanceRecord.count({ where: { sessionId: session.id } })
+    ).toBe(0);
+  });
+
+  it("excludes suspended user accounts (isActive: false) with existing records from getClassMonthlyAttendanceSummary while keeping active users", async () => {
+    const fx = await setupHardeningFixture("att-suspended-summary");
+    const { UserRole: PrismaUserRole, EnrollmentStatus: PrismaEnrollmentStatus } =
+      await import("@prisma/client");
+
+    const suspendedUser = await db.user.create({
+      data: {
+        tenantId: fx.tenant.id,
+        role: PrismaUserRole.STUDENT,
+        phone: `09${Math.floor(10_000_000 + Math.random() * 80_000_000)}`,
+        fullName: "Học Sinh Đã Khóa",
+        isActive: true,
+      },
+    });
+    const formerEnrolledActiveUser = await db.user.create({
+      data: {
+        tenantId: fx.tenant.id,
+        role: PrismaUserRole.STUDENT,
+        phone: `09${Math.floor(10_000_000 + Math.random() * 80_000_000)}`,
+        fullName: "Học Sinh Chuyển Lớp Nhưng Tài Khoản Active",
+        isActive: true,
+      },
+    });
+    await db.enrollment.createMany({
+      data: [
+        {
+          userId: suspendedUser.id,
+          classGroupId: fx.classGroup.id,
+          status: PrismaEnrollmentStatus.ACTIVE,
+        },
+        {
+          userId: formerEnrolledActiveUser.id,
+          classGroupId: fx.classGroup.id,
+          status: PrismaEnrollmentStatus.ACTIVE,
+        },
+      ],
+    });
+
+    const session = await openOrGetClassSession(db, {
+      tenantId: fx.tenant.id,
+      teacherId: fx.teacher.id,
+      classGroupId: fx.classGroup.id,
+      sessionDate: "2026-12-09",
+    });
+    await updateAttendanceRecords(db, {
+      tenantId: fx.tenant.id,
+      teacherId: fx.teacher.id,
+      sessionId: session.id,
+      updates: [
+        { studentId: suspendedUser.id, status: AttendanceStatus.ABSENT },
+        { studentId: formerEnrolledActiveUser.id, status: AttendanceStatus.LATE },
+      ],
+    });
+
+    // Deactivate suspendedUser's account & suspend enrollment of formerEnrolledActiveUser
+    await db.user.update({
+      where: { id: suspendedUser.id },
+      data: { isActive: false },
+    });
+    await db.enrollment.updateMany({
+      where: { userId: formerEnrolledActiveUser.id, classGroupId: fx.classGroup.id },
+      data: { status: PrismaEnrollmentStatus.SUSPENDED },
+    });
+
+    const summary = await getClassMonthlyAttendanceSummary(db, {
+      tenantId: fx.tenant.id,
+      classGroupId: fx.classGroup.id,
+      month: "2026-12",
+    });
+
+    const listedIds = summary.students.map((s) => s.student.id);
+    expect(listedIds).toContain(fx.student.id);
+    expect(listedIds).toContain(formerEnrolledActiveUser.id);
+    expect(listedIds).not.toContain(suspendedUser.id);
   });
 });

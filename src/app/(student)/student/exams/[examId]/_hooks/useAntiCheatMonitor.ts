@@ -2,18 +2,24 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { AttemptStatus } from "@prisma/client";
-import { shouldIgnoreExamPdfIframeBlur } from "@/app/(student)/student/exams/[examId]/_components/types";
+import type { StudentAnswersPayload } from "@/modules/exams/schema";
+import {
+  isWithinKeepaliveByteBudget,
+  shouldIgnoreExamPdfIframeBlur,
+} from "@/app/(student)/student/exams/[examId]/_components/types";
 
 export const CAMERA_EXEMPTION_DEFAULT_MS = 90_000;
 const TAB_EVENT_DEDUPE_MS = 1_500;
 
 export interface UseAntiCheatMonitorOptions {
+  enabled?: boolean;
   attemptId: string | null;
   status: AttemptStatus | null;
   hasPart4: boolean;
   initialTabSwitchCount: number;
   maxTabSwitches: number;
   autoSubmitOnMaxTab: boolean;
+  getDirtyAnswers?: () => StudentAnswersPayload | undefined;
   onAutoSubmitted: (attemptId: string) => void;
 }
 
@@ -26,12 +32,14 @@ interface TabEventApiResponse {
 }
 
 export function useAntiCheatMonitor({
+  enabled = true,
   attemptId,
   status,
   hasPart4,
   initialTabSwitchCount,
   maxTabSwitches,
   autoSubmitOnMaxTab,
+  getDirtyAnswers,
   onAutoSubmitted,
 }: UseAntiCheatMonitorOptions) {
   const [tabSwitchCount, setTabSwitchCount] = useState(initialTabSwitchCount);
@@ -45,6 +53,9 @@ export function useAntiCheatMonitor({
   const lastTabEventAtRef = useRef(0);
   const autoSubmittedNotifiedRef = useRef(false);
 
+  const enabledRef = useRef(enabled);
+  enabledRef.current = enabled;
+
   const statusRef = useRef(status);
   statusRef.current = status;
 
@@ -53,6 +64,9 @@ export function useAntiCheatMonitor({
 
   const attemptIdRef = useRef(attemptId);
   attemptIdRef.current = attemptId;
+
+  const getDirtyAnswersRef = useRef(getDirtyAnswers);
+  getDirtyAnswersRef.current = getDirtyAnswers;
 
   const onAutoSubmittedRef = useRef(onAutoSubmitted);
   onAutoSubmittedRef.current = onAutoSubmitted;
@@ -74,17 +88,19 @@ export function useAntiCheatMonitor({
           | "CAMERA_EXEMPTION_END";
         isCameraExemption?: boolean;
         cameraExemptionStartedAt?: string | null;
+        answers?: StudentAnswersPayload;
       }
     ) => {
       try {
+        const serializedBody = JSON.stringify(payload);
         const response = await fetch(
           `/api/student/attempts/${targetAttemptId}/tab-event`,
           {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             cache: "no-store",
-            keepalive: true,
-            body: JSON.stringify(payload),
+            keepalive: isWithinKeepaliveByteBudget(serializedBody),
+            body: serializedBody,
           }
         );
 
@@ -169,6 +185,7 @@ export function useAntiCheatMonitor({
     (durationMs?: number) => {
       const currentAttemptId = attemptIdRef.current;
       if (
+        !enabledRef.current ||
         !currentAttemptId ||
         !hasPart4Ref.current ||
         statusRef.current !== "IN_PROGRESS"
@@ -217,7 +234,8 @@ export function useAntiCheatMonitor({
 
   useEffect(() => {
     const effectAttemptId = attemptId;
-    if (!effectAttemptId || status !== "IN_PROGRESS") {
+    if (!enabled || !effectAttemptId || status !== "IN_PROGRESS") {
+      setLastWarning(null);
       if (isCameraExemptedRef.current) {
         endCameraExemption(effectAttemptId ?? undefined);
       }
@@ -227,7 +245,7 @@ export function useAntiCheatMonitor({
     const recordSuspiciousSwitch = (
       eventType: "VISIBILITY_HIDDEN" | "WINDOW_BLUR"
     ) => {
-      if (statusRef.current !== "IN_PROGRESS") {
+      if (!enabledRef.current || statusRef.current !== "IN_PROGRESS") {
         return;
       }
       if (isCameraExemptedRef.current) {
@@ -240,9 +258,14 @@ export function useAntiCheatMonitor({
       }
       lastTabEventAtRef.current = nowMs;
 
+      const dirtyAnswers = autoSubmitOnMaxTab
+        ? getDirtyAnswersRef.current?.()
+        : undefined;
+
       void postTabEvent(effectAttemptId, {
         eventType,
         isCameraExemption: false,
+        ...(dirtyAnswers !== undefined ? { answers: dirtyAnswers } : {}),
       });
     };
 
@@ -303,7 +326,7 @@ export function useAntiCheatMonitor({
         endCameraExemption(effectAttemptId);
       }
     };
-  }, [attemptId, status, endCameraExemption, postTabEvent]);
+  }, [enabled, attemptId, status, autoSubmitOnMaxTab, endCameraExemption, postTabEvent]);
 
   return {
     tabSwitchCount,

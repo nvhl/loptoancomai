@@ -2,18 +2,23 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { getCurrentTenantSession } from "@/modules/auth/cookies";
-import { getDefaultHome } from "@/modules/auth/guards";
+import { resolvePostAuthRedirect } from "@/modules/auth/guards";
 import { authErrorResponse, parseJsonBody } from "@/modules/auth/http";
 import {
   TenantDisabledError,
   completeGoogleStudentProfile,
 } from "@/modules/auth/service";
+import {
+  consumePublicRateLimit,
+  extractClientIpFromRequest,
+} from "@/modules/security/rate-limit";
 import { resolveTenantFromRequest } from "@/modules/tenant/resolve";
 
 const completeProfileSchema = z.object({
   fullName: z.string().trim().min(2, "Họ và tên phải có ít nhất 2 ký tự."),
   phone: z.string().trim().min(1, "Vui lòng nhập số điện thoại."),
   schoolGrade: z.string().trim().max(50).optional(),
+  next: z.string().optional(),
 });
 
 export async function POST(request: Request) {
@@ -34,6 +39,28 @@ export async function POST(request: Request) {
       );
     }
 
+    const clientIp = extractClientIpFromRequest(request);
+    const rl = await consumePublicRateLimit(db, {
+      scope: "auth-complete-profile",
+      tenantId: tenant.id,
+      identifier: `${session.user.id}:${clientIp}`,
+      limit: 10,
+      windowSeconds: 300,
+    });
+    if (!rl.allowed) {
+      return NextResponse.json(
+        {
+          error:
+            "Bạn thao tác cập nhật hồ sơ quá nhiều lần. Vui lòng đợi ít phút rồi thử lại.",
+          code: "RATE_LIMITED",
+        },
+        {
+          status: 429,
+          headers: { "Retry-After": String(rl.retryAfterSeconds) },
+        }
+      );
+    }
+
     const rawBody = await parseJsonBody(request);
     if (!rawBody || typeof rawBody !== "object") {
       return NextResponse.json(
@@ -51,7 +78,7 @@ export async function POST(request: Request) {
       schoolGrade: parsed.schoolGrade,
     });
 
-    const redirectTo = getDefaultHome(updatedUser.role);
+    const redirectTo = resolvePostAuthRedirect(updatedUser, parsed.next);
 
     return NextResponse.json({ user: updatedUser, redirectTo });
   } catch (error) {

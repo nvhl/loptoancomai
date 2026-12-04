@@ -8,9 +8,14 @@ import {
   BookOpen,
   CalendarDays,
   Loader2,
+  RefreshCw,
 } from "lucide-react";
 import { formatVnDisplayDate } from "@/modules/attendance/dates";
 import type { StudentAttendanceHistoryDto } from "@/modules/attendance/service";
+import {
+  reconcileAttendancePropSync,
+  resolveAttendancePanelBodyState,
+} from "@/app/(student)/student/_lib/portal-helpers";
 
 interface StudentAttendancePanelProps {
   initialHistory: StudentAttendanceHistoryDto;
@@ -49,14 +54,46 @@ export function StudentAttendancePanel({
   const [history, setHistory] =
     useState<StudentAttendanceHistoryDto>(initialHistory);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [retryNonce, setRetryNonce] = useState(0);
 
   const reqSeqRef = useRef(0);
   const abortRef = useRef<AbortController | null>(null);
   const isFirstRef = useRef(true);
+  const prevInitialHistoryRef = useRef(initialHistory);
+  const skipNextFetchRef = useRef(false);
+
+  useEffect(() => {
+    if (prevInitialHistoryRef.current === initialHistory) {
+      return;
+    }
+    const previousInitialMonth = prevInitialHistoryRef.current.month;
+    prevInitialHistoryRef.current = initialHistory;
+
+    const reconciled = reconcileAttendancePropSync({
+      currentMonth: month,
+      currentHistory: history,
+      previousInitialMonth,
+      nextInitialHistory: initialHistory,
+    });
+
+    if (reconciled.shouldSync) {
+      if (reconciled.nextMonth !== month) {
+        skipNextFetchRef.current = true;
+        setMonth(reconciled.nextMonth);
+      }
+      setHistory(reconciled.nextHistory);
+      setError(null);
+    }
+  }, [initialHistory, month, history]);
 
   useEffect(() => {
     if (isFirstRef.current) {
       isFirstRef.current = false;
+      return;
+    }
+    if (skipNextFetchRef.current) {
+      skipNextFetchRef.current = false;
       return;
     }
 
@@ -66,21 +103,39 @@ export function StudentAttendancePanel({
     abortRef.current = controller;
 
     setLoading(true);
+    setError(null);
     fetch(`/api/student/attendance?month=${encodeURIComponent(month)}`, {
       cache: "no-store",
       signal: controller.signal,
     })
       .then(async (res) => {
-        if (seq !== reqSeqRef.current || !res.ok) return;
+        if (seq !== reqSeqRef.current) return;
+        if (!res.ok) {
+          const payload = (await res.json().catch(() => null)) as {
+            error?: unknown;
+          } | null;
+          const message =
+            typeof payload?.error === "string" && payload.error.trim()
+              ? payload.error
+              : "Không thể tải lịch sử chuyên cần lúc này. Vui lòng thử lại.";
+          setError(message);
+          return;
+        }
         const data = (await res.json()) as {
           history: StudentAttendanceHistoryDto;
         };
         if (seq === reqSeqRef.current && data.history) {
           setHistory(data.history);
+          setError(null);
         }
       })
-      .catch(() => {
-        // Ignore aborted fetches
+      .catch((err) => {
+        if (err instanceof Error && err.name === "AbortError") {
+          return;
+        }
+        if (seq === reqSeqRef.current) {
+          setError("Không thể kết nối máy chủ để tải lịch sử chuyên cần.");
+        }
       })
       .finally(() => {
         if (seq === reqSeqRef.current) {
@@ -92,7 +147,13 @@ export function StudentAttendancePanel({
       reqSeqRef.current += 1;
       controller.abort();
     };
-  }, [month]);
+  }, [month, retryNonce]);
+
+  const bodyState = resolveAttendancePanelBodyState({
+    loading,
+    error,
+    recordCount: history.records.length,
+  });
 
   return (
     <div className="space-y-5">
@@ -115,7 +176,7 @@ export function StudentAttendancePanel({
                   Bài giảng cần xem bù ({history.pendingMakeupLessons.length})
                 </h2>
                 <p className="mt-0.5 text-xs text-[#B45309]">
-                  Các buổi bạn vắng mặt đã được cô giáo gắn bài giảng tương ứng để tự ôn tập bù kiến thức.
+                  Các buổi bạn vắng mặt đã được giáo viên gắn bài giảng tương ứng để tự ôn tập bù kiến thức.
                 </p>
               </div>
 
@@ -124,7 +185,7 @@ export function StudentAttendancePanel({
                   const statusUi = STUDENT_STATUS_UI[item.status];
                   return (
                     <div
-                      key={`${item.sessionDate}-${item.lessonId}-${item.classGroupId}`}
+                      key={item.lessonId}
                       className="flex flex-col justify-between gap-2.5 rounded-lg border border-[#FDE68A] bg-white p-3.5"
                     >
                       <div className="space-y-1">
@@ -240,12 +301,34 @@ export function StudentAttendancePanel({
           </div>
         </div>
 
-        {loading ? (
+        {error && (
+          <div
+            role="alert"
+            className={`flex flex-wrap items-center justify-between gap-3 bg-[#FEF2F2] px-5 py-3 text-sm text-[#B91C1C] ${
+              bodyState === "error" ? "" : "border-b border-[#FECACA]"
+            }`}
+          >
+            <span>{error}</span>
+            <button
+              type="button"
+              disabled={loading}
+              onClick={() => setRetryNonce((n) => n + 1)}
+              className="inline-flex min-h-[44px] shrink-0 cursor-pointer items-center gap-1.5 rounded-lg bg-[#B91C1C] px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#991B1B] disabled:opacity-60 sm:min-h-[36px]"
+            >
+              <RefreshCw
+                className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`}
+              />
+              <span>Thử lại</span>
+            </button>
+          </div>
+        )}
+
+        {bodyState === "loading" ? (
           <div className="flex items-center justify-center gap-2 px-5 py-10 text-sm text-[#52525B]">
             <Loader2 className="h-4 w-4 animate-spin" />
             <span>Đang tải lịch sử chuyên cần...</span>
           </div>
-        ) : history.records.length === 0 ? (
+        ) : bodyState === "error" ? null : bodyState === "empty" ? (
           <div className="px-5 py-10 text-center text-sm text-[#52525B]">
             Chưa có bản ghi điểm danh nào trong tháng {history.month}.
           </div>
@@ -279,7 +362,7 @@ export function StudentAttendancePanel({
                     )}
                     {rec.note && (
                       <p className="text-xs text-[#52525B]">
-                        Ghi chú của cô: {rec.note}
+                        Ghi chú của giáo viên: {rec.note}
                       </p>
                     )}
                   </div>

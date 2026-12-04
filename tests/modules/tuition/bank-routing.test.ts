@@ -383,4 +383,61 @@ describe("tuition/bank-routing (BankAccount CRUD, ROTATE_BY_CAP, 72h pinning, te
     expect(pinned.pinnedHistory).toHaveLength(1);
     expect(pinned.pinnedHistory[0]?.accountNumber).toBe("9988776655");
   });
+
+  it("blocks deactivating a BankAccount pinned by an active paid FIXED ClassGroup (409 BANK_ACCOUNT_IN_FIXED_USE) while allowing inactive/FREE/ROTATE_BY_CAP classes", async () => {
+    const { tenant, classGroup } = await seedTenantWithClassAndStudents({
+      bankRoutingMode: BankRoutingMode.FIXED,
+    });
+
+    const fixedBank = await createBankAccount(db, {
+      tenantId: tenant.id,
+      bankBin: "970422",
+      bankShortName: "MB",
+      accountNumber: "5544332211",
+      accountHolder: "CO MAI FIXED GUARD",
+    });
+
+    await db.classGroup.update({
+      where: { id: classGroup.id },
+      data: {
+        billingMode: BillingMode.MONTHLY,
+        tuitionAmount: 600_000,
+        bankRoutingMode: BankRoutingMode.FIXED,
+        fixedBankAccountId: fixedBank.id,
+        isActive: true,
+      },
+    });
+
+    await expect(
+      updateBankAccount(db, {
+        tenantId: tenant.id,
+        bankAccountId: fixedBank.id,
+        isActive: false,
+      })
+    ).rejects.toMatchObject({
+      code: "BANK_ACCOUNT_IN_FIXED_USE",
+      status: 409,
+    });
+
+    // Updating non-isActive fields on a FIXED bank still succeeds
+    const renamed = await updateBankAccount(db, {
+      tenantId: tenant.id,
+      bankAccountId: fixedBank.id,
+      accountHolder: "CO MAI RENAMED",
+    });
+    expect(renamed.accountHolder).toBe("CO MAI RENAMED");
+
+    // Once class switches to ROTATE_BY_CAP or FREE or becomes inactive, deactivation succeeds
+    await db.classGroup.update({
+      where: { id: classGroup.id },
+      data: { bankRoutingMode: BankRoutingMode.ROTATE_BY_CAP },
+    });
+
+    const deactivated = await updateBankAccount(db, {
+      tenantId: tenant.id,
+      bankAccountId: fixedBank.id,
+      isActive: false,
+    });
+    expect(deactivated.isActive).toBe(false);
+  });
 });

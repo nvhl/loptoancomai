@@ -51,6 +51,7 @@ import {
   verifyActiveStudentInTenant,
 } from "@/modules/exams/student-context";
 import { createPresignedDownloadUrlForTenant } from "@/modules/storage/r2";
+import { TuitionPaymentRequiredError } from "@/modules/tuition/domain-errors";
 
 export const AUTO_SUBMIT_SERVER_GRACE_MS = 30_000;
 export const ORPHAN_FINALIZE_GRACE_MS = 60_000;
@@ -87,6 +88,7 @@ const ATTEMPT_SESSION_SELECT = {
   mcqLockedAt: true,
   submittedAt: true,
   updatedAt: true,
+  answersUpdatedAt: true,
   answersJson: true,
   essayPhotoKeysJson: true,
   autoScore: true,
@@ -248,6 +250,7 @@ export interface ExamAttemptSessionDto {
   mcqLockedAt: Date | null;
   submittedAt: Date | null;
   updatedAt: Date;
+  answersUpdatedAt: Date;
   answers: StudentAnswersPayload;
   essayPhotoKeys: string[];
   essayPhotoUrls: EssayPhotoUrlDto[];
@@ -430,6 +433,7 @@ function mapAttemptSessionDto(
     mcqLockedAt: row.mcqLockedAt,
     submittedAt: row.submittedAt,
     updatedAt: row.updatedAt,
+    answersUpdatedAt: row.answersUpdatedAt ?? row.startedAt,
     answers: normalizeStudentAnswersFromDb(row.answersJson),
     essayPhotoKeys: options.essayPhotoKeys,
     essayPhotoUrls: options.essayPhotoUrls,
@@ -645,6 +649,46 @@ export async function startOrResumeExamAttempt(
     now?: Date;
   }
 ): Promise<ExamAttemptSessionDto> {
+  let paywallError: TuitionPaymentRequiredError | null = null;
+  let context: ResolvedStudentExamContext;
+  try {
+    context = await resolveStudentExamContext(database, input);
+  } catch (error) {
+    if (!(error instanceof TuitionPaymentRequiredError)) {
+      throw error;
+    }
+
+    const fallbackContext = await resolveStudentExamContext(database, {
+      ...input,
+      skipPaywallCheck: true,
+    });
+    if (fallbackContext.exam.mode === ExamMode.TIMED_EXAM) {
+      await finalizeExpiredOrphanAttempts(database, {
+        tenantId: fallbackContext.tenantId,
+        examId: fallbackContext.exam.id,
+        userId: fallbackContext.studentId,
+        now: fallbackContext.now,
+      });
+    }
+
+    const openAttempt = await database.examAttempt.findFirst({
+      where: {
+        examId: fallbackContext.exam.id,
+        userId: fallbackContext.studentId,
+        exam: { tenantId: fallbackContext.tenantId },
+        status: { in: OPEN_ATTEMPT_STATUSES },
+      },
+      select: { id: true },
+    });
+
+    if (!openAttempt) {
+      throw error;
+    }
+
+    paywallError = error;
+    context = fallbackContext;
+  }
+
   const {
     tenantId,
     studentId,
@@ -655,7 +699,7 @@ export async function startOrResumeExamAttempt(
     answerKey,
     hasPart4,
     exam,
-  } = await resolveStudentExamContext(database, input);
+  } = context;
 
   const lockKey = `exam_attempt:${tenantId}:${exam.id}:${studentId}`;
   const { mcqDeadlineAt, essayDeadlineAt } = computeAttemptDeadlines({
@@ -667,7 +711,8 @@ export async function startOrResumeExamAttempt(
     hasPart4,
     essayUploadGraceMinutes: exam.essayUploadGraceMinutes,
   });
-  const canCreateDirectly = window.availability === "OPEN";
+  const canCreateDirectly =
+    paywallError === null && window.availability === "OPEN";
   const candidateId = `att_${randomUUID().replace(/-/g, "")}`;
 
   type CteAttemptRow = SelectedAttemptSessionRow & { source: string };
@@ -689,6 +734,7 @@ export async function startOrResumeExamAttempt(
             a."mcqLockedAt",
             a."submittedAt",
             a."updatedAt",
+            a."answersUpdatedAt",
             a."answersJson",
             a."essayPhotoKeysJson",
             a."autoScore",
@@ -711,6 +757,7 @@ export async function startOrResumeExamAttempt(
             "mcqDeadlineAt",
             "essayDeadlineAt",
             "answersJson",
+            "answersUpdatedAt",
             "tabSwitchCount",
             "createdAt",
             "updatedAt"
@@ -725,6 +772,7 @@ export async function startOrResumeExamAttempt(
             ${mcqDeadlineAt},
             ${essayDeadlineAt},
             '{}'::jsonb,
+            ${now},
             0,
             ${now},
             ${now}
@@ -755,6 +803,7 @@ export async function startOrResumeExamAttempt(
             "mcqLockedAt",
             "submittedAt",
             "updatedAt",
+            "answersUpdatedAt",
             "answersJson",
             "essayPhotoKeysJson",
             "autoScore",
@@ -819,6 +868,10 @@ export async function startOrResumeExamAttempt(
         hasPart4,
       });
     }
+    if (paywallError) {
+      throw paywallError;
+    }
+
     if (window.availability === "BEFORE_OPEN") {
       throw new ExamAccessError("Đề thi chưa tới thời gian mở.", "EXAM_NOT_OPEN");
     }
@@ -938,6 +991,10 @@ export async function startOrResumeExamAttempt(
       };
     }
 
+    if (paywallError) {
+      throw paywallError;
+    }
+
     if (window.availability === "BEFORE_OPEN") {
       throw new ExamAccessError("Đề thi chưa tới thời gian mở.", "EXAM_NOT_OPEN");
     }
@@ -962,6 +1019,7 @@ export async function startOrResumeExamAttempt(
         mcqDeadlineAt,
         essayDeadlineAt,
         answersJson: {},
+        answersUpdatedAt: now,
       },
       select: ATTEMPT_SESSION_SELECT,
     });
@@ -994,7 +1052,12 @@ export async function syncExamAttemptDraft(
     answers: unknown;
     now?: Date;
   }
-): Promise<{ id: string; status: AttemptStatus; updatedAt: Date }> {
+): Promise<{
+  id: string;
+  status: AttemptStatus;
+  updatedAt: Date;
+  answersUpdatedAt: Date | null;
+}> {
   const tenantId = requireTenantId(input.tenantId);
   const attemptId = requireEntityId(
     input.attemptId,
@@ -1012,11 +1075,17 @@ export async function syncExamAttemptDraft(
   const serializedAnswers = JSON.stringify(validatedAnswers);
 
   const fastRows = await database.$queryRaw<
-    Array<{ id: string; status: AttemptStatus; updatedAt: Date }>
+    Array<{
+      id: string;
+      status: AttemptStatus;
+      updatedAt: Date;
+      answersUpdatedAt: Date | null;
+    }>
   >`
     UPDATE "ExamAttempt" a
     SET
       "answersJson" = ${serializedAnswers}::jsonb,
+      "answersUpdatedAt" = ${now},
       "updatedAt" = ${now}
     FROM "Exam" e, "User" u
     WHERE a.id = ${attemptId}
@@ -1029,7 +1098,7 @@ export async function syncExamAttemptDraft(
       AND u."isActive" = true
       AND u.role = 'STUDENT'::"UserRole"
       AND (a."mcqDeadlineAt" IS NULL OR a."mcqDeadlineAt" >= ${graceCutoff})
-    RETURNING a.id, a.status, a."updatedAt"
+    RETURNING a.id, a.status, a."updatedAt", a."answersUpdatedAt"
   `;
 
   if (fastRows[0]) {
@@ -1220,6 +1289,8 @@ async function evaluateRevealAndSignAssets(
       essayUploadGraceMinutes: exam.essayUploadGraceMinutes,
       hasPart4,
       mode: exam.mode,
+      hardCutoffAtClose: exam.hardCutoffAtClose,
+      durationMinutes: exam.durationMinutes,
       isPublished: exam.isPublished,
       solutionRevealRule: exam.solutionRevealRule,
       passScore: exam.passScore,
@@ -1414,6 +1485,7 @@ async function finalizeOpenAttemptToDb(
         totalScore: context.hasPart4 ? null : grading.autoScore,
         autoComment,
         answersJson: validatedAnswers as unknown as Prisma.InputJsonValue,
+        answersUpdatedAt: now,
       },
       select: ATTEMPT_DETAIL_SELECT,
     });
@@ -1620,7 +1692,10 @@ export async function lockExamAttemptMcq(
       mcqLockedAt: attempt.mcqLockedAt ?? now,
       autoScore: grading.autoScore,
       ...(validatedAnswers !== undefined
-        ? { answersJson: validatedAnswers as unknown as Prisma.InputJsonValue }
+        ? {
+            answersJson: validatedAnswers as unknown as Prisma.InputJsonValue,
+            answersUpdatedAt: now,
+          }
         : {}),
     },
   });
@@ -1809,6 +1884,7 @@ export async function recordAttemptTabEvent(
     eventType: AttemptTabEventType;
     isCameraExemption?: boolean;
     cameraExemptionStartedAt?: Date | null;
+    answers?: unknown;
     now?: Date;
   }
 ): Promise<RecordAttemptTabEventResult> {
@@ -1835,6 +1911,11 @@ export async function recordAttemptTabEvent(
     );
   }
 
+  const validatedAnswers =
+    input.answers !== undefined
+      ? validateDraftAnswersPayload(input.answers)
+      : undefined;
+
   const now = input.now ?? new Date();
   const student = await verifyActiveStudentInTenant(
     database,
@@ -1857,6 +1938,7 @@ export async function recordAttemptTabEvent(
       select: {
         id: true,
         status: true,
+        mcqDeadlineAt: true,
         mcqLockedAt: true,
         answersJson: true,
         essayPhotoKeysJson: true,
@@ -1864,6 +1946,7 @@ export async function recordAttemptTabEvent(
         tabSwitchLogsJson: true,
         exam: {
           select: {
+            mode: true,
             totalMaxScore: true,
             maxTabSwitches: true,
             autoSubmitOnMaxTab: true,
@@ -1882,6 +1965,16 @@ export async function recordAttemptTabEvent(
     }
 
     if (isFinishedAttemptStatus(attempt.status)) {
+      return {
+        tabSwitchCount: attempt.tabSwitchCount,
+        maxTabSwitches: attempt.exam.maxTabSwitches,
+        autoSubmitted: false,
+        exempted: true,
+        attemptStatus: attempt.status,
+      };
+    }
+
+    if (attempt.exam.mode === ExamMode.PRACTICE) {
       return {
         tabSwitchCount: attempt.tabSwitchCount,
         maxTabSwitches: attempt.exam.maxTabSwitches,
@@ -1947,12 +2040,20 @@ export async function recordAttemptTabEvent(
           autoScore: number;
           totalScore: number | null;
           autoComment: string;
+          answersJson?: Prisma.InputJsonValue;
+          answersUpdatedAt?: Date;
         }
       | undefined;
 
     if (shouldAutoSubmit) {
       const answerKey = normalizeAnswerKeyFromDb(attempt.exam.answerKeyJson);
-      const studentAnswers = normalizeStudentAnswersFromDb(attempt.answersJson);
+      const flushedAnswers =
+        validatedAnswers !== undefined &&
+        canAcceptMcqAnswers(attempt.status, attempt.mcqDeadlineAt, now)
+          ? validatedAnswers
+          : undefined;
+      const studentAnswers =
+        flushedAnswers ?? normalizeStudentAnswersFromDb(attempt.answersJson);
       const grading = gradeExamObjectiveAnswers({
         questionsSchema,
         answerKey,
@@ -1982,6 +2083,12 @@ export async function recordAttemptTabEvent(
         autoScore: grading.autoScore,
         totalScore: hasPart4 ? null : grading.autoScore,
         autoComment,
+        ...(flushedAnswers !== undefined
+          ? {
+              answersJson: flushedAnswers as unknown as Prisma.InputJsonValue,
+              answersUpdatedAt: now,
+            }
+          : {}),
       };
     }
 
@@ -2059,20 +2166,114 @@ export async function listStudentExamAttempts(
     now,
   });
 
-  const rows = await database.examAttempt.findMany({
+  const attemptSelect = {
+    ...ATTEMPT_SUMMARY_SELECT,
+    updatedAt: true,
+    answersUpdatedAt: true,
+    answersJson: true,
+    essayPhotoKeysJson: true,
+  } as const;
+
+  let rows = await database.examAttempt.findMany({
     where: {
       examId: exam.id,
       userId: studentId,
       exam: { tenantId },
     },
     orderBy: [{ startedAt: "desc" }, { createdAt: "desc" }],
-    select: {
-      ...ATTEMPT_SUMMARY_SELECT,
-      updatedAt: true,
-      answersJson: true,
-      essayPhotoKeysJson: true,
-    },
+    select: attemptSelect,
   });
+
+  const initialOpenRow =
+    rows.find((row) => OPEN_STATUS_SET.has(row.status)) ?? null;
+  if (
+    exam.mode === ExamMode.TIMED_EXAM &&
+    initialOpenRow !== null &&
+    initialOpenRow.status === AttemptStatus.IN_PROGRESS &&
+    initialOpenRow.mcqDeadlineAt !== null &&
+    now.getTime() >
+      initialOpenRow.mcqDeadlineAt.getTime() + AUTO_SUBMIT_SERVER_GRACE_MS
+  ) {
+    const persistedAnswers = normalizeStudentAnswersFromDb(
+      initialOpenRow.answersJson
+    );
+    const grading = gradeExamObjectiveAnswers({
+      questionsSchema: context.questionsSchema,
+      answerKey: context.answerKey,
+      studentAnswers: persistedAnswers,
+      trueFalseScoringMode: exam.trueFalseScoringMode,
+    });
+
+    const canEnterPhase2 =
+      hasPart4 &&
+      exam.essayUploadGraceMinutes > 0 &&
+      initialOpenRow.essayDeadlineAt !== null &&
+      now.getTime() <=
+        initialOpenRow.essayDeadlineAt.getTime() + AUTO_SUBMIT_SERVER_GRACE_MS;
+
+    if (canEnterPhase2) {
+      await database.examAttempt.updateMany({
+        where: {
+          id: initialOpenRow.id,
+          userId: studentId,
+          status: AttemptStatus.IN_PROGRESS,
+          exam: { tenantId },
+        },
+        data: {
+          status: AttemptStatus.MCQ_LOCKED_UPLOADING_ESSAY,
+          mcqLockedAt: initialOpenRow.mcqLockedAt ?? now,
+          autoScore: grading.autoScore,
+        },
+      });
+    } else {
+      const finalStatus = hasPart4
+        ? AttemptStatus.WAITING_ESSAY
+        : AttemptStatus.GRADED;
+      const essayPhotoCount = normalizeEssayPhotoKeysFromDb(
+        initialOpenRow.essayPhotoKeysJson
+      ).length;
+      const autoComment = await buildAttemptAutoCommentFromDb(database, {
+        tenantId,
+        userId: studentId,
+        attemptId: initialOpenRow.id,
+        status: finalStatus,
+        questionsSchema: context.questionsSchema,
+        answerKey: context.answerKey,
+        trueFalseScoringMode: exam.trueFalseScoringMode,
+        studentAnswers: persistedAnswers,
+        essayPhotoCount,
+        totalMaxScore: exam.totalMaxScore,
+      });
+
+      await database.examAttempt.updateMany({
+        where: {
+          id: initialOpenRow.id,
+          userId: studentId,
+          status: { in: OPEN_ATTEMPT_STATUSES },
+          exam: { tenantId },
+        },
+        data: {
+          status: finalStatus,
+          mcqLockedAt:
+            initialOpenRow.mcqLockedAt ?? initialOpenRow.mcqDeadlineAt ?? now,
+          submittedAt: now,
+          autoScore: grading.autoScore,
+          totalScore: hasPart4 ? null : grading.autoScore,
+          autoComment,
+        },
+      });
+    }
+
+    rows = await database.examAttempt.findMany({
+      where: {
+        examId: exam.id,
+        userId: studentId,
+        exam: { tenantId },
+      },
+      orderBy: [{ startedAt: "desc" }, { createdAt: "desc" }],
+      select: attemptSelect,
+    });
+  }
 
   let attemptsUsed = 0;
   let activeRow: (typeof rows)[number] | null = null;

@@ -6,6 +6,11 @@ import {
   getTenantSessionCookieName,
 } from "@/modules/auth/cookies";
 import {
+  resolvePostAuthRedirect,
+  sanitizeJoinCode,
+  sanitizeNextPath,
+} from "@/modules/auth/guards";
+import {
   authErrorResponse,
   extractRequestMeta,
   isSecureOrigin,
@@ -27,6 +32,8 @@ const registerSchema = z.object({
   phone: z.string().trim().min(1, "Vui lòng nhập số điện thoại."),
   password: z.string().min(6, "Mật khẩu phải có ít nhất 6 ký tự."),
   schoolGrade: z.string().trim().max(50).optional(),
+  joinCode: z.string().trim().max(32).optional(),
+  next: z.string().optional(),
 });
 
 export async function POST(request: Request) {
@@ -88,9 +95,22 @@ export async function POST(request: Request) {
       ipAddress: meta.ipAddress,
     });
 
+    const safeJoinCode = sanitizeJoinCode(parsed.joinCode);
+    const safeNext = sanitizeNextPath(parsed.next);
+    const joinFallback = safeJoinCode
+      ? `/student?joinCode=${encodeURIComponent(safeJoinCode)}`
+      : "/student";
+    const targetNext =
+      safeNext && safeNext !== "/student"
+        ? safeNext
+        : safeJoinCode
+          ? joinFallback
+          : safeNext;
+    const redirectTo = resolvePostAuthRedirect(result.user, targetNext);
+
     const origin = resolveRequestOrigin(request);
     const response = NextResponse.json(
-      { user: result.user, redirectTo: "/student" },
+      { user: result.user, redirectTo },
       { status: 201 }
     );
     response.cookies.set(

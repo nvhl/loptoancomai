@@ -10,6 +10,7 @@ import {
   TrueFalseScoringMode,
   UserRole,
 } from "@prisma/client";
+import { formatVnDisplayDate } from "@/modules/attendance/dates";
 import { hashPassword } from "@/modules/auth/password";
 import { getVnPeriodMonth } from "@/modules/tuition/bank-routing";
 import {
@@ -610,14 +611,50 @@ test.describe("Spec 3: Tuition Paywall/VietQR, Attendance/Zalo, Progress Matrix/
       await teacherPage.goto("/admin/attendance");
       await teacherPage.waitForLoadState("networkidle");
 
-      await teacherPage
-        .locator("#attendance-class-select")
-        .selectOption(fixture.classGroup.id);
+      const classSelect = teacherPage.locator("#attendance-class-select");
+      if ((await classSelect.inputValue()) !== fixture.classGroup.id) {
+        await Promise.all([
+          teacherPage.waitForResponse(
+            (res) =>
+              res.request().method() === "GET" &&
+              res
+                .url()
+                .includes(
+                  `/api/admin/class-groups/${fixture.classGroup.id}/sessions`
+                ) &&
+              res.ok()
+          ),
+          classSelect.selectOption(fixture.classGroup.id),
+        ]);
+      }
+
+      const openSessionButton = teacherPage.getByRole("button", {
+        name: "Mở điểm danh",
+      });
 
       // Session 1: Yesterday -> mark Student 1 ABSENT so consecutive count reaches 1.
       const yesterdayVn = getVnDateIso(-1);
       await teacherPage.locator("#attendance-date-input").fill(yesterdayVn);
-      await teacherPage.getByRole("button", { name: "Mở điểm danh" }).click();
+      await Promise.all([
+        teacherPage.waitForResponse(
+          (res) =>
+            res.request().method() === "POST" &&
+            res
+              .url()
+              .includes(
+                `/api/admin/class-groups/${fixture.classGroup.id}/sessions`
+              ) &&
+            res.ok()
+        ),
+        openSessionButton.click(),
+      ]);
+      await expect(
+        teacherPage.getByRole("heading", {
+          name: new RegExp(
+            `Buổi học ngày ${formatVnDisplayDate(yesterdayVn)}`
+          ),
+        })
+      ).toBeVisible();
       await expect(teacherPage.locator("#makeup-lesson-select")).toBeVisible();
 
       const yestStudent1Card = teacherPage
@@ -640,7 +677,24 @@ test.describe("Spec 3: Tuition Paywall/VietQR, Attendance/Zalo, Progress Matrix/
       // Session 2: Today -> mark Student 1 ABSENT (triggers >= 2 warning), mark Student 2 LATE, attach makeup lesson.
       const todayVn = getVnDateIso(0);
       await teacherPage.locator("#attendance-date-input").fill(todayVn);
-      await teacherPage.getByRole("button", { name: "Mở điểm danh" }).click();
+      await Promise.all([
+        teacherPage.waitForResponse(
+          (res) =>
+            res.request().method() === "POST" &&
+            res
+              .url()
+              .includes(
+                `/api/admin/class-groups/${fixture.classGroup.id}/sessions`
+              ) &&
+            res.ok()
+        ),
+        openSessionButton.click(),
+      ]);
+      await expect(
+        teacherPage.getByRole("heading", {
+          name: new RegExp(`Buổi học ngày ${formatVnDisplayDate(todayVn)}`),
+        })
+      ).toBeVisible();
       await expect(teacherPage.locator("#makeup-lesson-select")).toBeVisible();
 
       await Promise.all([
@@ -710,6 +764,42 @@ test.describe("Spec 3: Tuition Paywall/VietQR, Attendance/Zalo, Progress Matrix/
           `a[href="https://zalo.me/${ATT_STUDENT2_PARENT_PHONE}"]`
         )
       ).toBeVisible();
+
+      // Verify makeup <select> includes termTitle › chapterTitle › title
+      await expect(teacherPage.locator("#makeup-lesson-select")).toContainText(
+        "Học kỳ Điểm Danh Spec 3 › Chương Điểm Danh Spec 3 › Bài giảng học bù Spec 3"
+      );
+
+      // Verify Attendance SSR initial load preserves zaloGroupUrl & studentParentPhone
+      await withQaDb(runtime.databaseUrl, async (db) => {
+        await db.course.update({
+          where: { id: fixture.course.id },
+          data: { sortOrder: -100 },
+        });
+      });
+      try {
+        await teacherPage.goto("/admin/attendance", {
+          waitUntil: "networkidle",
+        });
+        await expect(
+          teacherPage.locator("#attendance-class-select")
+        ).toHaveValue(fixture.classGroup.id);
+        await expect(
+          teacherPage.getByRole("link", { name: "Mở nhóm Zalo lớp" })
+        ).toHaveAttribute("href", "https://zalo.me/g/qaspec3group");
+        await expect(
+          teacherPage.locator(
+            `a[href="https://zalo.me/${ATT_STUDENT1_PARENT_PHONE}"]`
+          )
+        ).toBeVisible();
+      } finally {
+        await withQaDb(runtime.databaseUrl, async (db) => {
+          await db.course.update({
+            where: { id: fixture.course.id },
+            data: { sortOrder: 92 },
+          });
+        });
+      }
 
       // Student 1 logs in and checks `/student` attendance history + makeup lesson link.
       await loginTenantUserViaUi(studentPage, {
@@ -1133,6 +1223,9 @@ test.describe("Spec 3: Tuition Paywall/VietQR, Attendance/Zalo, Progress Matrix/
       await guestPage
         .getByRole("button", { name: "Nộp bài & Xem điểm ngay" })
         .click();
+      await guestPage
+        .getByRole("button", { name: "Xác nhận nộp bài" })
+        .click();
 
       // Score displays immediately while answer key & PDF remain locked
       await expect(guestPage.locator("body")).toContainText(
@@ -1201,6 +1294,13 @@ test.describe("Spec 3: Tuition Paywall/VietQR, Attendance/Zalo, Progress Matrix/
       const csvText = (await readDownloadBuffer(csvDownload)).toString("utf8");
       expect(csvText).toContain("Phạm Khách Thi Thử QA");
       expect(csvText).toContain(TRIAL_GUEST_PHONE);
+
+      // Verify trial retake confirmation modal
+      await guestPage.getByRole("button", { name: "Làm lại đề này" }).click();
+      await guestPage.getByRole("button", { name: "Xác nhận làm lại" }).click();
+      await expect(
+        guestPage.getByRole("button", { name: "Nộp bài & Xem điểm ngay" })
+      ).toBeVisible();
     } finally {
       await teacherContext.close();
       await guestContext.close();

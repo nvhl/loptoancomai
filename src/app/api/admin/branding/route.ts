@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { isValidIsoDateString } from "@/lib/date-validation";
 import { db } from "@/lib/db";
 import { parseRequiredJson } from "@/modules/courses/admin-http";
 import { requireTeacherApiSession } from "@/modules/tenant/api-auth";
@@ -43,7 +44,9 @@ const updateBrandingSchema = z.object({
         id: z.string().min(1).max(64),
         imageKey: z.string().min(1).max(500),
         caption: z.string().max(200),
-        publishedAt: z.string(),
+        publishedAt: z.string().refine(isValidIsoDateString, {
+          message: "Ngày đăng ảnh hoạt động không hợp lệ.",
+        }),
       })
     )
     .max(24)

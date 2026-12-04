@@ -5,7 +5,7 @@ import {
   buildSessionCookieOptions,
   getTenantSessionCookieName,
 } from "@/modules/auth/cookies";
-import { getDefaultHome, resolveAccessRedirect } from "@/modules/auth/guards";
+import { resolvePostAuthRedirect } from "@/modules/auth/guards";
 import {
   extractRequestMeta,
   getOAuthRuntimeConfig,
@@ -164,6 +164,7 @@ export async function GET(request: Request) {
           tenantId: tenant.id,
           googleId: userInfo.sub,
           name: userInfo.name ?? "",
+          ...(statePayload.nextPath ? { nextPath: statePayload.nextPath } : {}),
         },
         sessionSecret
       );
@@ -181,9 +182,10 @@ export async function GET(request: Request) {
       ipAddress: meta.ipAddress,
     });
 
-    const redirectTo =
-      resolveAccessRedirect({ user: result.user, pathname: "/login" }) ??
-      getDefaultHome(result.user.role);
+    const redirectTo = resolvePostAuthRedirect(
+      result.user,
+      statePayload.nextPath
+    );
 
     const response = NextResponse.redirect(new URL(redirectTo, returnOrigin));
     response.cookies.set(OAUTH_STATE_COOKIE_NAME, "", {

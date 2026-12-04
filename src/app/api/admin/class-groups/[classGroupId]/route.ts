@@ -4,7 +4,10 @@ import { z } from "zod";
 import { db } from "@/lib/db";
 import { MAX_SCHEDULE_TEXT_LENGTH } from "@/modules/attendance/helpers";
 import { parseRequiredJson } from "@/modules/courses/admin-http";
-import { updateClassGroup } from "@/modules/courses/service";
+import {
+  deleteClassGroup,
+  updateClassGroup,
+} from "@/modules/courses/service";
 import {
   courseErrorResponse,
   requireTeacherApiSession,
@@ -52,6 +55,25 @@ export async function PATCH(
       ...body,
     });
     return NextResponse.json({ classGroup });
+  } catch (error) {
+    return courseErrorResponse(error);
+  }
+}
+
+export async function DELETE(
+  request: Request,
+  context: { params: Promise<{ classGroupId: string }> }
+) {
+  const auth = await requireTeacherApiSession(request);
+  if (auth instanceof NextResponse) return auth;
+
+  try {
+    const { classGroupId } = await context.params;
+    const result = await deleteClassGroup(db, {
+      tenantId: auth.tenant.id,
+      classGroupId,
+    });
+    return NextResponse.json(result);
   } catch (error) {
     return courseErrorResponse(error);
   }

@@ -51,6 +51,26 @@ describe("Exam 3-part regex answer parser", () => {
       );
     });
 
+    it("parses entries with trailing periods such as '1. A. 2. B.' while rejecting '1A.abc'", () => {
+      expect(parsePart1AnswerText("1. A. 2. B.")).toEqual({
+        "1": "A",
+        "2": "B",
+      });
+      expect(parsePart1AnswerText("1. A.; 2. B.")).toEqual({
+        "1": "A",
+        "2": "B",
+      });
+      expect(parsePart1AnswerText("Câu 1: A. Câu 2: D.")).toEqual({
+        "1": "A",
+        "2": "D",
+      });
+
+      expect(() => parsePart1AnswerText("1A.abc")).toThrow(ExamValidationError);
+      expect(() => parsePart1AnswerText("1. A.. 2. B.")).toThrow(
+        ExamValidationError
+      );
+    });
+
     it("rejects choices outside A-D and leftover unparsed tokens", () => {
       expect(() => parsePart1AnswerText("1E")).toThrow(ExamValidationError);
       expect(() => parsePart1AnswerText("1A 2E")).toThrow(ExamValidationError);

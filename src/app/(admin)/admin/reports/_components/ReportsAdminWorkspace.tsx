@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   BarChart3,
   Check,
@@ -20,6 +20,13 @@ import {
 } from "@/components/reports/BrandedScoreCardModal";
 import type { ExamProgressMatrixDto } from "@/modules/reports/matrix";
 import { ExamProgressMatrixPanel } from "./ExamProgressMatrixPanel";
+import {
+  TRIAL_LEADS_PAGE_SIZE,
+  buildReportExcelExportUrl,
+  buildTrialLeadsCsvUrl,
+  extractDownloadFilename,
+  paginateLeadItems,
+} from "./helpers";
 
 interface ReportCatalogDto {
   courses: Array<{
@@ -186,9 +193,62 @@ export function ReportsAdminWorkspace({
   const [leads, setLeads] = useState<TrialLeadDto[]>(initialLeads);
   const [leadSearch, setLeadSearch] = useState("");
   const [leadStatusFilter, setLeadStatusFilter] = useState<string>("ALL");
+  const [leadPage, setLeadPage] = useState(1);
+  const [noteDrafts, setNoteDrafts] = useState<Record<string, string>>(() =>
+    Object.fromEntries(initialLeads.map((l) => [l.id, l.teacherNote ?? ""]))
+  );
+  const [savedLeadId, setSavedLeadId] = useState<string | null>(null);
   const [copiedPhoneId, setCopiedPhoneId] = useState<string | null>(null);
   const [savingLeadId, setSavingLeadId] = useState<string | null>(null);
+  const [downloadingKey, setDownloadingKey] = useState<string | null>(null);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
+
+  useEffect(() => {
+    setLeadPage(1);
+  }, [leadSearch, leadStatusFilter]);
+
+  const selectedAnalyticsExam = useMemo(
+    () => catalog.exams.find((e) => e.id === selectedExamId) ?? null,
+    [catalog.exams, selectedExamId]
+  );
+
+  const analyticsClassOptions = useMemo(() => {
+    const courseId = selectedAnalyticsExam?.courseId;
+    if (!courseId) return catalog.classGroups;
+    return catalog.classGroups.filter((g) => g.courseId === courseId);
+  }, [catalog.classGroups, selectedAnalyticsExam]);
+
+  const exportCourseId = useMemo(() => {
+    if (!exportTargetId) return null;
+    if (exportScope === "EXAM") {
+      return catalog.exams.find((e) => e.id === exportTargetId)?.courseId ?? null;
+    }
+    if (exportScope === "CHAPTER") {
+      return (
+        catalog.chapters.find((c) => c.id === exportTargetId)?.courseId ?? null
+      );
+    }
+    return catalog.terms.find((t) => t.id === exportTargetId)?.courseId ?? null;
+  }, [catalog.exams, catalog.chapters, catalog.terms, exportScope, exportTargetId]);
+
+  const exportClassOptions = useMemo(() => {
+    if (!exportCourseId) return catalog.classGroups;
+    return catalog.classGroups.filter((g) => g.courseId === exportCourseId);
+  }, [catalog.classGroups, exportCourseId]);
+
+  function resolveTargetCourseId(
+    scope: "EXAM" | "CHAPTER" | "TERM",
+    targetId: string
+  ): string | null {
+    if (!targetId) return null;
+    if (scope === "EXAM") {
+      return catalog.exams.find((e) => e.id === targetId)?.courseId ?? null;
+    }
+    if (scope === "CHAPTER") {
+      return catalog.chapters.find((c) => c.id === targetId)?.courseId ?? null;
+    }
+    return catalog.terms.find((t) => t.id === targetId)?.courseId ?? null;
+  }
 
   async function fetchExamAnalytics(examId: string, classGroupId: string) {
     if (!examId) return;
@@ -239,7 +299,9 @@ export function ReportsAdminWorkspace({
       setCopiedPhoneId(leadId);
       setTimeout(() => setCopiedPhoneId(null), 1500);
     } catch {
-      // ignore
+      setErrorBanner(
+        "Không thể sao chép số điện thoại vào bộ nhớ tạm. Vui lòng sao chép thủ công."
+      );
     }
   }
 
@@ -273,6 +335,14 @@ export function ReportsAdminWorkspace({
             : l
         )
       );
+      if (patch.teacherNote !== undefined) {
+        const synced = body.lead.teacherNote ?? "";
+        setNoteDrafts((prev) => ({ ...prev, [leadId]: synced }));
+        setSavedLeadId(leadId);
+        setTimeout(() => {
+          setSavedLeadId((cur) => (cur === leadId ? null : cur));
+        }, 2500);
+      }
     } catch (err) {
       setErrorBanner(err instanceof Error ? err.message : "Cập nhật thất bại.");
     } finally {
@@ -280,27 +350,105 @@ export function ReportsAdminWorkspace({
     }
   }
 
-  function handleScopeChange(nextScope: "EXAM" | "CHAPTER" | "TERM") {
-    setExportScope(nextScope);
-    if (nextScope === "EXAM") setExportTargetId(catalog.exams[0]?.id ?? "");
-    else if (nextScope === "CHAPTER")
-      setExportTargetId(catalog.chapters[0]?.id ?? "");
-    else setExportTargetId(catalog.terms[0]?.id ?? "");
+  async function handleSaveLeadNote(lead: TrialLeadDto) {
+    const draft = noteDrafts[lead.id] ?? lead.teacherNote ?? "";
+    if (draft === (lead.teacherNote ?? "") || savingLeadId === lead.id) {
+      return;
+    }
+    await handleUpdateLead(lead.id, { teacherNote: draft });
   }
 
-  const exportUrl = (() => {
-    if (!exportTargetId) return null;
-    const params = new URLSearchParams({
-      scope: exportScope,
-      targetId: exportTargetId,
-      includeAttendance: includeAttendance ? "true" : "false",
-    });
-    if (exportClassId) params.set("classGroupId", exportClassId);
-    if (includeAttendance && attendanceMonth) {
-      params.set("attendanceMonth", attendanceMonth);
+  async function handleDownloadWithFetch(
+    key: "excel" | "csv",
+    url: string,
+    fallbackFilename: string,
+    fallbackError: string
+  ) {
+    if (downloadingKey !== null) return;
+    setDownloadingKey(key);
+    setErrorBanner(null);
+
+    try {
+      const res = await fetch(url, { cache: "no-store" });
+      if (!res.ok) {
+        let message = fallbackError;
+        try {
+          const data = (await res.json()) as { error?: unknown };
+          if (typeof data?.error === "string" && data.error.trim()) {
+            message = data.error;
+          }
+        } catch {
+          // ignore non-JSON
+        }
+        setErrorBanner(message);
+        return;
+      }
+
+      const blob = await res.blob();
+      const filename = extractDownloadFilename(
+        res.headers.get("content-disposition"),
+        fallbackFilename
+      );
+      const objectUrl = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = objectUrl;
+      anchor.download = filename;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+    } catch (err) {
+      setErrorBanner(err instanceof Error ? err.message : fallbackError);
+    } finally {
+      setDownloadingKey(null);
     }
-    return `/api/admin/reports/export-excel?${params.toString()}`;
-  })();
+  }
+
+  function handleScopeChange(nextScope: "EXAM" | "CHAPTER" | "TERM") {
+    setExportScope(nextScope);
+    const nextTargetId =
+      nextScope === "EXAM"
+        ? (catalog.exams[0]?.id ?? "")
+        : nextScope === "CHAPTER"
+          ? (catalog.chapters[0]?.id ?? "")
+          : (catalog.terms[0]?.id ?? "");
+    setExportTargetId(nextTargetId);
+
+    const nextCourseId = resolveTargetCourseId(nextScope, nextTargetId);
+    if (
+      nextCourseId &&
+      exportClassId &&
+      !catalog.classGroups.some(
+        (g) => g.id === exportClassId && g.courseId === nextCourseId
+      )
+    ) {
+      setExportClassId("");
+    }
+  }
+
+  function handleExportTargetChange(nextTargetId: string) {
+    setExportTargetId(nextTargetId);
+    const nextCourseId = resolveTargetCourseId(exportScope, nextTargetId);
+    if (
+      nextCourseId &&
+      exportClassId &&
+      !catalog.classGroups.some(
+        (g) => g.id === exportClassId && g.courseId === nextCourseId
+      )
+    ) {
+      setExportClassId("");
+    }
+  }
+
+  const exportUrl = buildReportExcelExportUrl({
+    scope: exportScope,
+    targetId: exportTargetId,
+    classGroupId: exportClassId,
+    includeAttendance,
+    attendanceMonth,
+  });
+
+  const csvExportUrl = buildTrialLeadsCsvUrl(leadStatusFilter, leadSearch);
 
   const filteredLeads = leads.filter((lead) => {
     if (leadStatusFilter !== "ALL" && lead.status !== leadStatusFilter) {
@@ -316,6 +464,12 @@ export function ReportsAdminWorkspace({
     }
     return true;
   });
+
+  const paginatedLeads = paginateLeadItems(
+    filteredLeads,
+    leadPage,
+    TRIAL_LEADS_PAGE_SIZE
+  );
 
   const maxHistCount = Math.max(
     1,
@@ -334,7 +488,10 @@ export function ReportsAdminWorkspace({
       </div>
 
       {errorBanner && (
-        <div className="rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-4 py-3 text-sm font-medium text-[#B91C1C]">
+        <div
+          role="alert"
+          className="rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-4 py-3 text-sm font-medium text-[#B91C1C]"
+        >
           {errorBanner}
         </div>
       )}
@@ -407,8 +564,22 @@ export function ReportsAdminWorkspace({
               aria-label="Chọn đề thi để phân tích"
               value={selectedExamId}
               onChange={(e) => {
-                setSelectedExamId(e.target.value);
-                void fetchExamAnalytics(e.target.value, selectedClassId);
+                const nextExamId = e.target.value;
+                setSelectedExamId(nextExamId);
+                const nextExam = catalog.exams.find((ex) => ex.id === nextExamId);
+                const nextClassId =
+                  nextExam?.courseId &&
+                  selectedClassId &&
+                  !catalog.classGroups.some(
+                    (g) =>
+                      g.id === selectedClassId && g.courseId === nextExam.courseId
+                  )
+                    ? ""
+                    : selectedClassId;
+                if (nextClassId !== selectedClassId) {
+                  setSelectedClassId("");
+                }
+                void fetchExamAnalytics(nextExamId, nextClassId);
               }}
               className="min-h-[44px] w-full min-w-0 max-w-full rounded-xl border border-[#E4E3DD] bg-[#F8F7F4] px-3 text-sm font-medium"
             >
@@ -432,7 +603,7 @@ export function ReportsAdminWorkspace({
               className="min-h-[44px] w-full min-w-0 max-w-full rounded-xl border border-[#E4E3DD] bg-[#F8F7F4] px-3 text-sm"
             >
               <option value="">Tất cả các lớp</option>
-              {catalog.classGroups.map((g) => (
+              {analyticsClassOptions.map((g) => (
                 <option key={g.id} value={g.id}>
                   {g.name} · {g.courseTitle}
                 </option>
@@ -751,7 +922,7 @@ export function ReportsAdminWorkspace({
               <select
                 id="excel-export-target"
                 value={exportTargetId}
-                onChange={(e) => setExportTargetId(e.target.value)}
+                onChange={(e) => handleExportTargetChange(e.target.value)}
                 className="min-h-[44px] w-full min-w-0 rounded-xl border border-[#E4E3DD] bg-[#F8F7F4] px-3 text-sm"
               >
                 {exportScope === "EXAM" &&
@@ -789,7 +960,7 @@ export function ReportsAdminWorkspace({
                 className="min-h-[44px] w-full min-w-0 rounded-xl border border-[#E4E3DD] bg-[#F8F7F4] px-3 text-sm"
               >
                 <option value="">Tất cả các lớp liên quan</option>
-                {catalog.classGroups.map((g) => (
+                {exportClassOptions.map((g) => (
                   <option key={g.id} value={g.id}>
                     {g.name} · {g.courseTitle}
                   </option>
@@ -833,10 +1004,28 @@ export function ReportsAdminWorkspace({
             {exportUrl ? (
               <a
                 href={exportUrl}
+                aria-disabled={downloadingKey === "excel"}
+                onClick={(e) => {
+                  e.preventDefault();
+                  void handleDownloadWithFetch(
+                    "excel",
+                    exportUrl,
+                    "bang-diem.xlsx",
+                    "Không thể xuất Excel lúc này. Vui lòng thử lại."
+                  );
+                }}
                 className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-[#047857] px-5 text-sm font-semibold text-white hover:bg-[#065F46]"
               >
-                <Download className="h-4 w-4" />
-                Tải file Excel (.xlsx)
+                {downloadingKey === "excel" ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Download className="h-4 w-4" />
+                )}
+                <span>
+                  {downloadingKey === "excel"
+                    ? "Đang tạo file Excel..."
+                    : "Tải file Excel (.xlsx)"}
+                </span>
               </a>
             ) : (
               <p className="text-xs text-[#B45309]">
@@ -878,11 +1067,27 @@ export function ReportsAdminWorkspace({
             </div>
 
             <a
-              href="/api/admin/trial-leads?format=csv"
+              href={csvExportUrl}
+              aria-disabled={downloadingKey === "csv"}
+              onClick={(e) => {
+                e.preventDefault();
+                void handleDownloadWithFetch(
+                  "csv",
+                  csvExportUrl,
+                  "hoc-sinh-thi-thu.csv",
+                  "Lỗi xuất CSV học sinh thi thử."
+                );
+              }}
               className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-[#E4E3DD] bg-[#F8F7F4] px-4 text-sm font-semibold text-[#18181B] hover:bg-[#F2F0EA]"
             >
-              <Download className="h-4 w-4" />
-              Xuất CSV
+              {downloadingKey === "csv" ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Download className="h-4 w-4" />
+              )}
+              <span>
+                {downloadingKey === "csv" ? "Đang xuất CSV..." : "Xuất CSV"}
+              </span>
             </a>
           </div>
 
@@ -891,92 +1096,181 @@ export function ReportsAdminWorkspace({
               Chưa có học sinh thi thử nào phù hợp bộ lọc.
             </p>
           ) : (
-            <div className="divide-y divide-[#E4E3DD] rounded-xl border border-[#E4E3DD]">
-              {filteredLeads.map((lead) => {
-                const statusInfo = LEAD_STATUS_LABELS[lead.status];
-                return (
-                  <div
-                    key={lead.id}
-                    className="flex flex-col gap-3 p-4 lg:flex-row lg:items-center lg:justify-between"
-                  >
-                    <div className="min-w-0 space-y-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-semibold text-[#18181B]">
-                          {lead.fullName}
-                        </span>
-                        <span
-                          className={`rounded-md border px-2 py-0.5 text-xs font-medium ${statusInfo.cls}`}
-                        >
-                          {statusInfo.label}
-                        </span>
-                        {lead.schoolGrade && (
-                          <span className="text-xs text-[#52525B]">
-                            · {lead.schoolGrade}
+            <>
+              <div className="divide-y divide-[#E4E3DD] rounded-xl border border-[#E4E3DD]">
+                {paginatedLeads.items.map((lead) => {
+                  const statusInfo = LEAD_STATUS_LABELS[lead.status];
+                  const draftNote =
+                    noteDrafts[lead.id] ?? lead.teacherNote ?? "";
+                  const isDirty = draftNote !== (lead.teacherNote ?? "");
+                  const isSavingThis = savingLeadId === lead.id;
+                  const isJustSaved = savedLeadId === lead.id;
+
+                  return (
+                    <div
+                      key={lead.id}
+                      className="flex flex-col gap-3 p-4 lg:flex-row lg:items-center lg:justify-between"
+                    >
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-semibold text-[#18181B]">
+                            {lead.fullName}
                           </span>
-                        )}
-                      </div>
-                      <div className="flex flex-wrap items-center gap-2 text-xs text-[#52525B] tabular-nums">
-                        <button
-                          type="button"
-                          onClick={() => handleCopyPhone(lead.id, lead.phone)}
-                          className="inline-flex min-h-[44px] items-center gap-1 rounded-md border border-[#E4E3DD] bg-[#F8F7F4] px-2.5 py-1 font-mono font-semibold text-[#18181B] hover:bg-[#F2F0EA] sm:min-h-[32px]"
-                        >
-                          {copiedPhoneId === lead.id ? (
-                            <Check className="h-3 w-3 text-[#047857]" />
-                          ) : (
-                            <Copy className="h-3 w-3" />
+                          <span
+                            className={`rounded-md border px-2 py-0.5 text-xs font-medium ${statusInfo.cls}`}
+                          >
+                            {statusInfo.label}
+                          </span>
+                          {lead.schoolGrade && (
+                            <span className="text-xs text-[#52525B]">
+                              · {lead.schoolGrade}
+                            </span>
                           )}
-                          {lead.phone}
-                        </button>
-                        <span>· {lead.submissionCount} lượt thi thử</span>
-                        {lead.bestScore !== null && (
-                          <span className="font-semibold text-[#047857]">
-                            · Điểm cao nhất: {lead.bestScore}đ
-                          </span>
-                        )}
-                        {lead.latestExamTitle && (
-                          <span>· {lead.latestExamTitle}</span>
-                        )}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2 text-xs text-[#52525B] tabular-nums">
+                          <button
+                            type="button"
+                            onClick={() => handleCopyPhone(lead.id, lead.phone)}
+                            className="inline-flex min-h-[44px] items-center gap-1 rounded-md border border-[#E4E3DD] bg-[#F8F7F4] px-2.5 py-1 font-mono font-semibold text-[#18181B] hover:bg-[#F2F0EA] sm:min-h-[32px]"
+                          >
+                            {copiedPhoneId === lead.id ? (
+                              <Check className="h-3 w-3 text-[#047857]" />
+                            ) : (
+                              <Copy className="h-3 w-3" />
+                            )}
+                            {lead.phone}
+                          </button>
+                          <span>· {lead.submissionCount} lượt thi thử</span>
+                          {lead.bestScore !== null && (
+                            <span className="font-semibold text-[#047857]">
+                              · Điểm cao nhất: {lead.bestScore}đ
+                            </span>
+                          )}
+                          {lead.latestExamTitle && (
+                            <span>· {lead.latestExamTitle}</span>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        <select
+                          aria-label={`Trạng thái tư vấn của ${lead.fullName}`}
+                          value={lead.status}
+                          disabled={isSavingThis}
+                          onChange={(e) =>
+                            void handleUpdateLead(lead.id, {
+                              status: e.target.value as LeadStatusValue,
+                            })
+                          }
+                          className="min-h-[44px] rounded-lg border border-[#E4E3DD] bg-[#F8F7F4] px-2.5 text-xs font-medium sm:min-h-[40px]"
+                        >
+                          <option value="NEW">Mới đăng ký</option>
+                          <option value="CONTACTED">Đã liên hệ</option>
+                          <option value="ENROLLED">Đã nhập học</option>
+                          <option value="ARCHIVED">Lưu trữ</option>
+                        </select>
+
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <input
+                            type="text"
+                            aria-label={`Ghi chú tư vấn cho ${lead.fullName}`}
+                            value={draftNote}
+                            onChange={(e) => {
+                              const nextVal = e.target.value;
+                              setNoteDrafts((prev) => ({
+                                ...prev,
+                                [lead.id]: nextVal,
+                              }));
+                              if (savedLeadId === lead.id) {
+                                setSavedLeadId(null);
+                              }
+                            }}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter") {
+                                e.preventDefault();
+                                void handleSaveLeadNote(lead);
+                              }
+                            }}
+                            placeholder="Ghi chú tư vấn..."
+                            className="min-h-[44px] w-48 rounded-lg border border-[#E4E3DD] bg-[#F8F7F4] px-2.5 text-xs sm:min-h-[40px]"
+                          />
+                          <button
+                            type="button"
+                            disabled={isSavingThis || !isDirty}
+                            onClick={() => void handleSaveLeadNote(lead)}
+                            className="inline-flex min-h-[44px] cursor-pointer items-center gap-1 rounded-lg border border-[#E4E3DD] bg-white px-3 text-xs font-semibold text-[#1D4ED8] hover:bg-[#EFF6FF] disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-[40px]"
+                          >
+                            {isSavingThis && (
+                              <Loader2 className="h-3 w-3 animate-spin" />
+                            )}
+                            <span>Lưu</span>
+                          </button>
+                          {isDirty && (
+                            <span className="text-[11px] font-medium text-[#B45309]">
+                              Chưa lưu
+                            </span>
+                          )}
+                          {isJustSaved && !isDirty && (
+                            <span
+                              role="status"
+                              className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#047857]"
+                            >
+                              <Check className="h-3 w-3" />
+                              Đã lưu
+                            </span>
+                          )}
+                        </div>
                       </div>
                     </div>
+                  );
+                })}
+              </div>
 
-                    <div className="flex flex-wrap items-center gap-2">
-                      <select
-                        aria-label={`Trạng thái tư vấn của ${lead.fullName}`}
-                        value={lead.status}
-                        disabled={savingLeadId === lead.id}
-                        onChange={(e) =>
-                          handleUpdateLead(lead.id, {
-                            status: e.target.value as LeadStatusValue,
-                          })
-                        }
-                        className="min-h-[44px] rounded-lg border border-[#E4E3DD] bg-[#F8F7F4] px-2.5 text-xs font-medium sm:min-h-[40px]"
-                      >
-                        <option value="NEW">Mới đăng ký</option>
-                        <option value="CONTACTED">Đã liên hệ</option>
-                        <option value="ENROLLED">Đã nhập học</option>
-                        <option value="ARCHIVED">Lưu trữ</option>
-                      </select>
-
-                      <input
-                        type="text"
-                        aria-label={`Ghi chú tư vấn cho ${lead.fullName}`}
-                        defaultValue={lead.teacherNote ?? ""}
-                        placeholder="Ghi chú tư vấn..."
-                        onBlur={(e) => {
-                          if (e.target.value !== (lead.teacherNote ?? "")) {
-                            void handleUpdateLead(lead.id, {
-                              teacherNote: e.target.value,
-                            });
-                          }
-                        }}
-                        className="min-h-[44px] w-48 rounded-lg border border-[#E4E3DD] bg-[#F8F7F4] px-2.5 text-xs sm:min-h-[40px]"
-                      />
-                    </div>
+              {paginatedLeads.totalPages > 1 && (
+                <div className="flex flex-wrap items-center justify-between gap-3 pt-2 text-xs text-[#52525B]">
+                  <span className="tabular-nums">
+                    Hiển thị{" "}
+                    <strong className="text-[#18181B]">
+                      {paginatedLeads.startIndex + 1}–{paginatedLeads.endIndex}
+                    </strong>{" "}
+                    / {paginatedLeads.totalItems} học sinh
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={paginatedLeads.currentPage <= 1}
+                      onClick={() =>
+                        setLeadPage(Math.max(1, paginatedLeads.currentPage - 1))
+                      }
+                      className="inline-flex min-h-[44px] cursor-pointer items-center rounded-lg border border-[#E4E3DD] bg-white px-3 py-1.5 text-xs font-semibold text-[#18181B] hover:bg-[#F2F0EA] disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-[36px]"
+                    >
+                      Trang trước
+                    </button>
+                    <span className="font-mono font-semibold text-[#18181B] tabular-nums">
+                      Trang {paginatedLeads.currentPage} /{" "}
+                      {paginatedLeads.totalPages}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={
+                        paginatedLeads.currentPage >= paginatedLeads.totalPages
+                      }
+                      onClick={() =>
+                        setLeadPage(
+                          Math.min(
+                            paginatedLeads.totalPages,
+                            paginatedLeads.currentPage + 1
+                          )
+                        )
+                      }
+                      className="inline-flex min-h-[44px] cursor-pointer items-center rounded-lg border border-[#E4E3DD] bg-white px-3 py-1.5 text-xs font-semibold text-[#18181B] hover:bg-[#F2F0EA] disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-[36px]"
+                    >
+                      Trang sau
+                    </button>
                   </div>
-                );
-              })}
-            </div>
+                </div>
+              )}
+            </>
           )}
         </section>
       )}

@@ -1,9 +1,17 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowRight, CheckCircle2, Clock, KeyRound, Loader2 } from "lucide-react";
+
+const JOIN_CODE_PATTERN = /^[A-Z0-9_-]{1,32}$/;
+
+function sanitizeJoinCodeParam(raw: string | null): string | null {
+  if (!raw) return null;
+  const normalized = raw.trim().toUpperCase();
+  return JOIN_CODE_PATTERN.test(normalized) ? normalized : null;
+}
 
 interface JoinClassResponse {
   id: string;
@@ -24,9 +32,24 @@ interface JoinClassResponse {
 export function JoinClassForm() {
   const router = useRouter();
   const [joinCode, setJoinCode] = useState("");
+  const [prefilledNotice, setPrefilledNotice] = useState<string | null>(null);
+  const prefilledFromUrlRef = useRef(false);
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [result, setResult] = useState<JoinClassResponse | null>(null);
+
+  useEffect(() => {
+    if (prefilledFromUrlRef.current) return;
+    prefilledFromUrlRef.current = true;
+    const rawParam = new URLSearchParams(window.location.search).get(
+      "joinCode"
+    );
+    const safeCode = sanitizeJoinCodeParam(rawParam);
+    if (safeCode) {
+      setJoinCode((prev) => (prev.trim() ? prev : safeCode));
+      setPrefilledNotice(safeCode);
+    }
+  }, []);
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -65,6 +88,17 @@ export function JoinClassForm() {
         setResult(payload);
       }
       setJoinCode("");
+      setPrefilledNotice(null);
+      const currentUrl = new URL(window.location.href);
+      if (currentUrl.searchParams.has("joinCode")) {
+        currentUrl.searchParams.delete("joinCode");
+        const nextSearch = currentUrl.searchParams.toString();
+        window.history.replaceState(
+          null,
+          "",
+          `${currentUrl.pathname}${nextSearch ? `?${nextSearch}` : ""}${currentUrl.hash}`
+        );
+      }
       router.refresh();
     } catch {
       setErrorMessage("Không thể kết nối máy chủ. Vui lòng thử lại.");
@@ -114,7 +148,7 @@ export function JoinClassForm() {
               autoComplete="off"
               spellCheck={false}
               disabled={submitting}
-              className="min-h-[44px] w-full rounded-lg border border-[#E4E3DD] bg-white px-3.5 py-2 font-mono text-sm uppercase tracking-wide text-[#18181B] placeholder:normal-case placeholder:tracking-normal placeholder:text-[#52525B]/60 focus:border-[#1D4ED8] focus:outline-none disabled:bg-[#F8F7F4] sm:max-w-xs"
+              className="min-h-[44px] w-full rounded-lg border border-[#E4E3DD] bg-white px-3.5 py-2 font-mono text-sm uppercase tracking-wide text-[#18181B] placeholder:normal-case placeholder:tracking-normal placeholder:text-[#52525B] focus:border-[#1D4ED8] focus:outline-none disabled:bg-[#F8F7F4] sm:max-w-xs"
             />
             <button
               type="submit"
@@ -130,6 +164,12 @@ export function JoinClassForm() {
             </button>
           </div>
         </div>
+
+        {prefilledNotice && !result ? (
+          <p className="text-xs font-medium text-[#1D4ED8]">
+            Mã lớp <span className="font-mono font-bold">{prefilledNotice}</span> đã được điền sẵn — nhấn &ldquo;Tham gia lớp&rdquo; để xác nhận.
+          </p>
+        ) : null}
 
         {errorMessage && (
           <div

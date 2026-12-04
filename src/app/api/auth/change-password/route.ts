@@ -5,7 +5,7 @@ import {
   getCurrentSuperSession,
   getCurrentTenantSession,
 } from "@/modules/auth/cookies";
-import { getDefaultHome, resolveAccessRedirect } from "@/modules/auth/guards";
+import { resolvePostAuthRedirect } from "@/modules/auth/guards";
 import { authErrorResponse, parseJsonBody } from "@/modules/auth/http";
 import {
   TenantDisabledError,
@@ -18,6 +18,7 @@ const changePasswordSchema = z.object({
   currentPassword: z.string().optional().default(""),
   newPassword: z.string().min(6, "Mật khẩu mới phải có ít nhất 6 ký tự."),
   scope: z.enum(["tenant", "super_admin"]).optional(),
+  next: z.string().optional(),
 });
 
 export async function POST(request: Request) {
@@ -83,9 +84,7 @@ export async function POST(request: Request) {
       newPassword: parsed.newPassword,
     });
 
-    const redirectTo =
-      resolveAccessRedirect({ user: updatedUser, pathname: "/login" }) ??
-      getDefaultHome(updatedUser.role);
+    const redirectTo = resolvePostAuthRedirect(updatedUser, parsed.next);
 
     return NextResponse.json({ ok: true, redirectTo });
   } catch (error) {

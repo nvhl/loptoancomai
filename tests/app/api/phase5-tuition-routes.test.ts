@@ -42,7 +42,11 @@ import { GET as studentExamAccessGet } from "@/app/api/student/exams/[examId]/ac
 import { POST as studentExamAttemptsPost } from "@/app/api/student/exams/[examId]/attempts/route";
 import { GET as studentTuitionInvoicesGet } from "@/app/api/student/tuition/invoices/route";
 import { POST as studentInvoiceQrPost } from "@/app/api/student/tuition/invoices/[invoiceId]/qr/route";
-import { POST as studentInvoiceReceiptPost } from "@/app/api/student/tuition/invoices/[invoiceId]/receipt/route";
+import {
+  DELETE as studentInvoiceReceiptDelete,
+  GET as studentInvoiceReceiptGet,
+  POST as studentInvoiceReceiptPost,
+} from "@/app/api/student/tuition/invoices/[invoiceId]/receipt/route";
 
 describe("phase 5 tuition VietQR, approval & paywall HTTP API routes", () => {
   const createdTenantIds: string[] = [];
@@ -507,6 +511,24 @@ describe("phase 5 tuition VietQR, approval & paywall HTTP API routes", () => {
     );
     expect(approveRes.status).toBe(200);
 
+    // Re-approving an already settled single invoice via PATCH returns 409 INVOICE_STATUS_CONFLICT
+    const duplicateApproveRes = await adminTuitionInvoicePatch(
+      makeTenantRequest(
+        tenantA.slug,
+        `/api/admin/tuition/invoices/${invoiceA1Id}`,
+        {
+          method: "PATCH",
+          cookieHeader: teacherA.cookieHeader,
+          jsonBody: { action: "APPROVE" },
+        }
+      ),
+      makeContext({ invoiceId: invoiceA1Id })
+    );
+    expect(duplicateApproveRes.status).toBe(409);
+    expect(duplicateApproveRes.headers.get("cache-control")).toBe("no-store");
+    const dupJson = (await duplicateApproveRes.json()) as { code: string };
+    expect(dupJson.code).toBe("INVOICE_STATUS_CONFLICT");
+
     const docAllowed = await studentDocUrlGet(
       makeTenantRequest(
         tenantA.slug,
@@ -577,5 +599,60 @@ describe("phase 5 tuition VietQR, approval & paywall HTTP API routes", () => {
       makeContext({ enrollmentId: enrollA1.id })
     );
     expect(manualRes.status).toBe(200);
+
+    // GET & DELETE /api/student/tuition/invoices/[invoiceId]/receipt
+    const receiptGetOwner = await studentInvoiceReceiptGet(
+      makeTenantRequest(
+        tenantA.slug,
+        `/api/student/tuition/invoices/${invoiceA1Id}/receipt`,
+        { cookieHeader: studentA1.cookieHeader }
+      ),
+      makeContext({ invoiceId: invoiceA1Id })
+    );
+    expect(receiptGetOwner.status).toBe(200);
+    expect(receiptGetOwner.headers.get("cache-control")).toBe("no-store");
+    const receiptGetJson = (await receiptGetOwner.json()) as {
+      receiptImageUrl: string;
+    };
+    expect(receiptGetJson.receiptImageUrl).toContain("X-Amz-Signature");
+
+    const receiptGetPeer = await studentInvoiceReceiptGet(
+      makeTenantRequest(
+        tenantA.slug,
+        `/api/student/tuition/invoices/${invoiceA1Id}/receipt`,
+        { cookieHeader: studentA2.cookieHeader }
+      ),
+      makeContext({ invoiceId: invoiceA1Id })
+    );
+    expect(receiptGetPeer.status).toBe(403);
+
+    const receiptGetTeacher = await studentInvoiceReceiptGet(
+      makeTenantRequest(
+        tenantA.slug,
+        `/api/student/tuition/invoices/${invoiceA1Id}/receipt`,
+        { cookieHeader: teacherA.cookieHeader }
+      ),
+      makeContext({ invoiceId: invoiceA1Id })
+    );
+    expect(receiptGetTeacher.status).toBe(403);
+
+    const receiptDeleteOrphan = await studentInvoiceReceiptDelete(
+      makeTenantRequest(
+        tenantA.slug,
+        `/api/student/tuition/invoices/${invoiceA1Id}/receipt`,
+        {
+          method: "DELETE",
+          cookieHeader: studentA1.cookieHeader,
+          jsonBody: {
+            receiptImageKey: `tenants/${tenantA.id}/receipts/2026/12/orphan-upload.webp`,
+          },
+        }
+      ),
+      makeContext({ invoiceId: invoiceA1Id })
+    );
+    expect(receiptDeleteOrphan.status).toBe(200);
+    expect((await receiptDeleteOrphan.json()) as { deleted: boolean }).toEqual({
+      deleted: true,
+    });
   });
 });

@@ -1,6 +1,7 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { EnrollmentStatus, UserRole } from "@prisma/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { AttemptStatus, BillingMode, EnrollmentStatus, ExamMode, UserRole } from "@prisma/client";
 import { db } from "@/lib/db";
+import * as r2Module from "@/modules/storage/r2";
 import {
   CourseAccessError,
   CourseNotFoundError,
@@ -14,6 +15,7 @@ import {
 import {
   addLessonDocument,
   addLessonVideo,
+  cleanupOrphanedLessonDocumentKey,
   createChapter,
   createLesson,
   createTerm,
@@ -24,8 +26,11 @@ import {
   deleteTerm,
   getAuthorizedLessonDocumentUrl,
   getStudentCourseCurriculum,
+  reorderCurriculumItems,
   updateChapter,
   updateLesson,
+  updateLessonDocument,
+  updateLessonVideo,
   updateTerm,
 } from "@/modules/courses/curriculum";
 
@@ -1354,6 +1359,490 @@ describe("courses YouTube validation, curriculum tree CRUD & R2 access guard", (
         CourseAccessError,
         403
       );
+    });
+  });
+
+  describe("M3 cascade R2 cleanup, orphan rollback, metadata updates & sibling reorder", () => {
+    it("cleans up unreferenced descendant LessonDocument R2 keys on deleteLesson/deleteChapter/deleteTerm and skips still-referenced keys", async () => {
+      const deleteSpy = vi
+        .spyOn(r2Module, "deleteObjectFromR2BestEffort")
+        .mockResolvedValue(undefined);
+
+      try {
+        const tenant = await createTenant("cur-r2");
+        const { course } = await createCourse(db, {
+          tenantId: tenant.id,
+          title: "Toán 12 R2",
+        });
+
+        const term1 = await createTerm(db, {
+          tenantId: tenant.id,
+          courseId: course.id,
+          title: "HK1",
+        });
+        const term2 = await createTerm(db, {
+          tenantId: tenant.id,
+          courseId: course.id,
+          title: "HK2",
+        });
+
+        const ch1 = await createChapter(db, {
+          tenantId: tenant.id,
+          termId: term1.id,
+          title: "Chương 1",
+        });
+        const ch2 = await createChapter(db, {
+          tenantId: tenant.id,
+          termId: term2.id,
+          title: "Chương 2",
+        });
+
+        const l1 = await createLesson(db, {
+          tenantId: tenant.id,
+          chapterId: ch1.id,
+          title: "Bài 1",
+        });
+        const l2 = await createLesson(db, {
+          tenantId: tenant.id,
+          chapterId: ch1.id,
+          title: "Bài 2",
+        });
+        const l3 = await createLesson(db, {
+          tenantId: tenant.id,
+          chapterId: ch2.id,
+          title: "Bài 3",
+        });
+
+        const sharedKey = `tenants/${tenant.id}/lessons/2026/12/shared.pdf`;
+        const k1 = `tenants/${tenant.id}/lessons/2026/12/l1.pdf`;
+        const k2 = `tenants/${tenant.id}/lessons/2026/12/l2.pdf`;
+        const k3 = `tenants/${tenant.id}/lessons/2026/12/l3.pdf`;
+
+        await addLessonDocument(db, {
+          tenantId: tenant.id,
+          lessonId: l1.id,
+          title: "L1",
+          r2Key: k1,
+        });
+        await addLessonDocument(db, {
+          tenantId: tenant.id,
+          lessonId: l1.id,
+          title: "Shared in L1",
+          r2Key: sharedKey,
+        });
+        await addLessonDocument(db, {
+          tenantId: tenant.id,
+          lessonId: l2.id,
+          title: "L2",
+          r2Key: k2,
+        });
+        await addLessonDocument(db, {
+          tenantId: tenant.id,
+          lessonId: l3.id,
+          title: "L3",
+          r2Key: k3,
+        });
+        await addLessonDocument(db, {
+          tenantId: tenant.id,
+          lessonId: l3.id,
+          title: "Shared in L3",
+          r2Key: sharedKey,
+        });
+
+        // deleteLesson deletes k1, skips sharedKey (still used by l3)
+        await deleteLesson(db, { tenantId: tenant.id, lessonId: l1.id });
+        expect(deleteSpy).toHaveBeenCalledTimes(1);
+        expect(deleteSpy).toHaveBeenCalledWith(tenant.id, k1);
+
+        deleteSpy.mockClear();
+        // deleteChapter cascades l2 and deletes k2
+        await deleteChapter(db, { tenantId: tenant.id, chapterId: ch1.id });
+        expect(deleteSpy).toHaveBeenCalledTimes(1);
+        expect(deleteSpy).toHaveBeenCalledWith(tenant.id, k2);
+
+        deleteSpy.mockClear();
+        // deleteTerm cascades ch2/l3 and deletes both k3 and sharedKey (now unreferenced)
+        await deleteTerm(db, { tenantId: tenant.id, termId: term2.id });
+        expect(deleteSpy).toHaveBeenCalledTimes(2);
+        expect(deleteSpy).toHaveBeenCalledWith(tenant.id, k3);
+        expect(deleteSpy).toHaveBeenCalledWith(tenant.id, sharedKey);
+      } finally {
+        deleteSpy.mockRestore();
+      }
+    });
+
+    it("cleans up unreferenced lesson R2 keys via cleanupOrphanedLessonDocumentKey and enforces DB/tenant guards", async () => {
+      const deleteSpy = vi
+        .spyOn(r2Module, "deleteObjectFromR2BestEffort")
+        .mockResolvedValue(undefined);
+
+      try {
+        const tenantA = await createTenant("cur-orphan-a");
+        const tenantB = await createTenant("cur-orphan-b");
+        const treeA = await seedCourseTree(tenantA.id);
+
+        const committedKey = `tenants/${tenantA.id}/lessons/2026/12/committed.pdf`;
+        const orphanKey = `tenants/${tenantA.id}/lessons/2026/12/orphan.pdf`;
+        await addLessonDocument(db, {
+          tenantId: tenantA.id,
+          lessonId: treeA.lesson.id,
+          title: "Đã lưu",
+          r2Key: committedKey,
+        });
+
+        // Committed key must NOT be deleted
+        const committedRes = await cleanupOrphanedLessonDocumentKey(db, {
+          tenantId: tenantA.id,
+          lessonId: treeA.lesson.id,
+          r2Key: committedKey,
+        });
+        expect(committedRes).toEqual({ deleted: false });
+        expect(deleteSpy).not.toHaveBeenCalled();
+
+        // Cross-tenant key -> 403
+        await expectCourseError(
+          cleanupOrphanedLessonDocumentKey(db, {
+            tenantId: tenantA.id,
+            lessonId: treeA.lesson.id,
+            r2Key: `tenants/${tenantB.id}/lessons/2026/12/x.pdf`,
+          }),
+          CourseAccessError,
+          403
+        );
+
+        // Non-lessons prefix -> 400
+        await expectCourseError(
+          cleanupOrphanedLessonDocumentKey(db, {
+            tenantId: tenantA.id,
+            lessonId: treeA.lesson.id,
+            r2Key: `tenants/${tenantA.id}/exams/2026/12/x.pdf`,
+          }),
+          CourseValidationError,
+          400
+        );
+
+        // Missing / cross-tenant lesson -> 404
+        const treeB = await seedCourseTree(tenantB.id);
+        await expectCourseError(
+          cleanupOrphanedLessonDocumentKey(db, {
+            tenantId: tenantA.id,
+            lessonId: treeB.lesson.id,
+            r2Key: orphanKey,
+          }),
+          CourseNotFoundError,
+          404
+        );
+
+        // True orphan -> deleted: true + best-effort R2 delete
+        const orphanRes = await cleanupOrphanedLessonDocumentKey(db, {
+          tenantId: tenantA.id,
+          lessonId: treeA.lesson.id,
+          r2Key: orphanKey,
+        });
+        expect(orphanRes).toEqual({ deleted: true });
+        expect(deleteSpy).toHaveBeenCalledTimes(1);
+        expect(deleteSpy).toHaveBeenCalledWith(tenantA.id, orphanKey);
+      } finally {
+        deleteSpy.mockRestore();
+      }
+    });
+
+    it("updates document/video metadata and atomically reorders sibling curriculum nodes across all 5 levels", async () => {
+      const tenantA = await createTenant("cur-edit-a");
+      const tenantB = await createTenant("cur-edit-b");
+      const { course } = await createCourse(db, {
+        tenantId: tenantA.id,
+        title: "Đại số 12",
+      });
+
+      const t1 = await createTerm(db, {
+        tenantId: tenantA.id,
+        courseId: course.id,
+        title: "HK1",
+        sortOrder: 0,
+      });
+      const t2 = await createTerm(db, {
+        tenantId: tenantA.id,
+        courseId: course.id,
+        title: "HK2",
+        sortOrder: 0,
+      });
+
+      await reorderCurriculumItems(db, {
+        tenantId: tenantA.id,
+        parentType: "TERM",
+        parentId: course.id,
+        orderedIds: [t2.id, t1.id],
+      });
+
+      const ch1 = await createChapter(db, {
+        tenantId: tenantA.id,
+        termId: t1.id,
+        title: "C1",
+      });
+      const ch2 = await createChapter(db, {
+        tenantId: tenantA.id,
+        termId: t1.id,
+        title: "C2",
+      });
+      await reorderCurriculumItems(db, {
+        tenantId: tenantA.id,
+        parentType: "CHAPTER",
+        parentId: t1.id,
+        orderedIds: [ch2.id, ch1.id],
+      });
+
+      const l1 = await createLesson(db, {
+        tenantId: tenantA.id,
+        chapterId: ch1.id,
+        title: "L1",
+      });
+      const l2 = await createLesson(db, {
+        tenantId: tenantA.id,
+        chapterId: ch1.id,
+        title: "L2",
+      });
+      await reorderCurriculumItems(db, {
+        tenantId: tenantA.id,
+        parentType: "LESSON",
+        parentId: ch1.id,
+        orderedIds: [l2.id, l1.id],
+      });
+
+      const d1 = await addLessonDocument(db, {
+        tenantId: tenantA.id,
+        lessonId: l1.id,
+        title: "Doc 1",
+        r2Key: `tenants/${tenantA.id}/lessons/2026/12/d1.pdf`,
+        allowDownload: true,
+      });
+      const d2 = await addLessonDocument(db, {
+        tenantId: tenantA.id,
+        lessonId: l1.id,
+        title: "Doc 2",
+        r2Key: `tenants/${tenantA.id}/lessons/2026/12/d2.pdf`,
+      });
+      const updatedDoc = await updateLessonDocument(db, {
+        tenantId: tenantA.id,
+        documentId: d1.id,
+        title: "Doc 1 (Sửa)",
+        allowDownload: false,
+      });
+      expect(updatedDoc.title).toBe("Doc 1 (Sửa)");
+      expect(updatedDoc.allowDownload).toBe(false);
+      expect(updatedDoc.r2Key).toBe(d1.r2Key);
+
+      await reorderCurriculumItems(db, {
+        tenantId: tenantA.id,
+        parentType: "DOCUMENT",
+        parentId: l1.id,
+        orderedIds: [d2.id, d1.id],
+      });
+
+      const v1 = await addLessonVideo(db, {
+        tenantId: tenantA.id,
+        lessonId: l1.id,
+        title: "Vid 1",
+        youtubeUrl: "https://youtu.be/dQw4w9WgXcQ",
+      });
+      const v2 = await addLessonVideo(db, {
+        tenantId: tenantA.id,
+        lessonId: l1.id,
+        title: "Vid 2",
+        youtubeUrl: "https://youtu.be/9bZkp7q19f0",
+      });
+      const updatedVid = await updateLessonVideo(db, {
+        tenantId: tenantA.id,
+        videoId: v1.id,
+        title: "Vid 1 (Sửa)",
+        youtubeUrl: "https://www.youtube.com/watch?v=aqz-KE-bpKQ",
+      });
+      expect(updatedVid.title).toBe("Vid 1 (Sửa)");
+      expect(updatedVid.embedUrl).toBe(
+        "https://www.youtube-nocookie.com/embed/aqz-KE-bpKQ?rel=0"
+      );
+
+      await expectCourseError(
+        updateLessonVideo(db, {
+          tenantId: tenantA.id,
+          videoId: v1.id,
+          youtubeUrl: "javascript:alert(1)",
+        }),
+        CourseValidationError,
+        400
+      );
+
+      await reorderCurriculumItems(db, {
+        tenantId: tenantA.id,
+        parentType: "VIDEO",
+        parentId: l1.id,
+        orderedIds: [v2.id, v1.id],
+      });
+
+      const detail = await getTeacherCourseDetail(db, {
+        tenantId: tenantA.id,
+        courseId: course.id,
+      });
+      expect(detail.terms.map((t) => t.id)).toEqual([t2.id, t1.id]);
+      const t1Detail = detail.terms.find((t) => t.id === t1.id)!;
+      expect(t1Detail.chapters.map((c) => c.id)).toEqual([ch2.id, ch1.id]);
+      const ch1Detail = t1Detail.chapters.find((c) => c.id === ch1.id)!;
+      expect(ch1Detail.lessons.map((l) => l.id)).toEqual([l2.id, l1.id]);
+      const l1Detail = ch1Detail.lessons.find((l) => l.id === l1.id)!;
+      expect(l1Detail.documents.map((d) => d.id)).toEqual([d2.id, d1.id]);
+      expect(l1Detail.videos.map((v) => v.id)).toEqual([v2.id, v1.id]);
+
+      // Reject incomplete/duplicate IDs & cross-tenant access
+      await expectCourseError(
+        reorderCurriculumItems(db, {
+          tenantId: tenantA.id,
+          parentType: "TERM",
+          parentId: course.id,
+          orderedIds: [t1.id],
+        }),
+        CourseValidationError,
+        400
+      );
+      await expectCourseError(
+        reorderCurriculumItems(db, {
+          tenantId: tenantA.id,
+          parentType: "TERM",
+          parentId: course.id,
+          orderedIds: [t1.id, t1.id],
+        }),
+        CourseValidationError,
+        400
+      );
+      await expectCourseError(
+        reorderCurriculumItems(db, {
+          tenantId: tenantB.id,
+          parentType: "TERM",
+          parentId: course.id,
+          orderedIds: [t1.id, t2.id],
+        }),
+        CourseNotFoundError,
+        404
+      );
+      await expectCourseError(
+        updateLessonDocument(db, {
+          tenantId: tenantB.id,
+          documentId: d1.id,
+          title: "Hack",
+        }),
+        CourseNotFoundError,
+        404
+      );
+      await expectCourseError(
+        updateLessonVideo(db, {
+          tenantId: tenantB.id,
+          videoId: v1.id,
+          title: "Hack",
+        }),
+        CourseNotFoundError,
+        404
+      );
+    });
+
+    it("keeps exams with an active open attempt visible and unlocked when lessonPaywallLocked is true", async () => {
+      const tenant = await createTenant("cur-paywall-open");
+      const student = await createUser({ tenantId: tenant.id, role: UserRole.STUDENT });
+      const { course, defaultClassGroup } = await createCourse(db, {
+        tenantId: tenant.id,
+        title: "Khóa học phí tháng",
+        isPublished: true,
+      });
+      await db.classGroup.update({
+        where: { id: defaultClassGroup.id },
+        data: { billingMode: BillingMode.ONE_TIME, tuitionAmount: 500_000 },
+      });
+      await db.enrollment.create({
+        data: {
+          userId: student.id,
+          classGroupId: defaultClassGroup.id,
+          status: EnrollmentStatus.ACTIVE,
+        },
+      });
+
+      const term = await createTerm(db, {
+        tenantId: tenant.id,
+        courseId: course.id,
+        title: "HK1",
+        isPublished: true,
+      });
+      const chapter = await createChapter(db, {
+        tenantId: tenant.id,
+        termId: term.id,
+        title: "Chương 1",
+        isPublished: true,
+        isFreePreview: false,
+      });
+      const lesson = await createLesson(db, {
+        tenantId: tenant.id,
+        chapterId: chapter.id,
+        title: "Bài 1",
+        isPublished: true,
+        isFreePreview: false,
+      });
+
+      const activeExam = await db.exam.create({
+        data: {
+          tenantId: tenant.id,
+          courseId: course.id,
+          lessonId: lesson.id,
+          title: "Đề đang làm dở",
+          mode: ExamMode.PRACTICE,
+          examPdfKey: `tenants/${tenant.id}/exams/2026/12/active.pdf`,
+          questionsSchemaJson: {
+            part1: [{ questionNumber: 1, maxScore: 10 }],
+            part2: [],
+            part3: [],
+            part4: [],
+          },
+          answerKeyJson: { part1: { "1": "A" }, part2: {}, part3: {} },
+          totalMaxScore: 10,
+          isPublished: true,
+        },
+      });
+      await db.exam.create({
+        data: {
+          tenantId: tenant.id,
+          courseId: course.id,
+          lessonId: lesson.id,
+          title: "Đề chưa làm",
+          mode: ExamMode.PRACTICE,
+          examPdfKey: `tenants/${tenant.id}/exams/2026/12/unstarted.pdf`,
+          questionsSchemaJson: {
+            part1: [{ questionNumber: 1, maxScore: 10 }],
+            part2: [],
+            part3: [],
+            part4: [],
+          },
+          answerKeyJson: { part1: { "1": "A" }, part2: {}, part3: {} },
+          totalMaxScore: 10,
+          isPublished: true,
+        },
+      });
+
+      await db.examAttempt.create({
+        data: {
+          examId: activeExam.id,
+          userId: student.id,
+          classGroupId: defaultClassGroup.id,
+          status: AttemptStatus.IN_PROGRESS,
+        },
+      });
+
+      const curriculum = await getStudentCourseCurriculum(db, {
+        tenantId: tenant.id,
+        userId: student.id,
+        classGroupId: defaultClassGroup.id,
+      });
+
+      expect(curriculum.paywall.unlocked).toBe(false);
+      const lessonExams = curriculum.terms[0]!.chapters[0]!.lessons[0]!.exams;
+      expect(lessonExams.map((e) => e.id)).toEqual([activeExam.id]);
+      expect(lessonExams[0]?.hasActiveAttempt).toBe(true);
+      expect(lessonExams[0]?.paywallLocked).toBe(false);
     });
   });
 });

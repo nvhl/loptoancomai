@@ -49,6 +49,15 @@ export function RegexAnswerPasteModal({
 
   useEffect(() => {
     setSubmitError(null);
+    if (!open) {
+      setPart1Text("");
+      setPart2Text("");
+      setPart3Text("");
+      setPart1DefaultScore("0.25");
+      setPart2DefaultScore("1");
+      setPart3DefaultScore("0.5");
+      setReplaceExistingParts(false);
+    }
   }, [open]);
 
   useEffect(() => {
@@ -377,7 +386,7 @@ export function RegexAnswerPasteModal({
                 setPart1Text(e.target.value);
               }}
               placeholder="1A 2B 3C 4D 5A 6B 7C 8D 9A 10B 11C 12D"
-              className="mt-1.5 w-full rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 font-mono text-sm text-[#18181B] placeholder:text-[#52525B]/50"
+              className="mt-1.5 w-full rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 font-mono text-sm text-[#18181B] placeholder:text-[#52525B]"
             />
           </div>
 
@@ -402,7 +411,7 @@ export function RegexAnswerPasteModal({
                 setPart2Text(e.target.value);
               }}
               placeholder={"1: ĐSĐĐ\n2: SĐSĐ\nCâu 3: a) Đ b) Đ c) S d) S"}
-              className="mt-1.5 w-full rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 font-mono text-sm text-[#18181B] placeholder:text-[#52525B]/50"
+              className="mt-1.5 w-full rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 font-mono text-sm text-[#18181B] placeholder:text-[#52525B]"
             />
           </div>
 
@@ -427,7 +436,7 @@ export function RegexAnswerPasteModal({
                 setPart3Text(e.target.value);
               }}
               placeholder={"1: -2,5\n2: 0.5; 1/2\nCâu 3: 1200"}
-              className="mt-1.5 w-full rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 font-mono text-sm text-[#18181B] placeholder:text-[#52525B]/50"
+              className="mt-1.5 w-full rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 font-mono text-sm text-[#18181B] placeholder:text-[#52525B]"
             />
           </div>
 

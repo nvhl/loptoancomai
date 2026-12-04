@@ -1,7 +1,12 @@
 import { Prisma, PrismaClient, UserRole } from "@prisma/client";
 import { hashPassword, verifyPassword } from "@/modules/auth/password";
 import { normalizeVnPhone } from "@/modules/auth/phone";
-import { AuthenticatedUser, createSession } from "@/modules/auth/session";
+import {
+  AuthenticatedUser,
+  createSession,
+  createSessionInTx,
+  revokeSession,
+} from "@/modules/auth/session";
 
 export class AuthError extends Error {
   readonly code: string;
@@ -538,4 +543,253 @@ export async function completeGoogleStudentProfile(
     }
     throw error;
   }
+}
+
+const DOMAIN_DATA_COUNT_SELECT = {
+  enrollments: true,
+  examAttempts: true,
+  tuitionInvoices: true,
+  createdClassSessions: true,
+  studentAttendanceRecords: true,
+  markedAttendanceRecords: true,
+} as const;
+
+function hasAnyDomainRecords(counts: {
+  enrollments: number;
+  examAttempts: number;
+  tuitionInvoices: number;
+  createdClassSessions: number;
+  studentAttendanceRecords: number;
+  markedAttendanceRecords: number;
+}): boolean {
+  return (
+    counts.enrollments > 0 ||
+    counts.examAttempts > 0 ||
+    counts.tuitionInvoices > 0 ||
+    counts.createdClassSessions > 0 ||
+    counts.studentAttendanceRecords > 0 ||
+    counts.markedAttendanceRecords > 0
+  );
+}
+
+export async function linkGoogleOnboardingToExistingPhone(
+  db: PrismaClient,
+  input: {
+    tenantId: string;
+    currentUserId: string;
+    phone: string;
+    password: string;
+    schoolGrade?: string;
+    userAgent?: string;
+    ipAddress?: string;
+  }
+): Promise<AuthSessionResult> {
+  await requireActiveTenant(db, input.tenantId);
+
+  const phone = normalizeVnPhone(input.phone);
+  if (!input.password) {
+    throw new InvalidCredentialsError();
+  }
+
+  const currentUser = await db.user.findUnique({
+    where: { id: input.currentUserId },
+    select: {
+      id: true,
+      tenantId: true,
+      phone: true,
+      googleId: true,
+      role: true,
+      isActive: true,
+      _count: { select: DOMAIN_DATA_COUNT_SELECT },
+    },
+  });
+
+  if (!currentUser || currentUser.tenantId !== input.tenantId) {
+    throw new AuthError(
+      "Không tìm thấy tài khoản trong không gian lớp học này.",
+      "ACCOUNT_NOT_FOUND",
+      404
+    );
+  }
+
+  if (!currentUser.isActive) {
+    throw new AccountDisabledError();
+  }
+
+  if (
+    currentUser.phone !== null ||
+    currentUser.googleId === null ||
+    currentUser.role !== UserRole.STUDENT
+  ) {
+    throw new AuthError(
+      "Tài khoản hiện tại đã hoàn tất hồ sơ hoặc không hợp lệ để liên kết.",
+      "PROFILE_ALREADY_COMPLETED",
+      400
+    );
+  }
+
+  if (hasAnyDomainRecords(currentUser._count)) {
+    throw new AuthError(
+      "Tài khoản tạm này đã phát sinh dữ liệu học tập, không thể tự động gộp.",
+      "ONBOARDING_HAS_DATA",
+      409
+    );
+  }
+
+  const targetUser = await db.user.findUnique({
+    where: {
+      tenantId_phone: {
+        tenantId: input.tenantId,
+        phone,
+      },
+    },
+    select: {
+      ...AUTH_USER_SELECT,
+      passwordHash: true,
+      isActive: true,
+      googleId: true,
+      schoolGrade: true,
+    },
+  });
+
+  if (!targetUser || !targetUser.passwordHash) {
+    throw new InvalidCredentialsError();
+  }
+
+  const valid = await verifyPassword(input.password, targetUser.passwordHash);
+  if (!valid) {
+    throw new InvalidCredentialsError();
+  }
+
+  if (targetUser.role !== UserRole.STUDENT) {
+    throw new AuthError(
+      "Không thể liên kết Google với tài khoản giáo viên hoặc quản trị. Vui lòng đăng nhập bằng SĐT và mật khẩu.",
+      "ROLE_LINK_NOT_ALLOWED",
+      403
+    );
+  }
+
+  if (!targetUser.isActive) {
+    throw new AccountDisabledError();
+  }
+
+  if (targetUser.googleId !== null) {
+    throw new AuthError(
+      "Tài khoản này đã được liên kết với một tài khoản Google khác. Vui lòng đăng nhập bằng SĐT + mật khẩu hoặc tài khoản Google đó.",
+      "GOOGLE_ALREADY_LINKED",
+      409
+    );
+  }
+
+  const googleIdToLink = currentUser.googleId;
+  const trimmedGrade = input.schoolGrade?.trim() || null;
+
+  return db.$transaction(async (tx) => {
+    const freshCurrent = await tx.user.findUnique({
+      where: { id: currentUser.id },
+      select: {
+        id: true,
+        tenantId: true,
+        phone: true,
+        googleId: true,
+        role: true,
+        _count: { select: DOMAIN_DATA_COUNT_SELECT },
+      },
+    });
+    if (
+      !freshCurrent ||
+      freshCurrent.tenantId !== input.tenantId ||
+      freshCurrent.phone !== null ||
+      freshCurrent.googleId !== googleIdToLink ||
+      freshCurrent.role !== UserRole.STUDENT ||
+      hasAnyDomainRecords(freshCurrent._count)
+    ) {
+      throw new AuthError(
+        "Trạng thái tài khoản đã thay đổi. Vui lòng tải lại trang và thử lại.",
+        "PROFILE_ALREADY_COMPLETED",
+        409
+      );
+    }
+
+    const freshTarget = await tx.user.findUnique({
+      where: { id: targetUser.id },
+      select: {
+        id: true,
+        googleId: true,
+        schoolGrade: true,
+      },
+    });
+    if (!freshTarget || freshTarget.googleId !== null) {
+      throw new AuthError(
+        "Tài khoản này đã được liên kết với một tài khoản Google khác.",
+        "GOOGLE_ALREADY_LINKED",
+        409
+      );
+    }
+
+    await tx.user.delete({ where: { id: freshCurrent.id } });
+
+    const updatedTarget = await tx.user.update({
+      where: { id: freshTarget.id },
+      data: {
+        googleId: googleIdToLink,
+        ...(!freshTarget.schoolGrade && trimmedGrade
+          ? { schoolGrade: trimmedGrade }
+          : {}),
+      },
+      select: AUTH_USER_SELECT,
+    });
+
+    const session = await createSessionInTx(tx, {
+      userId: updatedTarget.id,
+      tenantId: input.tenantId,
+      role: updatedTarget.role,
+      userAgent: input.userAgent,
+      ipAddress: input.ipAddress,
+    });
+
+    return {
+      user: toAuthenticatedUser(updatedTarget),
+      rawToken: session.rawToken,
+      expiresAt: session.expiresAt,
+    };
+  });
+}
+
+export async function cancelUnlinkedGoogleOnboarding(
+  db: PrismaClient,
+  input: {
+    tenantId: string;
+    userId: string;
+    rawSessionToken?: string | null;
+  }
+): Promise<{ deletedOrphanUser: boolean }> {
+  const user = await db.user.findUnique({
+    where: { id: input.userId },
+    select: {
+      id: true,
+      tenantId: true,
+      phone: true,
+      googleId: true,
+      role: true,
+      _count: { select: DOMAIN_DATA_COUNT_SELECT },
+    },
+  });
+
+  if (
+    user &&
+    user.tenantId === input.tenantId &&
+    user.phone === null &&
+    user.googleId !== null &&
+    user.role === UserRole.STUDENT &&
+    !hasAnyDomainRecords(user._count)
+  ) {
+    await db.user.delete({ where: { id: user.id } });
+    return { deletedOrphanUser: true };
+  }
+
+  if (input.rawSessionToken) {
+    await revokeSession(db, input.rawSessionToken);
+  }
+  return { deletedOrphanUser: false };
 }

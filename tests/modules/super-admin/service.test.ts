@@ -8,8 +8,12 @@ import { createSession, validateSessionToken } from "@/modules/auth/session";
 import {
   SuperAdminError,
   createTeacherTenant,
+  createTenantTeacher,
+  listTenantUsers,
   listTenants,
   resetTenantTeacherPassword,
+  resetTenantUserPassword,
+  toggleTenantUserActive,
   updateTenantConfig,
 } from "@/modules/super-admin/service";
 
@@ -351,7 +355,7 @@ describe("super-admin tenant management service", () => {
 
       const item1 = all[idx1];
       expect(item1.siteSetting?.brandName).toBe("Thương hiệu 1");
-      expect(item1._count).toEqual({ teachers: 1, students: 2 });
+      expect(item1._count).toEqual({ teachers: 1, assistants: 0, students: 2 });
       expect(item1.teachers).toHaveLength(1);
       expect(item1.teachers[0]).toMatchObject({
         id: t1.teacher.id,
@@ -362,7 +366,23 @@ describe("super-admin tenant management service", () => {
       });
 
       const item2 = all[idx2];
-      expect(item2._count).toEqual({ teachers: 1, students: 0 });
+      expect(item2._count).toEqual({ teachers: 1, assistants: 0, students: 0 });
+
+      await db.user.create({
+        data: {
+          tenantId: t1.tenant.id,
+          phone: "0988000103",
+          fullName: "Trợ giảng 1",
+          role: UserRole.ASSISTANT,
+        },
+      });
+      const afterAssistant = await listTenants(db);
+      const updatedItem1 = afterAssistant.find((t) => t.id === t1.tenant.id)!;
+      expect(updatedItem1._count).toEqual({
+        teachers: 1,
+        assistants: 1,
+        students: 2,
+      });
     });
   });
 
@@ -636,6 +656,213 @@ describe("super-admin tenant management service", () => {
       });
       expect(reLogin.user.id).toBe(tA.teacher.id);
       expect(reLogin.user.mustChangePassword).toBe(true);
+    });
+  });
+
+  describe("reserved slugs & tenant users management (listTenantUsers, toggleTenantUserActive, resetTenantUserPassword)", () => {
+    it("blocks 'lich-hoc' and 'trial-exams' in RESERVED_SLUGS on create and update", async () => {
+      for (const reserved of ["lich-hoc", "trial-exams"]) {
+        await expect(
+          createTeacherTenant(db, {
+            slug: reserved,
+            name: "Test Reserved",
+            teacherFullName: "Cô Test",
+            teacherPhone: "0912345777",
+          })
+        ).rejects.toMatchObject({ code: "RESERVED_SLUG", status: 400 });
+      }
+
+      const valid = await createTeacherTenant(db, {
+        slug: uniqueSlug("co-valid-slug"),
+        name: "Cô Valid",
+        teacherFullName: "Cô Valid",
+        teacherPhone: "0912345778",
+      });
+      createdTenantIds.push(valid.tenant.id);
+
+      await expect(
+        updateTenantConfig(db, valid.tenant.id, { slug: "lich-hoc" })
+      ).rejects.toMatchObject({ code: "RESERVED_SLUG", status: 400 });
+
+      await expect(
+        updateTenantConfig(db, valid.tenant.id, { slug: "trial-exams" })
+      ).rejects.toMatchObject({ code: "RESERVED_SLUG", status: 400 });
+    });
+
+    it("lists tenant users strictly scoped to tenantId and supports toggleTenantUserActive & resetTenantUserPassword with session revocation", async () => {
+      const tA = await createTeacherTenant(db, {
+        slug: uniqueSlug("co-users-a"),
+        name: "Cô Users A",
+        teacherFullName: "Cô Users A",
+        teacherPhone: "0912345801",
+      });
+      const tB = await createTeacherTenant(db, {
+        slug: uniqueSlug("co-users-b"),
+        name: "Cô Users B",
+        teacherFullName: "Cô Users B",
+        teacherPhone: "0912345802",
+      });
+      createdTenantIds.push(tA.tenant.id, tB.tenant.id);
+
+      const studentA = await db.user.create({
+        data: {
+          tenantId: tA.tenant.id,
+          phone: "0988000801",
+          fullName: "Học Sinh A",
+          schoolGrade: "12A",
+          role: UserRole.STUDENT,
+          isActive: true,
+        },
+      });
+      const studentB = await db.user.create({
+        data: {
+          tenantId: tB.tenant.id,
+          phone: "0988000802",
+          fullName: "Học Sinh B",
+          role: UserRole.STUDENT,
+          isActive: true,
+        },
+      });
+      const sa = await db.user.create({
+        data: {
+          tenantId: null,
+          phone: "0900000801",
+          fullName: "SA Global",
+          role: UserRole.SUPER_ADMIN,
+        },
+      });
+      createdUserIds.push(studentA.id, studentB.id, sa.id);
+
+      const listA = await listTenantUsers(db, { tenantId: tA.tenant.id });
+      const idsA = listA.map((u) => u.id);
+      expect(idsA).toContain(tA.teacher.id);
+      expect(idsA).toContain(studentA.id);
+      expect(idsA).not.toContain(studentB.id);
+      expect(idsA).not.toContain(sa.id);
+
+      const filteredSearch = await listTenantUsers(db, {
+        tenantId: tA.tenant.id,
+        role: UserRole.STUDENT,
+        search: "0988000801",
+      });
+      expect(filteredSearch).toHaveLength(1);
+      expect(filteredSearch[0]?.id).toBe(studentA.id);
+
+      const stuSess = await createSession(db, {
+        userId: studentA.id,
+        tenantId: tA.tenant.id,
+        role: UserRole.STUDENT,
+      });
+
+      // Reset student password -> sets 123456, mustChangePassword: true, revokes sessions
+      const resetStu = await resetTenantUserPassword(db, {
+        tenantId: tA.tenant.id,
+        userId: studentA.id,
+      });
+      expect(resetStu.mustChangePassword).toBe(true);
+      expect(await db.session.count({ where: { userId: studentA.id } })).toBe(0);
+
+      const stuLogin = await loginWithPhone(db, {
+        tenantId: tA.tenant.id,
+        phone: "0988000801",
+        password: "123456",
+      });
+      expect(stuLogin.user.id).toBe(studentA.id);
+      expect(stuLogin.user.mustChangePassword).toBe(true);
+      void stuSess;
+
+      // Deactivate student -> revokes sessions
+      const locked = await toggleTenantUserActive(db, {
+        tenantId: tA.tenant.id,
+        userId: studentA.id,
+        isActive: false,
+      });
+      expect(locked.isActive).toBe(false);
+      expect(await db.session.count({ where: { userId: studentA.id } })).toBe(0);
+
+      // Cross-tenant & SUPER_ADMIN blocked
+      await expect(
+        toggleTenantUserActive(db, {
+          tenantId: tA.tenant.id,
+          userId: studentB.id,
+          isActive: false,
+        })
+      ).rejects.toMatchObject({ status: 404 });
+
+      await expect(
+        resetTenantUserPassword(db, {
+          tenantId: tA.tenant.id,
+          userId: sa.id,
+        })
+      ).rejects.toBeInstanceOf(SuperAdminError);
+    });
+  });
+
+  describe("createTenantTeacher", () => {
+    it("adds an extra TEACHER account to an existing tenant, enforces per-tenant phone uniqueness, and supports login", async () => {
+      const created = await createTeacherTenant(db, {
+        slug: uniqueSlug("co-extra-teacher"),
+        name: "Không gian Nhiều GV",
+        brandName: "Lớp Nhiều GV",
+        teacherFullName: "Cô Chính",
+        teacherPhone: "0912345950",
+      });
+      createdTenantIds.push(created.tenant.id);
+
+      const secondTeacher = await createTenantTeacher(db, {
+        tenantId: created.tenant.id,
+        fullName: "  Thầy Phụ Trách  ",
+        phone: "+84 912.345.951",
+      });
+      expect(secondTeacher.role).toBe(UserRole.TEACHER);
+      expect(secondTeacher.tenantId).toBe(created.tenant.id);
+      expect(secondTeacher.phone).toBe("0912345951");
+      expect(secondTeacher.fullName).toBe("Thầy Phụ Trách");
+      expect(secondTeacher.mustChangePassword).toBe(true);
+      expect(secondTeacher.isActive).toBe(true);
+
+      const loginRes = await loginWithPhone(db, {
+        tenantId: created.tenant.id,
+        phone: "0912345951",
+        password: "123456",
+      });
+      expect(loginRes.user.id).toBe(secondTeacher.id);
+
+      // Duplicate phone in same tenant -> 409 PHONE_CONFLICT
+      await expect(
+        createTenantTeacher(db, {
+          tenantId: created.tenant.id,
+          fullName: "Trùng SĐT",
+          phone: "0912345951",
+        })
+      ).rejects.toMatchObject({ status: 409, code: "PHONE_CONFLICT" });
+
+      // Unknown tenant -> 404 TENANT_NOT_FOUND
+      await expect(
+        createTenantTeacher(db, {
+          tenantId: "missing-tenant-id",
+          fullName: "GV Ẩn",
+          phone: "0912345952",
+        })
+      ).rejects.toMatchObject({ status: 404, code: "TENANT_NOT_FOUND" });
+
+      // Invalid phone & weak password
+      await expect(
+        createTenantTeacher(db, {
+          tenantId: created.tenant.id,
+          fullName: "GV Lỗi",
+          phone: "12345",
+        })
+      ).rejects.toBeInstanceOf(InvalidPhoneError);
+
+      await expect(
+        createTenantTeacher(db, {
+          tenantId: created.tenant.id,
+          fullName: "GV Mật khẩu yếu",
+          phone: "0912345953",
+          password: "123",
+        })
+      ).rejects.toMatchObject({ status: 400, code: "WEAK_PASSWORD" });
     });
   });
 });

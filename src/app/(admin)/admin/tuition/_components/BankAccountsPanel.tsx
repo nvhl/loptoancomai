@@ -1,9 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Building2,
   Loader2,
+  Pencil,
   Plus,
   Power,
   Trash2,
@@ -37,6 +38,109 @@ export function BankAccountsPanel({
   const [busyId, setBusyId] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [feedbackMessage, setFeedbackMessage] = useState<string | null>(null);
+
+  // Inline edit state (#35)
+  const [editingBankId, setEditingBankId] = useState<string | null>(null);
+  const [editBin, setEditBin] = useState("");
+  const [editShortName, setEditShortName] = useState("");
+  const [editAccountNumber, setEditAccountNumber] = useState("");
+  const [editAccountHolder, setEditAccountHolder] = useState("");
+  const [editMonthlyCap, setEditMonthlyCap] = useState("");
+  const [editPriorityOrder, setEditPriorityOrder] = useState("0");
+
+  // Delete confirmation modal state (#35)
+  const [confirmDeleteBank, setConfirmDeleteBank] =
+    useState<BankAccountDto | null>(null);
+
+  useEffect(() => {
+    if (!confirmDeleteBank) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && busyId === null) {
+        setConfirmDeleteBank(null);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [confirmDeleteBank, busyId]);
+
+  function startEditingBank(bank: BankAccountDto) {
+    setEditingBankId(bank.id);
+    setEditBin(bank.bankBin);
+    setEditShortName(bank.bankShortName);
+    setEditAccountNumber(bank.accountNumber);
+    setEditAccountHolder(bank.accountHolder);
+    setEditMonthlyCap(
+      bank.monthlyTargetCap !== null ? String(bank.monthlyTargetCap) : ""
+    );
+    setEditPriorityOrder(String(bank.priorityOrder));
+    setErrorMessage(null);
+    setFeedbackMessage(null);
+  }
+
+  function handleSelectEditBank(bin: string) {
+    setEditBin(bin);
+    const matched = VIETNAM_BANKS.find((b) => b.bin === bin);
+    if (matched) {
+      setEditShortName(matched.shortName);
+    }
+  }
+
+  async function handleSaveBankEdit(
+    event: React.FormEvent<HTMLFormElement>,
+    bankId: string
+  ) {
+    event.preventDefault();
+    setErrorMessage(null);
+    setFeedbackMessage(null);
+    setBusyId(bankId);
+
+    try {
+      const capStr = editMonthlyCap.trim();
+      const capNumber = capStr ? Number.parseInt(capStr, 10) : null;
+      if (capStr && (!Number.isFinite(capNumber) || (capNumber ?? 0) <= 0)) {
+        setErrorMessage("Trần thu tháng phải là số nguyên dương (VND) hoặc để trống.");
+        return;
+      }
+
+      const priority = Number.parseInt(editPriorityOrder.trim() || "0", 10);
+      if (!Number.isFinite(priority) || priority < 0) {
+        setErrorMessage("Thứ tự ưu tiên phải là số nguyên không âm.");
+        return;
+      }
+
+      const res = await fetch(`/api/admin/bank-accounts/${bankId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          bankBin: editBin,
+          bankShortName: editShortName.trim(),
+          accountNumber: editAccountNumber.trim(),
+          accountHolder: editAccountHolder.trim().toUpperCase(),
+          monthlyTargetCap: capNumber,
+          priorityOrder: priority,
+        }),
+      });
+
+      if (!res.ok) {
+        setErrorMessage(
+          await extractApiError(res, "Không thể cập nhật tài khoản ngân hàng.")
+        );
+        return;
+      }
+
+      setEditingBankId(null);
+      await onRefresh();
+      setFeedbackMessage("Đã cập nhật thông tin tài khoản ngân hàng.");
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error
+          ? err.message
+          : "Đã xảy ra lỗi khi cập nhật tài khoản."
+      );
+    } finally {
+      setBusyId(null);
+    }
+  }
 
   function handleSelectBank(bin: string) {
     setSelectedBin(bin);
@@ -146,6 +250,7 @@ export function BankAccountsPanel({
       }
 
       await onRefresh();
+      setConfirmDeleteBank(null);
       setFeedbackMessage("Đã xóa tài khoản ngân hàng chưa sử dụng.");
     } catch (err) {
       setErrorMessage(
@@ -153,6 +258,7 @@ export function BankAccountsPanel({
       );
     } finally {
       setBusyId(null);
+      setConfirmDeleteBank(null);
     }
   }
 
@@ -372,6 +478,19 @@ export function BankAccountsPanel({
                       <button
                         type="button"
                         disabled={isBusy}
+                        onClick={() =>
+                          editingBankId === bank.id
+                            ? setEditingBankId(null)
+                            : startEditingBank(bank)
+                        }
+                        className="inline-flex min-h-[44px] sm:min-h-[36px] cursor-pointer items-center gap-1 rounded-lg border border-[#E4E3DD] bg-white px-2.5 py-1.5 text-xs font-medium text-[#18181B] hover:bg-[#F2F0EA] disabled:opacity-50"
+                      >
+                        <Pencil className="h-3.5 w-3.5 text-[#52525B]" />
+                        <span>{editingBankId === bank.id ? "Đóng" : "Sửa"}</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isBusy}
                         onClick={() => void handleToggleActive(bank)}
                         title={bank.isActive ? "Tạm dừng tài khoản" : "Kích hoạt lại"}
                         className="inline-flex min-h-[44px] sm:min-h-[36px] cursor-pointer items-center gap-1.5 rounded-lg border border-[#E4E3DD] bg-white px-2.5 py-1.5 text-xs font-medium text-[#18181B] hover:bg-[#F2F0EA] disabled:opacity-50"
@@ -382,7 +501,11 @@ export function BankAccountsPanel({
                       <button
                         type="button"
                         disabled={isBusy}
-                        onClick={() => void handleDeleteBank(bank)}
+                        onClick={() => {
+                          setErrorMessage(null);
+                          setFeedbackMessage(null);
+                          setConfirmDeleteBank(bank);
+                        }}
                         aria-label={`Xóa tài khoản ${bank.accountNumber}`}
                         className="inline-flex min-h-[44px] sm:min-h-[36px] cursor-pointer items-center rounded-lg border border-[#E4E3DD] bg-white px-2.5 py-1.5 text-xs font-medium text-[#B91C1C] hover:bg-[#FEF2F2] disabled:opacity-50"
                       >
@@ -390,6 +513,124 @@ export function BankAccountsPanel({
                       </button>
                     </div>
                   </div>
+
+                  {editingBankId === bank.id && (
+                    <form
+                      onSubmit={(e) => void handleSaveBankEdit(e, bank.id)}
+                      className="mt-4 space-y-3 rounded-xl border border-[#BFDBFE] bg-[#F8F7F4] p-3.5"
+                    >
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        <div>
+                          <label
+                            htmlFor={`edit-bank-bin-${bank.id}`}
+                            className="block text-xs font-semibold text-[#18181B]"
+                          >
+                            Ngân hàng (Napas BIN)
+                          </label>
+                          <select
+                            id={`edit-bank-bin-${bank.id}`}
+                            value={editBin}
+                            onChange={(e) => handleSelectEditBank(e.target.value)}
+                            className="mt-1 min-h-[44px] sm:min-h-[40px] w-full rounded-lg border border-[#E4E3DD] bg-white px-2.5 py-1.5 text-xs text-[#18181B]"
+                          >
+                            {VIETNAM_BANKS.map((item) => (
+                              <option key={item.bin} value={item.bin}>
+                                {item.shortName} ({item.bin})
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+
+                        <div>
+                          <label
+                            htmlFor={`edit-bank-number-${bank.id}`}
+                            className="block text-xs font-semibold text-[#18181B]"
+                          >
+                            Số tài khoản
+                          </label>
+                          <input
+                            id={`edit-bank-number-${bank.id}`}
+                            type="text"
+                            required
+                            value={editAccountNumber}
+                            onChange={(e) => setEditAccountNumber(e.target.value)}
+                            className="mt-1 min-h-[44px] sm:min-h-[40px] w-full rounded-lg border border-[#E4E3DD] bg-white px-2.5 py-1.5 font-mono text-xs text-[#18181B]"
+                          />
+                        </div>
+
+                        <div>
+                          <label
+                            htmlFor={`edit-bank-holder-${bank.id}`}
+                            className="block text-xs font-semibold text-[#18181B]"
+                          >
+                            Tên chủ tài khoản
+                          </label>
+                          <input
+                            id={`edit-bank-holder-${bank.id}`}
+                            type="text"
+                            required
+                            value={editAccountHolder}
+                            onChange={(e) => setEditAccountHolder(e.target.value)}
+                            className="mt-1 min-h-[44px] sm:min-h-[40px] w-full rounded-lg border border-[#E4E3DD] bg-white px-2.5 py-1.5 text-xs uppercase text-[#18181B]"
+                          />
+                        </div>
+
+                        <div>
+                          <label
+                            htmlFor={`edit-bank-cap-${bank.id}`}
+                            className="block text-xs font-semibold text-[#18181B]"
+                          >
+                            Trần thu tháng (VND, trống = không trần)
+                          </label>
+                          <input
+                            id={`edit-bank-cap-${bank.id}`}
+                            type="number"
+                            min={100000}
+                            step={100000}
+                            value={editMonthlyCap}
+                            onChange={(e) => setEditMonthlyCap(e.target.value)}
+                            className="mt-1 min-h-[44px] sm:min-h-[40px] w-full rounded-lg border border-[#E4E3DD] bg-white px-2.5 py-1.5 font-mono text-xs text-[#18181B] tabular-nums"
+                          />
+                        </div>
+
+                        <div>
+                          <label
+                            htmlFor={`edit-bank-priority-${bank.id}`}
+                            className="block text-xs font-semibold text-[#18181B]"
+                          >
+                            Thứ tự ưu tiên
+                          </label>
+                          <input
+                            id={`edit-bank-priority-${bank.id}`}
+                            type="number"
+                            min={0}
+                            value={editPriorityOrder}
+                            onChange={(e) => setEditPriorityOrder(e.target.value)}
+                            className="mt-1 min-h-[44px] sm:min-h-[40px] w-full rounded-lg border border-[#E4E3DD] bg-white px-2.5 py-1.5 font-mono text-xs text-[#18181B] tabular-nums"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="flex justify-end gap-2">
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => setEditingBankId(null)}
+                          className="min-h-[44px] sm:min-h-[40px] cursor-pointer rounded-lg border border-[#E4E3DD] bg-white px-3 py-1.5 text-xs font-medium text-[#52525B] hover:bg-[#F2F0EA]"
+                        >
+                          Hủy
+                        </button>
+                        <button
+                          type="submit"
+                          disabled={isBusy}
+                          className="inline-flex min-h-[44px] sm:min-h-[40px] cursor-pointer items-center gap-1.5 rounded-lg bg-[#1D4ED8] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#1E40AF] disabled:opacity-60"
+                        >
+                          {isBusy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                          <span>Lưu</span>
+                        </button>
+                      </div>
+                    </form>
+                  )}
 
                   <div className="mt-4 space-y-2 border-t border-[#E4E3DD] pt-3">
                     <div className="flex items-center justify-between text-xs tabular-nums">
@@ -438,6 +679,59 @@ export function BankAccountsPanel({
           </div>
         )}
       </section>
+
+      {confirmDeleteBank && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="delete-bank-confirm-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          onClick={() => {
+            if (busyId === null) setConfirmDeleteBank(null);
+          }}
+        >
+          <div
+            className="w-full max-w-md rounded-2xl border border-[#E4E3DD] bg-white p-5 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3
+              id="delete-bank-confirm-title"
+              className="text-base font-bold text-[#18181B]"
+            >
+              Xác nhận xóa tài khoản ngân hàng?
+            </h3>
+            <p className="mt-2 text-sm text-[#52525B]">
+              Tài khoản{" "}
+              <strong className="font-mono text-[#18181B]">
+                {confirmDeleteBank.bankShortName} ·{" "}
+                {confirmDeleteBank.accountNumber}
+              </strong>{" "}
+              ({confirmDeleteBank.accountHolder}) sẽ bị xóa vĩnh viễn nếu chưa được gắn vào lớp hoặc hóa đơn nào.
+            </p>
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                disabled={busyId !== null}
+                onClick={() => setConfirmDeleteBank(null)}
+                className="min-h-[44px] cursor-pointer rounded-lg border border-[#E4E3DD] bg-white px-4 py-2 text-xs font-semibold text-[#18181B] hover:bg-[#F2F0EA] disabled:opacity-50 sm:min-h-[38px]"
+              >
+                Hủy
+              </button>
+              <button
+                type="button"
+                disabled={busyId !== null}
+                onClick={() => void handleDeleteBank(confirmDeleteBank)}
+                className="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-lg bg-[#B91C1C] px-4 py-2 text-xs font-semibold text-white hover:bg-[#991B1B] disabled:opacity-50 sm:min-h-[38px]"
+              >
+                {busyId === confirmDeleteBank.id && (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                )}
+                <span>Xác nhận xóa</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -6,7 +6,7 @@ import {
   buildSessionCookieOptions,
   getTenantSessionCookieName,
 } from "@/modules/auth/cookies";
-import { getDefaultHome, resolveAccessRedirect } from "@/modules/auth/guards";
+import { resolvePostAuthRedirect } from "@/modules/auth/guards";
 import {
   authErrorResponse,
   extractRequestMeta,
@@ -29,6 +29,7 @@ const loginSchema = z.object({
   phone: z.string().trim().min(1, "Vui lòng nhập số điện thoại."),
   password: z.string().min(1, "Vui lòng nhập mật khẩu."),
   scope: z.enum(["tenant", "super_admin"]).optional().default("tenant"),
+  next: z.string().optional(),
 });
 
 export async function POST(request: Request) {
@@ -75,9 +76,7 @@ export async function POST(request: Request) {
         ipAddress: meta.ipAddress,
       });
 
-      const redirectTo =
-        resolveAccessRedirect({ user: result.user, pathname: "/login" }) ??
-        "/super-admin";
+      const redirectTo = resolvePostAuthRedirect(result.user, parsed.next);
 
       const response = NextResponse.json({ user: result.user, redirectTo });
       response.cookies.set(
@@ -132,9 +131,7 @@ export async function POST(request: Request) {
       ipAddress: meta.ipAddress,
     });
 
-    const redirectTo =
-      resolveAccessRedirect({ user: result.user, pathname: "/login" }) ??
-      getDefaultHome(result.user.role);
+    const redirectTo = resolvePostAuthRedirect(result.user, parsed.next);
 
     const response = NextResponse.json({ user: result.user, redirectTo });
     response.cookies.set(

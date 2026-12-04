@@ -7,22 +7,28 @@ import {
   getCurrentTenantSession,
   getTenantSessionCookieName,
 } from "@/modules/auth/cookies";
-import { resolveAccessRedirect } from "@/modules/auth/guards";
+import {
+  buildAuthPageHref,
+  resolveAccessRedirect,
+  sanitizeNextPath,
+} from "@/modules/auth/guards";
 import {
   type AuthenticatedSession,
   hashSessionToken,
 } from "@/modules/auth/session";
 import {
-  extractSubdomainSlug,
   getActiveTenantFromRequest,
   isNonCustomDomainHost,
   normalizeHostHeader,
   type ResolvedTenant,
   TENANT_COOKIE_NAME,
+  type TenantResolutionSource,
 } from "@/modules/tenant/resolve";
 
 export interface TenantShellContext {
   tenant: ResolvedTenant;
+  tenantSource: TenantResolutionSource;
+  isCookieTenant: boolean;
   session: AuthenticatedSession;
   brandName: string;
   teacherName: string | null;
@@ -40,12 +46,9 @@ const getRequestTenantShellSnapshot = cache(async () => {
   const baseDomain = rawBaseDomain || undefined;
 
   if (isNonCustomDomainHost(normalizedHost, baseDomain)) {
-    const subdomainSlug = normalizedHost
-      ? extractSubdomainSlug(normalizedHost, baseDomain)
-      : null;
     const cookieSlug =
       cookieStore.get(TENANT_COOKIE_NAME)?.value.trim().toLowerCase() ?? "";
-    const expectedSlug = subdomainSlug ?? (cookieSlug || null);
+    const expectedSlug = cookieSlug || null;
 
     if (expectedSlug) {
       const rawToken =
@@ -108,6 +111,7 @@ const getRequestTenantShellSnapshot = cache(async () => {
       if (!row) {
         return {
           tenant: null,
+          tenantSource: "none" as TenantResolutionSource,
           session: null,
           brandName: "",
           teacherName: null,
@@ -138,28 +142,36 @@ const getRequestTenantShellSnapshot = cache(async () => {
         row.uFullName !== null &&
         row.uMustChangePassword !== null
       ) {
+        let stillActive = true;
         if (now.getTime() - row.sLastActiveAt.getTime() >= 60_000) {
-          await db.session.update({
-            where: { id: row.sessionId },
+          const updated = await db.session.updateMany({
+            where: {
+              id: row.sessionId,
+              expiresAt: { gt: now },
+            },
             data: { lastActiveAt: now },
           });
+          stillActive = updated.count > 0;
         }
-        session = {
-          sessionId: row.sessionId,
-          expiresAt: row.sExpiresAt,
-          user: {
-            id: row.uId,
-            tenantId: row.uTenantId,
-            role: row.uRole,
-            fullName: row.uFullName,
-            phone: row.uPhone,
-            mustChangePassword: row.uMustChangePassword,
-          },
-        };
+        if (stillActive) {
+          session = {
+            sessionId: row.sessionId,
+            expiresAt: row.sExpiresAt,
+            user: {
+              id: row.uId,
+              tenantId: row.uTenantId,
+              role: row.uRole,
+              fullName: row.uFullName,
+              phone: row.uPhone,
+              mustChangePassword: row.uMustChangePassword,
+            },
+          };
+        }
       }
 
       return {
         tenant,
+        tenantSource: "cookie" as TenantResolutionSource,
         session,
         brandName: row.ssBrandName || row.tName,
         teacherName: row.ssTeacherName ?? null,
@@ -167,10 +179,11 @@ const getRequestTenantShellSnapshot = cache(async () => {
     }
   }
 
-  const { tenant } = await getActiveTenantFromRequest();
+  const { tenant, source } = await getActiveTenantFromRequest();
   if (!tenant) {
     return {
       tenant: null,
+      tenantSource: "none" as TenantResolutionSource,
       session: null,
       brandName: "",
       teacherName: null,
@@ -187,6 +200,7 @@ const getRequestTenantShellSnapshot = cache(async () => {
 
   return {
     tenant,
+    tenantSource: source,
     session,
     brandName: siteSetting?.brandName || tenant.name,
     teacherName: siteSetting?.teacherName ?? null,
@@ -196,7 +210,7 @@ const getRequestTenantShellSnapshot = cache(async () => {
 export async function requireActiveTenantShell(
   pathname: string
 ): Promise<TenantShellContext> {
-  const { tenant, session, brandName, teacherName } =
+  const { tenant, tenantSource, session, brandName, teacherName } =
     await getRequestTenantShellSnapshot();
 
   if (!tenant) {
@@ -211,11 +225,27 @@ export async function requireActiveTenantShell(
     pathname,
   });
   if (redirectPath || !session) {
-    redirect(redirectPath ?? "/login");
+    const headerStore = await headers();
+    const effectiveNext =
+      sanitizeNextPath(headerStore.get("x-wdh-pathname")) ??
+      sanitizeNextPath(pathname);
+
+    if (!redirectPath || redirectPath === "/login") {
+      redirect(buildAuthPageHref("/login", { next: effectiveNext }));
+    }
+    if (
+      redirectPath === "/change-password" ||
+      redirectPath === "/complete-profile"
+    ) {
+      redirect(buildAuthPageHref(redirectPath, { next: effectiveNext }));
+    }
+    redirect(redirectPath);
   }
 
   return {
     tenant,
+    tenantSource,
+    isCookieTenant: tenantSource === "cookie",
     session,
     brandName,
     teacherName,

@@ -70,7 +70,7 @@ export async function POST(request: Request) {
           ...created.tenant,
           siteSetting: created.siteSetting,
           teachers: [created.teacher],
-          _count: { teachers: 1, students: 0 },
+          _count: { teachers: 1, assistants: 0, students: 0 },
         },
         siteSetting: created.siteSetting,
         teacher: created.teacher,

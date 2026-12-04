@@ -2,7 +2,7 @@ import { describe, it, expect, afterEach } from "vitest";
 import { UserRole } from "@prisma/client";
 import { db } from "@/lib/db";
 import { hashPassword, verifyPassword } from "@/modules/auth/password";
-import { validateSessionToken } from "@/modules/auth/session";
+import { createSession, validateSessionToken } from "@/modules/auth/session";
 import { InvalidPhoneError } from "@/modules/auth/phone";
 import {
   AuthError,
@@ -17,6 +17,8 @@ import {
   changeUserPassword,
   authenticateGoogleProfile,
   completeGoogleStudentProfile,
+  linkGoogleOnboardingToExistingPhone,
+  cancelUnlinkedGoogleOnboarding,
 } from "@/modules/auth/service";
 
 describe("auth service (multi-tenant & super admin)", () => {
@@ -710,6 +712,276 @@ describe("auth service (multi-tenant & super admin)", () => {
       expect(updated?.fullName).toBe("Hoàng Thùy Linh");
       expect(updated?.phone).toBe("0912345999");
       expect(updated?.schoolGrade).toBe("11B");
+    });
+
+    it("linkGoogleOnboardingToExistingPhone links googleId onto existing Excel-imported student, deletes orphan, preserves mustChangePassword & enforces 2-session cap", async () => {
+      const tenant = await createTestTenant();
+
+      const importedUser = await trackUser(
+        await db.user.create({
+          data: {
+            tenantId: tenant.id,
+            fullName: "Nguyễn Excel Gốc",
+            phone: "0988111222",
+            passwordHash: await hashPassword("123456"),
+            role: UserRole.STUDENT,
+            mustChangePassword: true,
+            schoolGrade: null,
+          },
+        })
+      );
+
+      // Existing 2 sessions on importedUser -> linking must evict oldest
+      const olderSession = await createSession(db, {
+        userId: importedUser.id,
+        tenantId: tenant.id,
+        role: UserRole.STUDENT,
+        now: new Date(Date.now() - 120_000),
+      });
+      const newerSession = await createSession(db, {
+        userId: importedUser.id,
+        tenantId: tenant.id,
+        role: UserRole.STUDENT,
+        now: new Date(Date.now() - 60_000),
+      });
+
+      const googleAuth = await authenticateGoogleProfile(db, {
+        tenantId: tenant.id,
+        googleId: "google-sub-link-ok",
+        name: "Google Alias",
+      });
+      await trackUser(googleAuth.user);
+
+      // Wrong password rejected before checking target state
+      await expect(
+        linkGoogleOnboardingToExistingPhone(db, {
+          tenantId: tenant.id,
+          currentUserId: googleAuth.user.id,
+          phone: "0988.111.222",
+          password: "wrong",
+        })
+      ).rejects.toBeInstanceOf(InvalidCredentialsError);
+
+      // Non-existent phone rejected
+      await expect(
+        linkGoogleOnboardingToExistingPhone(db, {
+          tenantId: tenant.id,
+          currentUserId: googleAuth.user.id,
+          phone: "0988000999",
+          password: "123456",
+        })
+      ).rejects.toBeInstanceOf(InvalidCredentialsError);
+
+      // Valid password links googleId onto importedUser & deletes orphan
+      const linked = await linkGoogleOnboardingToExistingPhone(db, {
+        tenantId: tenant.id,
+        currentUserId: googleAuth.user.id,
+        phone: "+84 988 111 222",
+        password: "123456",
+        schoolGrade: "12A1",
+      });
+
+      expect(linked.user.id).toBe(importedUser.id);
+      expect(linked.user.fullName).toBe("Nguyễn Excel Gốc");
+      expect(linked.user.mustChangePassword).toBe(true);
+      expect(linked.user.phone).toBe("0988111222");
+
+      // Orphan deleted, target updated
+      expect(
+        await db.user.findUnique({ where: { id: googleAuth.user.id } })
+      ).toBeNull();
+      const targetAfter = await db.user.findUnique({
+        where: { id: importedUser.id },
+      });
+      expect(targetAfter?.googleId).toBe("google-sub-link-ok");
+      expect(targetAfter?.schoolGrade).toBe("12A1");
+
+      // Oldest session evicted; newerSession + linked session remain active
+      expect(
+        await validateSessionToken(db, olderSession.rawToken, {
+          expectedTenantId: tenant.id,
+        })
+      ).toBeNull();
+      expect(
+        await validateSessionToken(db, newerSession.rawToken, {
+          expectedTenantId: tenant.id,
+        })
+      ).not.toBeNull();
+      expect(
+        await validateSessionToken(db, linked.rawToken, {
+          expectedTenantId: tenant.id,
+        })
+      ).not.toBeNull();
+
+      // Subsequent Google login hits linked importedUser directly
+      const reLogin = await authenticateGoogleProfile(db, {
+        tenantId: tenant.id,
+        googleId: "google-sub-link-ok",
+        name: "Google Alias",
+      });
+      expect(reLogin.user.id).toBe(importedUser.id);
+    });
+
+    it("linkGoogleOnboardingToExistingPhone enforces role, disabled, existing googleId, completed current user & cross-tenant guards", async () => {
+      const tenantA = await createTestTenant({ slug: "link-a" });
+      const tenantB = await createTestTenant({ slug: "link-b" });
+
+      const teacher = await trackUser(
+        await db.user.create({
+          data: {
+            tenantId: tenantA.id,
+            fullName: "Cô Giáo A",
+            phone: "0901234567",
+            passwordHash: await hashPassword("TeacherPass1"),
+            role: UserRole.TEACHER,
+          },
+        })
+      );
+      const disabledStudent = await trackUser(
+        await db.user.create({
+          data: {
+            tenantId: tenantA.id,
+            fullName: "HS Bị Khóa",
+            phone: "0901234568",
+            passwordHash: await hashPassword("StudentPass1"),
+            role: UserRole.STUDENT,
+            isActive: false,
+          },
+        })
+      );
+      const alreadyLinkedStudent = await trackUser(
+        await db.user.create({
+          data: {
+            tenantId: tenantA.id,
+            fullName: "HS Đã Link",
+            phone: "0901234569",
+            googleId: "other-google-id",
+            passwordHash: await hashPassword("StudentPass1"),
+            role: UserRole.STUDENT,
+          },
+        })
+      );
+      const completedStudent = await trackUser(
+        await db.user.create({
+          data: {
+            tenantId: tenantA.id,
+            fullName: "HS Hoàn Tất",
+            phone: "0901234570",
+            googleId: "completed-google-id",
+            passwordHash: await hashPassword("StudentPass1"),
+            role: UserRole.STUDENT,
+          },
+        })
+      );
+
+      const googleOrphan = await authenticateGoogleProfile(db, {
+        tenantId: tenantA.id,
+        googleId: "orphan-sub-guard",
+        name: "Orphan",
+      });
+      await trackUser(googleOrphan.user);
+
+      // Cannot link onto TEACHER
+      const teacherErr = await linkGoogleOnboardingToExistingPhone(db, {
+        tenantId: tenantA.id,
+        currentUserId: googleOrphan.user.id,
+        phone: teacher.phone!,
+        password: "TeacherPass1",
+      }).catch((e) => e);
+      expect(teacherErr).toBeInstanceOf(AuthError);
+      expect(teacherErr.code).toBe("ROLE_LINK_NOT_ALLOWED");
+      expect(teacherErr.status).toBe(403);
+
+      // Cannot link onto disabled target
+      await expect(
+        linkGoogleOnboardingToExistingPhone(db, {
+          tenantId: tenantA.id,
+          currentUserId: googleOrphan.user.id,
+          phone: disabledStudent.phone!,
+          password: "StudentPass1",
+        })
+      ).rejects.toBeInstanceOf(AccountDisabledError);
+
+      // Cannot link onto target already linked to another Google ID
+      const linkedErr = await linkGoogleOnboardingToExistingPhone(db, {
+        tenantId: tenantA.id,
+        currentUserId: googleOrphan.user.id,
+        phone: alreadyLinkedStudent.phone!,
+        password: "StudentPass1",
+      }).catch((e) => e);
+      expect(linkedErr).toBeInstanceOf(AuthError);
+      expect(linkedErr.code).toBe("GOOGLE_ALREADY_LINKED");
+      expect(linkedErr.status).toBe(409);
+
+      // Completed user cannot invoke link
+      const completedErr = await linkGoogleOnboardingToExistingPhone(db, {
+        tenantId: tenantA.id,
+        currentUserId: completedStudent.id,
+        phone: "0901234568",
+        password: "StudentPass1",
+      }).catch((e) => e);
+      expect(completedErr).toBeInstanceOf(AuthError);
+      expect(completedErr.code).toBe("PROFILE_ALREADY_COMPLETED");
+
+      // Cross-tenant currentUserId rejected
+      const crossErr = await linkGoogleOnboardingToExistingPhone(db, {
+        tenantId: tenantB.id,
+        currentUserId: googleOrphan.user.id,
+        phone: "0901234568",
+        password: "StudentPass1",
+      }).catch((e) => e);
+      expect(crossErr).toBeInstanceOf(AuthError);
+      expect(crossErr.status).toBe(404);
+    });
+
+    it("cancelUnlinkedGoogleOnboarding deletes orphan phone:null user with 0 records and only revokes session for completed user", async () => {
+      const tenant = await createTestTenant({ slug: "cancel-google" });
+
+      const orphan = await authenticateGoogleProfile(db, {
+        tenantId: tenant.id,
+        googleId: "cancel-orphan-1",
+        name: "Orphan Cancel",
+      });
+      await trackUser(orphan.user);
+
+      const res1 = await cancelUnlinkedGoogleOnboarding(db, {
+        tenantId: tenant.id,
+        userId: orphan.user.id,
+        rawSessionToken: orphan.rawToken,
+      });
+      expect(res1.deletedOrphanUser).toBe(true);
+      expect(
+        await db.user.findUnique({ where: { id: orphan.user.id } })
+      ).toBeNull();
+      expect(
+        await validateSessionToken(db, orphan.rawToken, {
+          expectedTenantId: tenant.id,
+        })
+      ).toBeNull();
+
+      // Completed user is NOT deleted
+      const completed = await registerStudentWithPhone(db, {
+        tenantId: tenant.id,
+        fullName: "Completed Student",
+        phone: "0912000222",
+        password: "Password123",
+      });
+      await trackUser(completed.user);
+
+      const res2 = await cancelUnlinkedGoogleOnboarding(db, {
+        tenantId: tenant.id,
+        userId: completed.user.id,
+        rawSessionToken: completed.rawToken,
+      });
+      expect(res2.deletedOrphanUser).toBe(false);
+      expect(
+        await db.user.findUnique({ where: { id: completed.user.id } })
+      ).not.toBeNull();
+      expect(
+        await validateSessionToken(db, completed.rawToken, {
+          expectedTenantId: tenant.id,
+        })
+      ).toBeNull();
     });
   });
 });

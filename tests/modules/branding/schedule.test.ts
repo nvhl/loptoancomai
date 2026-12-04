@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  buildScheduleClassCtaHref,
   groupClassesForScheduleTable,
   parseClassScheduleSlots,
 } from "@/modules/branding/schedule";
@@ -83,5 +84,64 @@ describe("branding/schedule (parseClassScheduleSlots & groupClassesForScheduleTa
       extra: [],
     });
     expect(sections[2]?.items[0]?.slots.session2).toBeNull();
+  });
+
+  it("buildScheduleClassCtaHref propagates ?joinCode= ONLY when isEnrolling is true", () => {
+    expect(
+      buildScheduleClassCtaHref("/register", {
+        isEnrolling: true,
+        joinCode: "toan12a",
+      })
+    ).toBe("/register?joinCode=TOAN12A");
+
+    expect(
+      buildScheduleClassCtaHref("/student", {
+        isEnrolling: true,
+        joinCode: "TOAN12A",
+      })
+    ).toBe("/student?joinCode=TOAN12A");
+
+    expect(
+      buildScheduleClassCtaHref("/complete-profile", {
+        isEnrolling: true,
+        joinCode: "TOAN12A",
+      })
+    ).toBe("/complete-profile?next=%2Fstudent%3FjoinCode%3DTOAN12A");
+
+    expect(
+      buildScheduleClassCtaHref("/register", {
+        isEnrolling: false,
+        joinCode: null,
+      })
+    ).toBe("/register");
+
+    expect(
+      buildScheduleClassCtaHref("/register", {
+        isEnrolling: false,
+        joinCode: "SECRET",
+      })
+    ).toBe("/register");
+
+    // Teacher view baseHref (/admin) must NOT receive student ?joinCode=
+    expect(
+      buildScheduleClassCtaHref("/admin", {
+        isEnrolling: true,
+        joinCode: "TOAN12A",
+      })
+    ).toBe("/admin");
+
+    // Multiple enrolling classes preserve distinct joinCodes for per-card CTAs
+    expect(
+      buildScheduleClassCtaHref("/register", {
+        isEnrolling: true,
+        joinCode: "CA1",
+      })
+    ).toBe("/register?joinCode=CA1");
+    expect(
+      buildScheduleClassCtaHref("/register", {
+        isEnrolling: true,
+        joinCode: "CA2",
+      })
+    ).toBe("/register?joinCode=CA2");
   });
 });

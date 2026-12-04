@@ -1,22 +1,28 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  AlertTriangle,
   Check,
   Copy,
   ExternalLink,
   FileText,
+  Loader2,
   Lock,
   Maximize2,
   Minimize2,
+  RefreshCw,
   RotateCcw,
   ShieldCheck,
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
+import { buildZaloExternalHandoffUrl } from "@/modules/tenant/handoff-url";
 import {
   formatViDateTime,
+  getExamPdfZaloBannerMode,
   isImageSheetUrl,
+  shouldRetryAssetOnError,
 } from "@/app/(student)/student/exams/[examId]/_components/types";
 
 interface ExamPdfViewerPaneProps {
@@ -25,6 +31,11 @@ interface ExamPdfViewerPaneProps {
   availability: "BEFORE_OPEN" | "OPEN" | "CLOSED";
   openAt: string | null;
   isResizing?: boolean;
+  tenantSlug?: string | null;
+  isCookieTenant?: boolean;
+  isActiveTimedExam?: boolean;
+  isRefreshingAsset?: boolean;
+  onRefreshExamAsset?: () => Promise<boolean | void> | void;
 }
 
 const MIN_ZOOM_PCT = 60;
@@ -37,30 +48,93 @@ export function ExamPdfViewerPane({
   availability,
   openAt,
   isResizing = false,
+  tenantSlug = null,
+  isCookieTenant = false,
+  isActiveTimedExam = false,
+  isRefreshingAsset = false,
+  onRefreshExamAsset,
 }: ExamPdfViewerPaneProps) {
   const [mobileExpanded, setMobileExpanded] = useState(false);
   const [zoomPct, setZoomPct] = useState(100);
   const [pageHref, setPageHref] = useState<string>("");
   const [isZaloWebView, setIsZaloWebView] = useState(false);
   const [copiedPageLink, setCopiedPageLink] = useState(false);
+  const [copyError, setCopyError] = useState<string | null>(null);
+  const [assetLoadError, setAssetLoadError] = useState(false);
+  const lastErrorRetryAtRef = useRef<number | null>(null);
+  const copyTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     setPageHref(window.location.href);
     setIsZaloWebView(/Zalo/i.test(navigator.userAgent));
+    return () => {
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+    };
   }, []);
 
+  useEffect(() => {
+    setAssetLoadError(false);
+  }, [examPdfUrl]);
+
+  const externalHandoffUrl = useMemo(() => {
+    if (!pageHref) {
+      return "";
+    }
+    return buildZaloExternalHandoffUrl(pageHref, {
+      tenantSlug,
+      isCookieTenant,
+    });
+  }, [pageHref, tenantSlug, isCookieTenant]);
+
   async function handleCopyPageLink() {
-    const targetUrl = pageHref || window.location.href;
+    const rawTarget = pageHref || window.location.href;
+    const targetUrl = buildZaloExternalHandoffUrl(rawTarget, {
+      tenantSlug,
+      isCookieTenant,
+    });
     try {
+      if (!navigator.clipboard || typeof navigator.clipboard.writeText !== "function") {
+        throw new Error("Clipboard unavailable");
+      }
       await navigator.clipboard.writeText(targetUrl);
+      setCopyError(null);
       setCopiedPageLink(true);
-      setTimeout(() => setCopiedPageLink(false), 2000);
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+      copyTimerRef.current = window.setTimeout(() => setCopiedPageLink(false), 2000);
     } catch {
-      // Fallback: ignore clipboard denial on restricted webviews
+      setCopiedPageLink(false);
+      setCopyError(
+        "Trình duyệt không hỗ trợ sao chép tự động. Vui lòng chọn và sao chép đường dẫn bên dưới:"
+      );
+    }
+  }
+
+  function handleAssetLoadError() {
+    setAssetLoadError(true);
+    if (!onRefreshExamAsset) {
+      return;
+    }
+    const nowMs = Date.now();
+    if (
+      shouldRetryAssetOnError({
+        lastErrorRetryAtMs: lastErrorRetryAtRef.current,
+        nowMs,
+      })
+    ) {
+      lastErrorRetryAtRef.current = nowMs;
+      void onRefreshExamAsset();
     }
   }
 
   const isImage = isImageSheetUrl(examPdfUrl);
+  const zaloBannerMode = getExamPdfZaloBannerMode({
+    isActiveTimedExam,
+    isImageSheet: isImage,
+  });
   const iframeSrc =
     examPdfUrl && !isImage
       ? examPdfUrl.includes("#")
@@ -135,6 +209,25 @@ export function ExamPdfViewerPane({
             </div>
           ) : null}
 
+          {examPdfUrl && onRefreshExamAsset ? (
+            <button
+              type="button"
+              disabled={isRefreshingAsset}
+              onClick={() => void onRefreshExamAsset()}
+              aria-label="Làm mới liên kết đề thi"
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-[#E4E3DD] bg-white px-2.5 py-1.5 text-xs font-medium text-[#18181B] transition-colors hover:bg-[#F8F7F4] disabled:opacity-60 lg:min-h-[34px]"
+            >
+              {isRefreshingAsset ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <RefreshCw className="h-3.5 w-3.5" />
+              )}
+              <span className="hidden sm:inline">
+                {isRefreshingAsset ? "Đang làm mới..." : "Làm mới đề"}
+              </span>
+            </button>
+          ) : null}
+
           {examPdfUrl ? (
             <button
               type="button"
@@ -181,6 +274,31 @@ export function ExamPdfViewerPane({
             mobileExpanded ? "h-[74vh]" : "h-[46vh]"
           }`}
         >
+          {assetLoadError ? (
+            <div
+              role="alert"
+              className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-3 py-2 text-xs font-medium text-[#B91C1C]"
+            >
+              <span>
+                Không thể tải ảnh đề thi (liên kết có thể đã hết hạn).
+              </span>
+              {onRefreshExamAsset ? (
+                <button
+                  type="button"
+                  disabled={isRefreshingAsset}
+                  onClick={() => void onRefreshExamAsset()}
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg bg-[#B91C1C] px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#991B1B] disabled:opacity-60 sm:min-h-[34px]"
+                >
+                  {isRefreshingAsset ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <RefreshCw className="h-3.5 w-3.5" />
+                  )}
+                  <span>Tải lại đề thi</span>
+                </button>
+              ) : null}
+            </div>
+          ) : null}
           <div className="mx-auto flex justify-center">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
@@ -188,6 +306,8 @@ export function ExamPdfViewerPane({
               alt={`Đề thi: ${title}`}
               draggable={false}
               onContextMenu={handleBlockClipboard}
+              onLoad={() => setAssetLoadError(false)}
+              onError={handleAssetLoadError}
               style={{ width: `${zoomPct}%`, maxWidth: "none" }}
               className="rounded-lg border border-[#E4E3DD] bg-white object-contain"
             />
@@ -199,47 +319,112 @@ export function ExamPdfViewerPane({
             mobileExpanded ? "h-[74vh]" : "h-[46vh]"
           }`}
         >
-          <div
-            className={`flex flex-wrap items-center justify-between gap-2 border-b border-[#FDE68A] bg-[#FFFBEB] px-3 py-2 text-xs font-medium text-[#92400E] ${
-              isZaloWebView ? "" : "lg:hidden"
-            }`}
-          >
-            <span>
-              Đang xem trong Zalo? Mở bằng Safari / Chrome để hiển thị rõ đề PDF.
-            </span>
-            <div className="flex flex-wrap items-center gap-2">
-              <a
-                href={pageHref || "#"}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-[#F59E0B]/40 bg-white px-3 py-1.5 text-xs font-semibold text-[#92400E] transition-colors hover:bg-[#FEF3C7] lg:min-h-[34px]"
-              >
-                <ExternalLink className="h-3.5 w-3.5 shrink-0" />
-                <span>Mở bằng Safari / Chrome</span>
-              </a>
-              <button
-                type="button"
-                onClick={() => void handleCopyPageLink()}
-                className="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-lg border border-[#F59E0B]/40 bg-white px-3 py-1.5 text-xs font-semibold text-[#92400E] transition-colors hover:bg-[#FEF3C7] lg:min-h-[34px]"
-              >
-                {copiedPageLink ? (
-                  <>
-                    <Check className="h-3.5 w-3.5 shrink-0 text-[#047857]" />
-                    <span>Đã sao chép</span>
-                  </>
-                ) : (
-                  <>
-                    <Copy className="h-3.5 w-3.5 shrink-0" />
-                    <span>Sao chép link</span>
-                  </>
-                )}
-              </button>
+          {zaloBannerMode === "timed_exam_warning" ? (
+            <div
+              role="status"
+              className={`flex items-start gap-2 border-b border-[#FDE68A] bg-[#FFFBEB] px-3 py-2 text-xs font-medium text-[#92400E] ${
+                isZaloWebView ? "" : "lg:hidden"
+              }`}
+            >
+              <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#B45309]" />
+              <span>
+                Đang trong ca thi tính giờ — Không mở trình duyệt ngoài hoặc rời màn hình thi để tránh bị ghi nhận chuyển tab và mất phiên làm bài.
+              </span>
             </div>
-          </div>
+          ) : zaloBannerMode === "external_handoff" ? (
+            <div
+              className={`space-y-2 border-b border-[#FDE68A] bg-[#FFFBEB] px-3 py-2 text-xs font-medium text-[#92400E] ${
+                isZaloWebView ? "" : "lg:hidden"
+              }`}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span>
+                  Đang xem trong Zalo? Mở bằng Safari / Chrome để hiển thị rõ đề PDF.
+                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  <a
+                    href={externalHandoffUrl || "#"}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-[#F59E0B]/40 bg-white px-3 py-1.5 text-xs font-semibold text-[#92400E] transition-colors hover:bg-[#FEF3C7] lg:min-h-[34px]"
+                  >
+                    <ExternalLink className="h-3.5 w-3.5 shrink-0" />
+                    <span>Mở bằng Safari / Chrome</span>
+                  </a>
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyPageLink()}
+                    className="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-lg border border-[#F59E0B]/40 bg-white px-3 py-1.5 text-xs font-semibold text-[#92400E] transition-colors hover:bg-[#FEF3C7] lg:min-h-[34px]"
+                  >
+                    {copiedPageLink ? (
+                      <>
+                        <Check className="h-3.5 w-3.5 shrink-0 text-[#047857]" />
+                        <span>Đã sao chép</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="h-3.5 w-3.5 shrink-0" />
+                        <span>Sao chép link</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              </div>
+              {copyError ? (
+                <div
+                  role="status"
+                  onCopy={(event) => event.stopPropagation()}
+                  onCut={(event) => event.stopPropagation()}
+                  onContextMenu={(event) => event.stopPropagation()}
+                  className="select-text space-y-1.5 rounded-lg border border-[#F59E0B]/30 bg-white p-2.5 text-xs text-[#92400E]"
+                >
+                  <p>{copyError}</p>
+                  <input
+                    type="text"
+                    readOnly
+                    value={externalHandoffUrl || pageHref}
+                    aria-label="Đường dẫn trang thi để sao chép thủ công"
+                    onFocus={(event) => event.currentTarget.select()}
+                    onClick={(event) => event.currentTarget.select()}
+                    className="w-full select-all rounded-md border border-[#E4E3DD] bg-[#F8F7F4] px-2.5 py-1.5 font-mono text-xs text-[#18181B]"
+                  />
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+
+          {assetLoadError ? (
+            <div
+              role="alert"
+              className="flex flex-wrap items-center justify-between gap-2 border-b border-[#FECACA] bg-[#FEF2F2] px-3 py-2 text-xs font-medium text-[#B91C1C]"
+            >
+              <span>
+                Không thể hiển thị tài liệu PDF (liên kết có thể đã hết hạn).
+              </span>
+              {onRefreshExamAsset ? (
+                <button
+                  type="button"
+                  disabled={isRefreshingAsset}
+                  onClick={() => void onRefreshExamAsset()}
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg bg-[#B91C1C] px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#991B1B] disabled:opacity-60 sm:min-h-[34px]"
+                >
+                  {isRefreshingAsset ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <RefreshCw className="h-3.5 w-3.5" />
+                  )}
+                  <span>Tải lại đề thi</span>
+                </button>
+              ) : null}
+            </div>
+          ) : null}
+
           <iframe
             src={iframeSrc ?? undefined}
             title={`Đề thi: ${title}`}
             data-exam-pdf-frame="true"
+            onLoad={() => setAssetLoadError(false)}
+            onError={handleAssetLoadError}
             className={`min-h-0 flex-1 w-full bg-white ${
               isResizing ? "pointer-events-none" : ""
             }`}

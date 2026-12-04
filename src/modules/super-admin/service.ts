@@ -20,7 +20,7 @@ const DOMAIN_REGEX =
   /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/;
 const IPV4_REGEX = /^\d{1,3}(?:\.\d{1,3}){3}$/;
 
-const RESERVED_SLUGS = new Set([
+export const RESERVED_SLUGS = new Set([
   "www",
   "super-admin",
   "api",
@@ -31,6 +31,8 @@ const RESERVED_SLUGS = new Set([
   "complete-profile",
   "admin",
   "student",
+  "lich-hoc",
+  "trial-exams",
 ]);
 
 const DEFAULT_RESET_PASSWORD = "123456";
@@ -67,6 +69,7 @@ export interface TenantSummary {
   teachers: TenantTeacherInfo[];
   _count: {
     teachers: number;
+    assistants: number;
     students: number;
   };
 }
@@ -297,17 +300,26 @@ export async function listTenants(
     by: ["tenantId", "role"],
     where: {
       tenantId: { in: tenantIds },
-      role: { in: [UserRole.TEACHER, UserRole.STUDENT] },
+      role: { in: [UserRole.TEACHER, UserRole.ASSISTANT, UserRole.STUDENT] },
     },
     _count: { _all: true },
   });
 
-  const countMap = new Map<string, { teachers: number; students: number }>();
+  const countMap = new Map<
+    string,
+    { teachers: number; assistants: number; students: number }
+  >();
   for (const row of roleCounts) {
     if (!row.tenantId) continue;
-    const entry = countMap.get(row.tenantId) ?? { teachers: 0, students: 0 };
+    const entry = countMap.get(row.tenantId) ?? {
+      teachers: 0,
+      assistants: 0,
+      students: 0,
+    };
     if (row.role === UserRole.TEACHER) {
       entry.teachers = row._count._all;
+    } else if (row.role === UserRole.ASSISTANT) {
+      entry.assistants = row._count._all;
     } else if (row.role === UserRole.STUDENT) {
       entry.students = row._count._all;
     }
@@ -326,6 +338,7 @@ export async function listTenants(
     teachers: tenant.users,
     _count: countMap.get(tenant.id) ?? {
       teachers: tenant.users.length,
+      assistants: 0,
       students: 0,
     },
   }));
@@ -619,4 +632,302 @@ export async function resetTenantTeacherPassword(
 
     return updatedTeacher;
   });
+}
+
+export interface TenantUserItem {
+  id: string;
+  tenantId: string | null;
+  fullName: string;
+  phone: string | null;
+  schoolGrade: string | null;
+  role: UserRole;
+  isActive: boolean;
+  mustChangePassword: boolean;
+  createdAt: Date;
+}
+
+const TENANT_MANAGED_ROLES: UserRole[] = [
+  UserRole.TEACHER,
+  UserRole.ASSISTANT,
+  UserRole.STUDENT,
+];
+
+export async function listTenantUsers(
+  database: PrismaClient,
+  input: {
+    tenantId: string;
+    search?: string;
+    role?: UserRole | "ALL";
+  }
+): Promise<TenantUserItem[]> {
+  const tenantId = input.tenantId.trim();
+  const tenant = await database.tenant.findUnique({
+    where: { id: tenantId },
+    select: { id: true },
+  });
+  if (!tenant) {
+    throw new SuperAdminError(
+      "Không tìm thấy không gian giáo viên.",
+      "TENANT_NOT_FOUND",
+      404
+    );
+  }
+
+  const search = input.search?.trim();
+  const roleFilter =
+    input.role && input.role !== "ALL" && TENANT_MANAGED_ROLES.includes(input.role)
+      ? input.role
+      : { in: TENANT_MANAGED_ROLES };
+
+  return database.user.findMany({
+    where: {
+      tenantId,
+      role: roleFilter,
+      ...(search
+        ? {
+            OR: [
+              { fullName: { contains: search, mode: "insensitive" } },
+              { phone: { contains: search, mode: "insensitive" } },
+              { schoolGrade: { contains: search, mode: "insensitive" } },
+            ],
+          }
+        : {}),
+    },
+    orderBy: [{ role: "asc" }, { createdAt: "desc" }],
+    select: {
+      id: true,
+      tenantId: true,
+      fullName: true,
+      phone: true,
+      schoolGrade: true,
+      role: true,
+      isActive: true,
+      mustChangePassword: true,
+      createdAt: true,
+    },
+  });
+}
+
+export async function toggleTenantUserActive(
+  database: PrismaClient,
+  input: {
+    tenantId: string;
+    userId: string;
+    isActive: boolean;
+  }
+): Promise<TenantUserItem> {
+  const tenantId = input.tenantId.trim();
+  const userId = input.userId.trim();
+
+  const targetUser = await database.user.findUnique({
+    where: { id: userId },
+    select: { id: true, tenantId: true, role: true },
+  });
+
+  if (!targetUser || targetUser.tenantId !== tenantId) {
+    throw new SuperAdminError(
+      "Không tìm thấy tài khoản người dùng trong không gian này.",
+      "USER_NOT_FOUND",
+      404
+    );
+  }
+
+  if (targetUser.role === UserRole.SUPER_ADMIN) {
+    throw new SuperAdminError(
+      "Không thể thay đổi trạng thái tài khoản Quản trị hệ thống tại đây.",
+      "INVALID_TARGET_ROLE",
+      400
+    );
+  }
+
+  return database.$transaction(async (tx) => {
+    const updatedUser = await tx.user.update({
+      where: { id: targetUser.id },
+      data: { isActive: input.isActive },
+      select: {
+        id: true,
+        tenantId: true,
+        fullName: true,
+        phone: true,
+        schoolGrade: true,
+        role: true,
+        isActive: true,
+        mustChangePassword: true,
+        createdAt: true,
+      },
+    });
+
+    if (!input.isActive) {
+      await tx.session.deleteMany({
+        where: { userId: targetUser.id },
+      });
+    }
+
+    return updatedUser;
+  });
+}
+
+export async function resetTenantUserPassword(
+  database: PrismaClient,
+  input: {
+    tenantId: string;
+    userId: string;
+    newPassword?: string;
+  }
+): Promise<TenantUserItem> {
+  const rawPassword =
+    input.newPassword === undefined
+      ? DEFAULT_RESET_PASSWORD
+      : input.newPassword;
+  if (rawPassword.length < MIN_PASSWORD_LENGTH) {
+    throw new SuperAdminError(
+      "Mật khẩu mới phải có ít nhất 6 ký tự.",
+      "WEAK_PASSWORD",
+      400
+    );
+  }
+
+  const tenantId = input.tenantId.trim();
+  const userId = input.userId.trim();
+
+  const targetUser = await database.user.findUnique({
+    where: { id: userId },
+    select: { id: true, tenantId: true, role: true },
+  });
+
+  if (!targetUser || targetUser.tenantId !== tenantId) {
+    throw new SuperAdminError(
+      "Không tìm thấy tài khoản người dùng trong không gian này.",
+      "USER_NOT_FOUND",
+      404
+    );
+  }
+
+  if (targetUser.role === UserRole.SUPER_ADMIN) {
+    throw new SuperAdminError(
+      "Không thể đặt lại mật khẩu tài khoản Quản trị hệ thống tại đây.",
+      "INVALID_TARGET_ROLE",
+      400
+    );
+  }
+
+  const passwordHash = await hashPassword(rawPassword);
+
+  return database.$transaction(async (tx) => {
+    const updatedUser = await tx.user.update({
+      where: { id: targetUser.id },
+      data: {
+        passwordHash,
+        mustChangePassword: true,
+      },
+      select: {
+        id: true,
+        tenantId: true,
+        fullName: true,
+        phone: true,
+        schoolGrade: true,
+        role: true,
+        isActive: true,
+        mustChangePassword: true,
+        createdAt: true,
+      },
+    });
+
+    await tx.session.deleteMany({
+      where: { userId: targetUser.id },
+    });
+
+    return updatedUser;
+  });
+}
+
+export interface CreateTenantTeacherInput {
+  tenantId: string;
+  fullName: string;
+  phone: string;
+  password?: string;
+  mustChangePassword?: boolean;
+}
+
+export async function createTenantTeacher(
+  database: PrismaClient,
+  input: CreateTenantTeacherInput
+): Promise<TenantUserItem> {
+  const tenantId = input.tenantId.trim();
+  if (!tenantId) {
+    throw new SuperAdminError(
+      "Thiếu mã không gian giáo viên.",
+      "INVALID_TENANT_ID",
+      400
+    );
+  }
+
+  const tenant = await database.tenant.findUnique({
+    where: { id: tenantId },
+    select: { id: true },
+  });
+  if (!tenant) {
+    throw new SuperAdminError(
+      "Không tìm thấy không gian giáo viên.",
+      "TENANT_NOT_FOUND",
+      404
+    );
+  }
+
+  const fullName = validateNonEmptyLabel(
+    input.fullName,
+    "INVALID_TEACHER_NAME",
+    "Họ tên giáo viên phải có ít nhất 2 ký tự."
+  );
+  const phone = normalizeVnPhone(input.phone);
+
+  const rawPassword =
+    input.password === undefined ? DEFAULT_RESET_PASSWORD : input.password;
+  if (rawPassword.length < MIN_PASSWORD_LENGTH) {
+    throw new SuperAdminError(
+      "Mật khẩu giáo viên phải có ít nhất 6 ký tự.",
+      "WEAK_PASSWORD",
+      400
+    );
+  }
+
+  const mustChangePassword = input.mustChangePassword ?? true;
+  const passwordHash = await hashPassword(rawPassword);
+
+  try {
+    return await database.user.create({
+      data: {
+        tenantId: tenant.id,
+        role: UserRole.TEACHER,
+        phone,
+        passwordHash,
+        fullName,
+        mustChangePassword,
+        isActive: true,
+      },
+      select: {
+        id: true,
+        tenantId: true,
+        fullName: true,
+        phone: true,
+        schoolGrade: true,
+        role: true,
+        isActive: true,
+        mustChangePassword: true,
+        createdAt: true,
+      },
+    });
+  } catch (error) {
+    if (
+      error instanceof Prisma.PrismaClientKnownRequestError &&
+      error.code === "P2002"
+    ) {
+      throw new SuperAdminError(
+        "Số điện thoại này đã được đăng ký trong không gian giáo viên.",
+        "PHONE_CONFLICT",
+        409
+      );
+    }
+    throw error;
+  }
 }

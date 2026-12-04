@@ -47,6 +47,7 @@ export function AttendanceAdminWorkspace({
 
   const [openingSession, setOpeningSession] = useState(false);
   const [loadingSession, setLoadingSession] = useState(false);
+  const [visibleSessionsLimit, setVisibleSessionsLimit] = useState(12);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   // Monthly summary state
@@ -80,6 +81,9 @@ export function AttendanceAdminWorkspace({
     const controller = new AbortController();
     sessionsAbortRef.current = controller;
 
+    setSessions([]);
+    setActiveSession(null);
+    setVisibleSessionsLimit(12);
     setLoadingSession(true);
     setErrorMessage(null);
 
@@ -120,6 +124,7 @@ export function AttendanceAdminWorkspace({
         setSelectedDate(detailData.session.sessionDate);
       } else {
         setActiveSession(null);
+        setSelectedDate(todayVnDate);
       }
     } catch (err) {
       if (err instanceof Error && err.name === "AbortError") {
@@ -216,19 +221,27 @@ export function AttendanceAdminWorkspace({
 
   async function handleOpenSession(dateOverride?: string) {
     if (!selectedClassId || openingSession) return;
+    const targetClassId = selectedClassId;
+    const seq = ++sessionsSeqRef.current;
+    sessionsAbortRef.current?.abort();
+    const controller = new AbortController();
+    sessionsAbortRef.current = controller;
+
     setErrorMessage(null);
     setOpeningSession(true);
 
     try {
       const targetDate = dateOverride ?? selectedDate;
       const res = await fetch(
-        `/api/admin/class-groups/${selectedClassId}/sessions`,
+        `/api/admin/class-groups/${targetClassId}/sessions`,
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ sessionDate: targetDate }),
+          signal: controller.signal,
         }
       );
+      if (seq !== sessionsSeqRef.current) return;
       if (!res.ok) {
         setErrorMessage(
           await extractApiError(res, "Không thể mở buổi điểm danh.")
@@ -236,26 +249,37 @@ export function AttendanceAdminWorkspace({
         return;
       }
       const data = (await res.json()) as { session: SessionDetailDto };
+      if (seq !== sessionsSeqRef.current) return;
       setActiveSession(data.session);
       setSelectedDate(data.session.sessionDate);
       setActiveTab("rollcall");
 
       // Refresh recent sessions strip
       const listRes = await fetch(
-        `/api/admin/class-groups/${selectedClassId}/sessions`,
-        { cache: "no-store" }
+        `/api/admin/class-groups/${targetClassId}/sessions`,
+        { cache: "no-store", signal: controller.signal }
       );
+      if (seq !== sessionsSeqRef.current) return;
       if (listRes.ok) {
         const listData = (await listRes.json()) as {
           sessions: SessionSummaryDto[];
         };
+        if (seq !== sessionsSeqRef.current) return;
         setSessions(listData.sessions ?? []);
       }
     } catch (err) {
-      setErrorMessage(
-        err instanceof Error ? err.message : "Lỗi khi mở buổi điểm danh."
-      );
+      if (err instanceof Error && err.name === "AbortError") {
+        return;
+      }
+      if (seq === sessionsSeqRef.current) {
+        setErrorMessage(
+          err instanceof Error ? err.message : "Lỗi khi mở buổi điểm danh."
+        );
+      }
     } finally {
+      if (sessionsAbortRef.current === controller) {
+        sessionsAbortRef.current = null;
+      }
       setOpeningSession(false);
     }
   }
@@ -317,6 +341,32 @@ export function AttendanceAdminWorkspace({
           : item
       )
     );
+  }
+
+  async function handleDeleteSession(sessionId: string) {
+    setErrorMessage(null);
+    const res = await fetch(`/api/admin/attendance/sessions/${sessionId}`, {
+      method: "DELETE",
+    });
+    if (!res.ok) {
+      const msg = await extractApiError(
+        res,
+        "Không thể xóa buổi điểm danh này."
+      );
+      setErrorMessage(msg);
+      throw new Error(msg);
+    }
+
+    const remaining = sessions.filter((s) => s.id !== sessionId);
+    setSessions(remaining);
+    setMonthlySummary(null);
+
+    if (remaining.length > 0) {
+      await handleSelectExistingSession(remaining[0]!.id);
+    } else {
+      setActiveSession(null);
+      setSelectedDate(todayVnDate);
+    }
   }
 
   return (
@@ -438,11 +488,11 @@ export function AttendanceAdminWorkspace({
           {activeTab === "rollcall" ? (
             <div className="space-y-4">
               {sessions.length > 0 && (
-                <div className="flex items-center gap-2 overflow-x-auto pb-1">
+                <div className="flex flex-wrap items-center gap-2 pb-1">
                   <span className="shrink-0 text-xs font-medium text-[#52525B]">
                     Buổi gần đây:
                   </span>
-                  {sessions.slice(0, 12).map((s) => {
+                  {sessions.slice(0, visibleSessionsLimit).map((s) => {
                     const isCurrent = activeSession?.id === s.id;
                     return (
                       <button
@@ -464,6 +514,26 @@ export function AttendanceAdminWorkspace({
                       </button>
                     );
                   })}
+                  {sessions.length > visibleSessionsLimit && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setVisibleSessionsLimit((prev) => prev + 12)
+                      }
+                      className="inline-flex min-h-[44px] shrink-0 cursor-pointer items-center rounded-lg border border-dashed border-[#BFDBFE] bg-[#EFF6FF]/60 px-3 py-1 text-xs font-semibold text-[#1D4ED8] hover:bg-[#EFF6FF] sm:min-h-[36px]"
+                    >
+                      Xem thêm buổi cũ ({sessions.length - visibleSessionsLimit})
+                    </button>
+                  )}
+                  {visibleSessionsLimit > 12 && sessions.length > 12 && (
+                    <button
+                      type="button"
+                      onClick={() => setVisibleSessionsLimit(12)}
+                      className="inline-flex min-h-[44px] shrink-0 cursor-pointer items-center rounded-lg border border-[#E4E3DD] bg-white px-3 py-1 text-xs font-medium text-[#52525B] hover:bg-[#F2F0EA] sm:min-h-[36px]"
+                    >
+                      Thu gọn
+                    </button>
+                  )}
                 </div>
               )}
 
@@ -475,7 +545,9 @@ export function AttendanceAdminWorkspace({
               ) : activeSession ? (
                 <SessionRollCallBoard
                   session={activeSession}
+                  isTransitioning={openingSession || loadingSession}
                   onSessionUpdated={handleSessionUpdated}
+                  onDeleteSession={handleDeleteSession}
                 />
               ) : (
                 <div className="rounded-xl border border-dashed border-[#E4E3DD] bg-white px-6 py-12 text-center">

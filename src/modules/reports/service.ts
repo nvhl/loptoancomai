@@ -6,6 +6,7 @@ import {
   type PrismaClient,
 } from "@prisma/client";
 import { getMonthDateBounds } from "@/modules/attendance/dates";
+import { AttendanceValidationError } from "@/modules/attendance/domain-errors";
 import { summarizeMonthlyAttendance } from "@/modules/attendance/helpers";
 import type { StudentAnswersPayload } from "@/modules/exams/schema";
 import {
@@ -41,10 +42,44 @@ function roundTwo(val: number): number {
   return Math.round(val * 100) / 100;
 }
 
+interface PrioritizableAttempt {
+  status: AttemptStatus;
+  totalScore: number | null;
+  autoScore: number | null;
+  submittedAt: Date | null;
+  startedAt: Date;
+}
+
+function compareAttemptPriority(
+  a: PrioritizableAttempt,
+  b: PrioritizableAttempt
+): number {
+  const aGradable = a.status !== AttemptStatus.WAITING_ESSAY ? 1 : 0;
+  const bGradable = b.status !== AttemptStatus.WAITING_ESSAY ? 1 : 0;
+  if (aGradable !== bGradable) {
+    return bGradable - aGradable;
+  }
+  const aScore =
+    aGradable === 1
+      ? (a.totalScore ?? a.autoScore ?? -Infinity)
+      : (a.autoScore ?? -Infinity);
+  const bScore =
+    bGradable === 1
+      ? (b.totalScore ?? b.autoScore ?? -Infinity)
+      : (b.autoScore ?? -Infinity);
+  if (aScore !== bScore) {
+    return bScore - aScore;
+  }
+  const aTime = (a.submittedAt ?? a.startedAt).getTime();
+  const bTime = (b.submittedAt ?? b.startedAt).getTime();
+  return bTime - aTime;
+}
+
 export interface StudentProgressItemDto {
   attemptId: string;
   examId: string;
   examTitle: string;
+  classGroupId: string | null;
   classGroupName: string | null;
   status: AttemptStatus;
   autoScore: number | null;
@@ -115,6 +150,7 @@ export async function getStudentProgressReport(
       select: {
         id: true,
         examId: true,
+        classGroupId: true,
         status: true,
         autoScore: true,
         essayScore: true,
@@ -142,6 +178,7 @@ export async function getStudentProgressReport(
       attemptId: a.id,
       examId: a.examId,
       examTitle: a.exam.title,
+      classGroupId: a.classGroupId,
       classGroupName: a.classGroup?.name ?? null,
       status: a.status,
       autoScore: a.autoScore,
@@ -279,14 +316,20 @@ export async function getTeacherExamAnalytics(
     throw new ReportNotFoundError("Không tìm thấy đề thi trong không gian của bạn.");
   }
 
-  let selectedClassGroup: { id: string; name: string } | null = null;
+  let selectedClassGroup: { id: string; name: string; courseId: string } | null =
+    null;
   if (input.classGroupId?.trim()) {
     const cg = await database.classGroup.findFirst({
       where: { id: input.classGroupId.trim(), tenantId },
-      select: { id: true, name: true },
+      select: { id: true, name: true, courseId: true },
     });
     if (!cg) {
       throw new ReportNotFoundError("Không tìm thấy lớp học trong không gian của bạn.");
+    }
+    if (exam.courseId && cg.courseId !== exam.courseId) {
+      throw new ReportValidationError(
+        "Lớp học được chọn không thuộc cùng khóa học với đề thi này."
+      );
     }
     selectedClassGroup = cg;
   }
@@ -329,6 +372,7 @@ export async function getTeacherExamAnalytics(
     where: {
       examId: exam.id,
       exam: { tenantId },
+      user: { isActive: true },
       status: { in: FINISHED_STATUSES },
       ...(selectedClassGroup
         ? {
@@ -357,18 +401,22 @@ export async function getTeacherExamAnalytics(
     },
   });
 
-  // Deduplicate best finished attempt per student
+  // Deduplicate best finished attempt per student (preferring GRADED/SUBMITTED over WAITING_ESSAY)
   const bestByStudent = new Map<string, (typeof rawAttempts)[number]>();
   for (const attempt of rawAttempts) {
-    if (!bestByStudent.has(attempt.userId)) {
+    const existing = bestByStudent.get(attempt.userId);
+    if (!existing || compareAttemptPriority(attempt, existing) < 0) {
       bestByStudent.set(attempt.userId, attempt);
     }
   }
 
-  const bestAttempts = Array.from(bestByStudent.values());
+  const bestAttempts = Array.from(bestByStudent.values()).sort(
+    compareAttemptPriority
+  );
   const submittedStudentIds = new Set(bestByStudent.keys());
 
   const scores = bestAttempts
+    .filter((a) => a.status !== AttemptStatus.WAITING_ESSAY)
     .map((a) => a.totalScore ?? a.autoScore)
     .filter((s): s is number => s !== null && Number.isFinite(s));
 
@@ -596,6 +644,11 @@ export async function exportGradebookExcelBuffer(
     if (!exam) {
       throw new ReportNotFoundError("Không tìm thấy đề thi.");
     }
+    if (selectedClassGroup && exam.courseId && selectedClassGroup.courseId !== exam.courseId) {
+      throw new ReportValidationError(
+        "Lớp học được chọn không thuộc cùng khóa học với đề thi này."
+      );
+    }
     scopeTitle = `De_${exam.title}`;
     targetExams = [exam];
     inferredCourseId = inferredCourseId ?? exam.courseId;
@@ -607,9 +660,10 @@ export async function exportGradebookExcelBuffer(
         title: true,
         term: { select: { courseId: true } },
         lessons: {
+          orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
           select: {
             exams: {
-              where: { tenantId },
+              where: { tenantId, isPublished: true, isPublicTrial: false },
               orderBy: [{ createdAt: "asc" }],
               select: { id: true, title: true, totalMaxScore: true },
             },
@@ -619,6 +673,11 @@ export async function exportGradebookExcelBuffer(
     });
     if (!chapter) {
       throw new ReportNotFoundError("Không tìm thấy chương học.");
+    }
+    if (selectedClassGroup && selectedClassGroup.courseId !== chapter.term.courseId) {
+      throw new ReportValidationError(
+        "Lớp học được chọn không thuộc cùng khóa học với chương học này."
+      );
     }
     scopeTitle = `Chuong_${chapter.title}`;
     targetExams = chapter.lessons.flatMap((l) => l.exams);
@@ -634,10 +693,10 @@ export async function exportGradebookExcelBuffer(
           orderBy: [{ sortOrder: "asc" }],
           select: {
             lessons: {
-              orderBy: [{ sortOrder: "asc" }],
+              orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
               select: {
                 exams: {
-                  where: { tenantId },
+                  where: { tenantId, isPublished: true, isPublicTrial: false },
                   orderBy: [{ createdAt: "asc" }],
                   select: { id: true, title: true, totalMaxScore: true },
                 },
@@ -649,6 +708,11 @@ export async function exportGradebookExcelBuffer(
     });
     if (!term) {
       throw new ReportNotFoundError("Không tìm thấy học kỳ.");
+    }
+    if (selectedClassGroup && selectedClassGroup.courseId !== term.courseId) {
+      throw new ReportValidationError(
+        "Lớp học được chọn không thuộc cùng khóa học với học kỳ này."
+      );
     }
     scopeTitle = `HocKy_${term.title}`;
     targetExams = term.chapters.flatMap((c) =>
@@ -669,7 +733,7 @@ export async function exportGradebookExcelBuffer(
             classGroupId: selectedClassGroup.id,
             classGroup: { tenantId },
             status: EnrollmentStatus.ACTIVE,
-            user: { tenantId, role: UserRole.STUDENT },
+            user: { tenantId, role: UserRole.STUDENT, isActive: true },
           },
           orderBy: [{ user: { fullName: "asc" } }],
           select: {
@@ -682,8 +746,8 @@ export async function exportGradebookExcelBuffer(
         ? database.enrollment.findMany({
             where: {
               status: EnrollmentStatus.ACTIVE,
-              classGroup: { tenantId, courseId: inferredCourseId },
-              user: { tenantId, role: UserRole.STUDENT },
+              classGroup: { tenantId, courseId: inferredCourseId, isActive: true },
+              user: { tenantId, role: UserRole.STUDENT, isActive: true },
             },
             orderBy: [{ user: { fullName: "asc" } }],
             select: {
@@ -698,17 +762,29 @@ export async function exportGradebookExcelBuffer(
           where: {
             examId: { in: examIds },
             exam: { tenantId },
+            user: { isActive: true },
             status: { in: FINISHED_STATUSES },
+            ...(selectedClassGroup
+              ? {
+                  OR: [
+                    { classGroupId: selectedClassGroup.id },
+                    { classGroupId: null },
+                  ],
+                }
+              : {}),
           },
           orderBy: [{ totalScore: "desc" }, { submittedAt: "desc" }],
           select: {
             examId: true,
             userId: true,
+            status: true,
             autoScore: true,
             essayScore: true,
             totalScore: true,
             teacherComment: true,
             autoComment: true,
+            submittedAt: true,
+            startedAt: true,
             user: { select: { fullName: true, phone: true, schoolGrade: true } },
             classGroup: { select: { name: true } },
           },
@@ -753,17 +829,15 @@ export async function exportGradebookExcelBuffer(
     }
   }
 
-  const bestScoreByStudentExam = new Map<
+  const bestAttemptByStudentExam = new Map<
     string,
-    { score: number | null; comment: string | null }
+    (typeof attempts)[number]
   >();
   for (const att of attempts) {
     const key = `${att.userId}:${att.examId}`;
-    if (!bestScoreByStudentExam.has(key)) {
-      bestScoreByStudentExam.set(key, {
-        score: att.totalScore ?? att.autoScore,
-        comment: att.teacherComment || att.autoComment,
-      });
+    const existing = bestAttemptByStudentExam.get(key);
+    if (!existing || compareAttemptPriority(att, existing) < 0) {
+      bestAttemptByStudentExam.set(key, att);
     }
   }
 
@@ -773,33 +847,48 @@ export async function exportGradebookExcelBuffer(
     ReturnType<typeof summarizeMonthlyAttendance>
   >();
   if (input.includeAttendance) {
-    const monthBounds = input.attendanceMonth?.trim()
-      ? getMonthDateBounds(input.attendanceMonth.trim())
-      : null;
+    let monthBounds: ReturnType<typeof getMonthDateBounds> | null = null;
+    if (input.attendanceMonth?.trim()) {
+      try {
+        monthBounds = getMonthDateBounds(input.attendanceMonth.trim());
+      } catch (error) {
+        if (error instanceof AttendanceValidationError) {
+          throw new ReportValidationError(
+            error.message,
+            error.code ?? "INVALID_ATTENDANCE_MONTH"
+          );
+        }
+        throw error;
+      }
+    }
 
     const studentIds = Array.from(studentMap.keys());
+    const sessionFilter =
+      selectedClassGroup || inferredCourseId || monthBounds
+        ? {
+            ...(selectedClassGroup
+              ? { classGroupId: selectedClassGroup.id }
+              : inferredCourseId
+                ? { classGroup: { tenantId, courseId: inferredCourseId } }
+                : {}),
+            ...(monthBounds
+              ? {
+                  sessionDate: {
+                    gte: monthBounds.startDate,
+                    lt: monthBounds.endDate,
+                  },
+                }
+              : {}),
+          }
+        : undefined;
+
     const records =
       studentIds.length > 0
         ? await database.attendanceRecord.findMany({
             where: {
               tenantId,
               studentId: { in: studentIds },
-              ...(selectedClassGroup
-                ? { session: { classGroupId: selectedClassGroup.id } }
-                : {}),
-              ...(monthBounds
-                ? {
-                    session: {
-                      ...(selectedClassGroup
-                        ? { classGroupId: selectedClassGroup.id }
-                        : {}),
-                      sessionDate: {
-                        gte: monthBounds.startDate,
-                        lt: monthBounds.endDate,
-                      },
-                    },
-                  }
-                : {}),
+              ...(sessionFilter ? { session: sessionFilter } : {}),
             },
             select: { studentId: true, status: true },
           })
@@ -866,12 +955,28 @@ export async function exportGradebookExcelBuffer(
     const studentScores: number[] = [];
     let singleExamComment = "";
     targetExams.forEach((ex, examIdx) => {
-      const entry = bestScoreByStudentExam.get(`${student.id}:${ex.id}`);
-      if (entry && entry.score !== null) {
-        rowData[`exam_${examIdx}`] = roundTwo(entry.score);
-        studentScores.push(entry.score);
-        if (input.scope === "EXAM" && entry.comment) {
-          singleExamComment = entry.comment;
+      const entry = bestAttemptByStudentExam.get(`${student.id}:${ex.id}`);
+      if (!entry) {
+        rowData[`exam_${examIdx}`] = "Chưa làm";
+        return;
+      }
+      const comment = entry.teacherComment || entry.autoComment;
+      if (entry.status === AttemptStatus.WAITING_ESSAY) {
+        rowData[`exam_${examIdx}`] =
+          entry.autoScore !== null
+            ? `${roundTwo(entry.autoScore)} (Chờ chấm TL)`
+            : "Chờ chấm TL";
+        if (input.scope === "EXAM" && comment) {
+          singleExamComment = comment;
+        }
+        return;
+      }
+      const finalScore = entry.totalScore ?? entry.autoScore;
+      if (finalScore !== null) {
+        rowData[`exam_${examIdx}`] = roundTwo(finalScore);
+        studentScores.push(finalScore);
+        if (input.scope === "EXAM" && comment) {
+          singleExamComment = comment;
         }
       } else {
         rowData[`exam_${examIdx}`] = "Chưa làm";

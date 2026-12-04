@@ -56,7 +56,7 @@ test.describe("QA E2E Harness Smoke", () => {
       .getByLabel("Số điện thoại")
       .fill(runtime.seed.tenantA.teacher.phone);
     await page
-      .getByLabel("Mật khẩu")
+      .getByRole("textbox", { name: "Mật khẩu" })
       .fill(runtime.seed.tenantA.teacher.password);
     await page.getByRole("button", { name: "Đăng nhập" }).click();
 

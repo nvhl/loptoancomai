@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import type { ExamMode } from "@prisma/client";
 import {
   AlertTriangle,
   Camera,
@@ -9,6 +10,8 @@ import {
   Clock,
   ImagePlus,
   Loader2,
+  Lock,
+  RotateCcw,
   Send,
   Trash2,
   X,
@@ -16,21 +19,27 @@ import {
 } from "lucide-react";
 import { compressEssayImageToWebP } from "@/lib/image-compress";
 import {
+  type AutoTransitionKind,
   type EssayPhotoUrlClientDto,
   extractExamApiError,
   formatCountdownMs,
+  formatEssayUploadErrorMessage,
+  getEssayPhase1HelperCopy,
+  resolveExamSubmitButtonLabel,
+  shouldRetryAssetOnError,
 } from "@/app/(student)/student/exams/[examId]/_components/types";
 
 export const MAX_ESSAY_PHOTOS = 10;
 
 const CAMERA_EXEMPTION_MS = 90_000;
-const FOCUS_CANCEL_GRACE_MS = 600;
+export const FOCUS_CANCEL_GRACE_MS = 3_000;
 
 interface EssayPhotoLightboxProps {
   photos: EssayPhotoUrlClientDto[];
   activeIndex: number | null;
   onChangeIndex: (nextIndex: number) => void;
   onClose: () => void;
+  onImageError?: () => void;
   titlePrefix?: string;
 }
 
@@ -39,6 +48,7 @@ export function EssayPhotoLightbox({
   activeIndex,
   onChangeIndex,
   onClose,
+  onImageError,
   titlePrefix = "Ảnh bài làm",
 }: EssayPhotoLightboxProps) {
   const closeButtonRef = useRef<HTMLButtonElement | null>(null);
@@ -146,6 +156,7 @@ export function EssayPhotoLightbox({
         <img
           src={currentPhoto.url}
           alt={`${titlePrefix} ${activeIndex + 1}`}
+          onError={() => onImageError?.()}
           className="max-h-[82vh] max-w-full rounded-lg border border-white/15 bg-[#18181B] object-contain"
         />
       </div>
@@ -156,15 +167,29 @@ export function EssayPhotoLightbox({
 export interface EssayPhotoUploaderProps {
   attemptId: string;
   status: "IN_PROGRESS" | "MCQ_LOCKED_UPLOADING_ESSAY";
+  mode?: ExamMode;
+  hasPhase2Grace?: boolean;
   photos: EssayPhotoUrlClientDto[];
   isSubmitting: boolean;
   isAutoTransitioning: boolean;
+  autoTransitionKind?: AutoTransitionKind;
   remainingMs: number | null;
+  canManualLockMcq?: boolean;
+  onRequestManualLockMcq?: () => void;
   onPhotosChange: (nextPhotos: EssayPhotoUrlClientDto[]) => void;
+  onRefreshPhotoUrls?: () => Promise<boolean | void> | void;
   onBeginCameraExemption: (durationMs?: number) => void;
   onEndCameraExemption: () => void;
   onUploadingStateChange: (isUploading: boolean) => void;
   onRequestSubmit: () => void;
+}
+
+interface FailedEssayUploadItem {
+  id: string;
+  file: File;
+  fileName: string;
+  errorMessage: string;
+  previewUrl: string | null;
 }
 
 interface UploadProgressState {
@@ -207,11 +232,17 @@ function isSupportedClientImageCandidate(file: File): boolean {
 export function EssayPhotoUploader({
   attemptId,
   status,
+  mode = "TIMED_EXAM",
+  hasPhase2Grace = true,
   photos,
   isSubmitting,
   isAutoTransitioning,
+  autoTransitionKind = null,
   remainingMs,
+  canManualLockMcq = false,
+  onRequestManualLockMcq,
   onPhotosChange,
+  onRefreshPhotoUrls,
   onBeginCameraExemption,
   onEndCameraExemption,
   onUploadingStateChange,
@@ -223,7 +254,14 @@ export function EssayPhotoUploader({
   const [deletingKey, setDeletingKey] = useState<string | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [uploadNotice, setUploadNotice] = useState<string | null>(null);
+  const [failedUploads, setFailedUploads] = useState<FailedEssayUploadItem[]>(
+    []
+  );
+  const [retryingFailedId, setRetryingFailedId] = useState<string | null>(null);
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
+  const [photoLoadError, setPhotoLoadError] = useState(false);
+  const [isRefreshingPhotos, setIsRefreshingPhotos] = useState(false);
+  const lastPhotoErrorRetryAtRef = useRef<number | null>(null);
 
   const cameraInputRef = useRef<HTMLInputElement | null>(null);
   const galleryInputRef = useRef<HTMLInputElement | null>(null);
@@ -233,6 +271,8 @@ export function EssayPhotoUploader({
   const activeMutationCountRef = useRef(0);
   const mutationQueueRef = useRef<Promise<void>>(Promise.resolve());
   const mountedRef = useRef(true);
+  const failedUploadsRef = useRef<FailedEssayUploadItem[]>([]);
+  failedUploadsRef.current = failedUploads;
 
   const attemptIdRef = useRef(attemptId);
   attemptIdRef.current = attemptId;
@@ -267,7 +307,30 @@ export function EssayPhotoUploader({
         setIsUploading(false);
         setUploadProgress(null);
         setDeletingKey(null);
+        setRetryingFailedId(null);
       }
+    }
+  };
+
+  const revokePreviewUrl = (url: string | null) => {
+    if (!url || typeof URL === "undefined" || typeof URL.revokeObjectURL !== "function") {
+      return;
+    }
+    try {
+      URL.revokeObjectURL(url);
+    } catch {
+      // Ignore revoke errors
+    }
+  };
+
+  const createSafePreviewUrl = (file: File): string | null => {
+    if (typeof URL === "undefined" || typeof URL.createObjectURL !== "function") {
+      return null;
+    }
+    try {
+      return URL.createObjectURL(file);
+    } catch {
+      return null;
     }
   };
 
@@ -284,8 +347,62 @@ export function EssayPhotoUploader({
       mountedRef.current = false;
       activeMutationCountRef.current = 0;
       onUploadingStateChangeRef.current(false);
+      for (const item of failedUploadsRef.current) {
+        revokePreviewUrl(item.previewUrl);
+      }
     };
   }, []);
+
+  useEffect(() => {
+    setFailedUploads((prev) => {
+      for (const item of prev) {
+        revokePreviewUrl(item.previewUrl);
+      }
+      return [];
+    });
+    setUploadError(null);
+    setUploadNotice(null);
+    setRetryingFailedId(null);
+  }, [attemptId]);
+
+  useEffect(() => {
+    setPhotoLoadError(false);
+  }, [photos, attemptId]);
+
+  const handleRefreshPhotos = async () => {
+    if (!onRefreshPhotoUrls || isRefreshingPhotos) {
+      return;
+    }
+    setIsRefreshingPhotos(true);
+    try {
+      await onRefreshPhotoUrls();
+      if (mountedRef.current) {
+        setPhotoLoadError(false);
+      }
+    } finally {
+      if (mountedRef.current) {
+        setIsRefreshingPhotos(false);
+      }
+    }
+  };
+
+  const handlePhotoThumbnailError = () => {
+    if (!mountedRef.current) {
+      return;
+    }
+    setPhotoLoadError(true);
+    const nowMs = Date.now();
+    if (
+      onRefreshPhotoUrls &&
+      shouldRetryAssetOnError({
+        lastErrorRetryAtMs: lastPhotoErrorRetryAtRef.current,
+        nowMs,
+      })
+    ) {
+      lastPhotoErrorRetryAtRef.current = nowMs;
+      void handleRefreshPhotos();
+    }
+  };
 
   useEffect(() => {
     setLightboxIndex((prev) => {
@@ -315,12 +432,16 @@ export function EssayPhotoUploader({
         return;
       }
       if (document.visibilityState !== "visible") {
+        clearFocusCancelTimer();
         return;
       }
       clearFocusCancelTimer();
       focusCancelTimerRef.current = window.setTimeout(() => {
         focusCancelTimerRef.current = null;
-        if (!awaitingFilePickerRef.current) {
+        if (
+          !awaitingFilePickerRef.current ||
+          document.visibilityState !== "visible"
+        ) {
           return;
         }
         awaitingFilePickerRef.current = false;
@@ -347,7 +468,7 @@ export function EssayPhotoUploader({
   }, []);
 
   const isPhase2 = status === "MCQ_LOCKED_UPLOADING_ESSAY";
-  const isBusy = isUploading || deletingKey !== null;
+  const isBusy = isUploading || deletingKey !== null || retryingFailedId !== null;
   const isAtMaxPhotos = photos.length >= MAX_ESSAY_PHOTOS;
   const triggersDisabled =
     isSubmitting || isAutoTransitioning || isBusy || isAtMaxPhotos;
@@ -356,6 +477,112 @@ export function EssayPhotoUploader({
     mutationQueueRef.current = mutationQueueRef.current
       .catch(() => undefined)
       .then(task);
+  }
+
+  async function uploadSingleEssayFile(
+    file: File,
+    targetAttemptId: string,
+    stepNumber: number,
+    totalSteps: number
+  ): Promise<boolean> {
+    setUploadProgress({
+      current: stepNumber,
+      total: totalSteps,
+      label: "Đang nén ảnh",
+    });
+    const compressedBlob = await compressEssayImageToWebP(file);
+    if (!mountedRef.current || attemptIdRef.current !== targetAttemptId) {
+      return false;
+    }
+
+    const contentType = normalizeUploadMimeType(compressedBlob.type);
+
+    setUploadProgress({
+      current: stepNumber,
+      total: totalSteps,
+      label: "Đang tải lên",
+    });
+    const presignResponse = await fetch("/api/storage/presign", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      cache: "no-store",
+      body: JSON.stringify({
+        purpose: "ESSAY_PHOTO",
+        contentType,
+        contentLength: compressedBlob.size,
+      }),
+    });
+
+    if (!presignResponse.ok) {
+      const err = await extractExamApiError(
+        presignResponse,
+        "Không thể tạo liên kết tải ảnh lên máy chủ."
+      );
+      throw new Error(err.message);
+    }
+
+    const presignData = (await presignResponse.json()) as PresignResponseDto;
+
+    const putResponse = await fetch(presignData.uploadUrl, {
+      method: "PUT",
+      headers: {
+        "Content-Type": contentType,
+      },
+      body: compressedBlob,
+    });
+
+    if (!putResponse.ok) {
+      throw new Error(
+        "Tải ảnh lên kho lưu trữ không thành công. Vui lòng kiểm tra kết nối mạng."
+      );
+    }
+
+    if (!mountedRef.current || attemptIdRef.current !== targetAttemptId) {
+      return false;
+    }
+
+    setUploadProgress({
+      current: stepNumber,
+      total: totalSteps,
+      label: "Đang lưu vào bài làm",
+    });
+    const currentKeys = photosRef.current.map((item) => item.key);
+    if (currentKeys.length >= MAX_ESSAY_PHOTOS) {
+      throw new Error(
+        `Chỉ được đính kèm tối đa ${MAX_ESSAY_PHOTOS} ảnh bài làm tự luận.`
+      );
+    }
+
+    const nextKeys = currentKeys.includes(presignData.key)
+      ? currentKeys
+      : [...currentKeys, presignData.key];
+
+    const saveResponse = await fetch(
+      `/api/student/attempts/${targetAttemptId}/essays`,
+      {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        cache: "no-store",
+        body: JSON.stringify({ photoKeys: nextKeys }),
+      }
+    );
+
+    if (!saveResponse.ok) {
+      const err = await extractExamApiError(
+        saveResponse,
+        "Không thể lưu ảnh vào bài làm. Vui lòng thử lại."
+      );
+      throw new Error(err.message);
+    }
+
+    const savedData = (await saveResponse.json()) as SaveEssayPhotosResponseDto;
+    if (!mountedRef.current || attemptIdRef.current !== targetAttemptId) {
+      return false;
+    }
+
+    photosRef.current = savedData.photoUrls;
+    onPhotosChangeRef.current(savedData.photoUrls);
+    return true;
   }
 
   function handleOpenPicker(inputEl: HTMLInputElement | null) {
@@ -396,7 +623,7 @@ export function EssayPhotoUploader({
     const validImages = rawFiles.filter(isSupportedClientImageCandidate);
     if (validImages.length === 0) {
       setUploadError(
-        "Chỉ chấp nhận tệp hình ảnh (JPG, PNG, WebP, HEIC). Vui lòng chọn ảnh bài làm."
+        "Chỉ chấp nhận tệp hình ảnh (JPG, PNG, WebP). Nếu dùng iPhone, vui lòng chụp trực tiếp hoặc chọn ảnh định dạng JPG."
       );
       return;
     }
@@ -434,6 +661,7 @@ export function EssayPhotoUploader({
 
     enqueuePhotoMutation(async () => {
       let uploadedCount = 0;
+      const failedItemsBatch: FailedEssayUploadItem[] = [];
       try {
         for (let idx = 0; idx < filesToUpload.length; idx += 1) {
           if (!mountedRef.current || attemptIdRef.current !== targetAttemptId) {
@@ -452,114 +680,15 @@ export function EssayPhotoUploader({
           const totalSteps = filesToUpload.length;
 
           try {
-            setUploadProgress({
-              current: stepNumber,
-              total: totalSteps,
-              label: "Đang nén ảnh",
-            });
-            const compressedBlob = await compressEssayImageToWebP(file);
-            if (
-              !mountedRef.current ||
-              attemptIdRef.current !== targetAttemptId
-            ) {
-              return;
-            }
-
-            const contentType = normalizeUploadMimeType(compressedBlob.type);
-
-            setUploadProgress({
-              current: stepNumber,
-              total: totalSteps,
-              label: "Đang tải lên",
-            });
-            const presignResponse = await fetch("/api/storage/presign", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              cache: "no-store",
-              body: JSON.stringify({
-                purpose: "ESSAY_PHOTO",
-                contentType,
-                contentLength: compressedBlob.size,
-              }),
-            });
-
-            if (!presignResponse.ok) {
-              const err = await extractExamApiError(
-                presignResponse,
-                "Không thể tạo liên kết tải ảnh lên máy chủ."
-              );
-              throw new Error(err.message);
-            }
-
-            const presignData =
-              (await presignResponse.json()) as PresignResponseDto;
-
-            const putResponse = await fetch(presignData.uploadUrl, {
-              method: "PUT",
-              headers: {
-                "Content-Type": contentType,
-              },
-              body: compressedBlob,
-            });
-
-            if (!putResponse.ok) {
-              throw new Error(
-                "Tải ảnh lên kho lưu trữ không thành công. Vui lòng kiểm tra kết nối mạng."
-              );
-            }
-
-            if (
-              !mountedRef.current ||
-              attemptIdRef.current !== targetAttemptId
-            ) {
-              return;
-            }
-
-            setUploadProgress({
-              current: stepNumber,
-              total: totalSteps,
-              label: "Đang lưu vào bài làm",
-            });
-            const currentKeys = photosRef.current.map((item) => item.key);
-            if (currentKeys.length >= MAX_ESSAY_PHOTOS) {
-              throw new Error(
-                `Chỉ được đính kèm tối đa ${MAX_ESSAY_PHOTOS} ảnh bài làm tự luận.`
-              );
-            }
-
-            const nextKeys = currentKeys.includes(presignData.key)
-              ? currentKeys
-              : [...currentKeys, presignData.key];
-
-            const saveResponse = await fetch(
-              `/api/student/attempts/${targetAttemptId}/essays`,
-              {
-                method: "PUT",
-                headers: { "Content-Type": "application/json" },
-                cache: "no-store",
-                body: JSON.stringify({ photoKeys: nextKeys }),
-              }
+            const ok = await uploadSingleEssayFile(
+              file,
+              targetAttemptId,
+              stepNumber,
+              totalSteps
             );
-
-            if (!saveResponse.ok) {
-              const err = await extractExamApiError(
-                saveResponse,
-                "Không thể lưu ảnh vào bài làm. Vui lòng thử lại."
-              );
-              throw new Error(err.message);
-            }
-
-            const savedData =
-              (await saveResponse.json()) as SaveEssayPhotosResponseDto;
-            if (
-              !mountedRef.current ||
-              attemptIdRef.current !== targetAttemptId
-            ) {
+            if (!ok) {
               return;
             }
-
-            photosRef.current = savedData.photoUrls;
-            onPhotosChangeRef.current(savedData.photoUrls);
             uploadedCount += 1;
           } catch (error) {
             if (
@@ -568,23 +697,105 @@ export function EssayPhotoUploader({
             ) {
               return;
             }
-            const message =
-              error instanceof Error && error.message
-                ? error.message
-                : "Không thể tải ảnh lên. Vui lòng thử lại.";
-            if (uploadedCount > 0) {
-              setUploadError(
-                `Đã lưu ${uploadedCount} ảnh trước đó. Ảnh thứ ${stepNumber} chưa tải được: ${message}`
-              );
-            } else {
-              setUploadError(message);
-            }
-            break;
+            const errorMessage = formatEssayUploadErrorMessage(file, error);
+            failedItemsBatch.push({
+              id: `${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 7)}`,
+              file,
+              fileName: file.name?.trim() || `Ảnh ${stepNumber}`,
+              errorMessage,
+              previewUrl: createSafePreviewUrl(file),
+            });
+          }
+        }
+
+        if (
+          mountedRef.current &&
+          attemptIdRef.current === targetAttemptId &&
+          failedItemsBatch.length > 0
+        ) {
+          setFailedUploads((prev) => [...prev, ...failedItemsBatch]);
+          if (failedItemsBatch.length === 1 && uploadedCount === 0) {
+            setUploadError(failedItemsBatch[0]!.errorMessage);
+          } else {
+            setUploadError(
+              `Đã lưu ${uploadedCount} ảnh. Có ${failedItemsBatch.length} ảnh chưa tải lên được, bạn có thể bấm Thử lại từng ảnh bên dưới.`
+            );
           }
         }
       } finally {
         endMutation();
       }
+    });
+  }
+
+  function handleRetryFailedUpload(failedId: string) {
+    if (
+      isSubmitting ||
+      isAutoTransitioning ||
+      isBusy ||
+      isAtMaxPhotos ||
+      activeMutationCountRef.current > 0
+    ) {
+      return;
+    }
+
+    const item = failedUploads.find((entry) => entry.id === failedId);
+    if (!item) {
+      return;
+    }
+
+    const targetAttemptId = attemptId;
+    setUploadError(null);
+    setUploadNotice(null);
+    beginMutation();
+    setIsUploading(true);
+    setRetryingFailedId(failedId);
+    setUploadProgress({
+      current: 1,
+      total: 1,
+      label: "Đang thử tải lại",
+    });
+
+    enqueuePhotoMutation(async () => {
+      try {
+        if (!mountedRef.current || attemptIdRef.current !== targetAttemptId) {
+          return;
+        }
+        const ok = await uploadSingleEssayFile(
+          item.file,
+          targetAttemptId,
+          1,
+          1
+        );
+        if (!ok || !mountedRef.current || attemptIdRef.current !== targetAttemptId) {
+          return;
+        }
+        revokePreviewUrl(item.previewUrl);
+        setFailedUploads((prev) => prev.filter((entry) => entry.id !== failedId));
+      } catch (error) {
+        if (!mountedRef.current || attemptIdRef.current !== targetAttemptId) {
+          return;
+        }
+        const errorMessage = formatEssayUploadErrorMessage(item.file, error);
+        setFailedUploads((prev) =>
+          prev.map((entry) =>
+            entry.id === failedId ? { ...entry, errorMessage } : entry
+          )
+        );
+        setUploadError(errorMessage);
+      } finally {
+        endMutation();
+      }
+    });
+  }
+
+  function handleDismissFailedUpload(failedId: string) {
+    setFailedUploads((prev) => {
+      const target = prev.find((entry) => entry.id === failedId);
+      if (target) {
+        revokePreviewUrl(target.previewUrl);
+      }
+      return prev.filter((entry) => entry.id !== failedId);
     });
   }
 
@@ -678,8 +889,19 @@ export function EssayPhotoUploader({
           </p>
         </div>
       ) : (
-        <div className="rounded-lg border border-[#E4E3DD] bg-[#F8F7F4] px-3.5 py-2.5 text-xs leading-relaxed text-[#52525B]">
-          Bạn có thể chụp và tải ảnh bài làm Tự luận ngay khi làm xong, hoặc tải bổ sung ở pha bù giờ sau khi khóa Trắc nghiệm.
+        <div className="space-y-2.5 rounded-lg border border-[#E4E3DD] bg-[#F8F7F4] px-3.5 py-2.5 text-xs leading-relaxed text-[#52525B]">
+          <p>{getEssayPhase1HelperCopy({ mode, hasPhase2Grace })}</p>
+          {canManualLockMcq && onRequestManualLockMcq ? (
+            <button
+              type="button"
+              disabled={isSubmitting || isAutoTransitioning || isBusy}
+              onClick={onRequestManualLockMcq}
+              className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg border border-[#F59E0B] bg-[#FFFBEB] px-3.5 py-2 text-xs font-semibold text-[#92400E] transition-colors duration-150 hover:bg-[#FEF3C7] disabled:cursor-not-allowed disabled:opacity-60 sm:min-h-[36px] sm:w-auto"
+            >
+              <Lock className="h-3.5 w-3.5 shrink-0" />
+              <span>Khóa Trắc nghiệm &amp; Chuyển sang chụp Tự luận</span>
+            </button>
+          ) : null}
         </div>
       )}
 
@@ -773,6 +995,102 @@ export function EssayPhotoUploader({
         </div>
       ) : null}
 
+      {failedUploads.length > 0 ? (
+        <div className="space-y-2 rounded-lg border border-[#FECACA] bg-[#FEF2F2]/60 p-3">
+          <p className="text-xs font-semibold text-[#B91C1C]">
+            Ảnh tải lên chưa thành công ({failedUploads.length})
+          </p>
+          <div className="space-y-2">
+            {failedUploads.map((item) => {
+              const isRetryingThis = retryingFailedId === item.id;
+              const retryDisabled =
+                isSubmitting || isAutoTransitioning || isBusy || isAtMaxPhotos;
+              return (
+                <div
+                  key={item.id}
+                  className="flex flex-col gap-2 rounded-lg border border-[#FECACA] bg-white p-2.5 sm:flex-row sm:items-center sm:justify-between"
+                >
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    {item.previewUrl ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={item.previewUrl}
+                        alt={item.fileName}
+                        className="h-11 w-11 shrink-0 rounded-md border border-[#E4E3DD] object-cover"
+                      />
+                    ) : (
+                      <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-md border border-[#E4E3DD] bg-[#F8F7F4] text-[#52525B]">
+                        <ImagePlus className="h-4 w-4" />
+                      </div>
+                    )}
+                    <div className="min-w-0">
+                      <p className="truncate text-xs font-semibold text-[#18181B]">
+                        {item.fileName}
+                      </p>
+                      <p className="text-xs text-[#B91C1C]">
+                        {item.errorMessage}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex shrink-0 items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={retryDisabled}
+                      onClick={() => handleRetryFailedUpload(item.id)}
+                      className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg bg-[#1D4ED8] px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#1E40AF] disabled:cursor-not-allowed disabled:opacity-55 sm:min-h-[36px]"
+                    >
+                      {isRetryingThis ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <RotateCcw className="h-3.5 w-3.5" />
+                      )}
+                      <span>{isRetryingThis ? "Đang thử lại..." : "Thử lại"}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={isRetryingThis}
+                      onClick={() => handleDismissFailedUpload(item.id)}
+                      aria-label={`Bỏ qua ảnh lỗi ${item.fileName}`}
+                      className="inline-flex min-h-[44px] items-center justify-center rounded-lg border border-[#E4E3DD] bg-white px-2.5 py-1.5 text-xs font-medium text-[#52525B] transition-colors hover:bg-[#F2F0EA] disabled:opacity-50 sm:min-h-[36px]"
+                    >
+                      Bỏ qua
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      ) : null}
+
+      {photoLoadError && photos.length > 0 ? (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#FDE68A] bg-[#FFFBEB] px-3.5 py-2.5 text-xs font-medium text-[#92400E]"
+        >
+          <span>
+            Liên kết xem ảnh bài làm có thể đã hết hạn hoặc gián đoạn mạng.
+          </span>
+          {onRefreshPhotoUrls ? (
+            <button
+              type="button"
+              disabled={isRefreshingPhotos}
+              onClick={() => void handleRefreshPhotos()}
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-[#F59E0B]/40 bg-white px-3 py-1.5 text-xs font-semibold text-[#92400E] transition-colors hover:bg-[#FEF3C7] disabled:opacity-60 sm:min-h-[34px]"
+            >
+              {isRefreshingPhotos ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <RotateCcw className="h-3.5 w-3.5" />
+              )}
+              <span>{isRefreshingPhotos ? "Đang làm mới..." : "Làm mới ảnh"}</span>
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+
       {photos.length === 0 ? (
         <div className="rounded-lg border border-dashed border-[#E4E3DD] bg-[#F8F7F4] px-4 py-4 text-center text-xs leading-relaxed text-[#52525B]">
           Chưa có ảnh bài tự luận nào. Hãy đặt giấy nơi đủ sáng, chụp thẳng trang bài và kiểm tra ảnh rõ chữ trước khi nộp.
@@ -800,6 +1118,7 @@ export function EssayPhotoUploader({
                     src={photo.url}
                     alt={`Ảnh bài tự luận ${index + 1}`}
                     loading="lazy"
+                    onError={handlePhotoThumbnailError}
                     className="h-full w-full object-cover transition-transform duration-150 group-hover:scale-[1.02]"
                   />
                   <span className="pointer-events-none absolute right-2 bottom-2 inline-flex h-7 w-7 items-center justify-center rounded-md bg-[#18181B]/70 text-white opacity-90">
@@ -853,15 +1172,16 @@ export function EssayPhotoUploader({
               <Send className="h-4 w-4" />
             )}
             <span>
-              {isUploading
-                ? "Đang tải ảnh lên, vui lòng đợi..."
-                : deletingKey !== null
-                  ? "Đang xóa ảnh, vui lòng đợi..."
-                  : isAutoTransitioning
-                    ? "Đang chuyển pha..."
-                    : isSubmitting
-                      ? "Đang hoàn tất nộp bài..."
-                      : "Hoàn tất nộp bài"}
+              {deletingKey !== null
+                ? "Đang xóa ảnh, vui lòng đợi..."
+                : resolveExamSubmitButtonLabel({
+                    isAutoTransitioning,
+                    autoTransitionKind,
+                    isSubmitting,
+                    isPhase2Essay: true,
+                    isUploadingEssay: isUploading,
+                    variant: "phase2_footer",
+                  })}
             </span>
           </button>
         </div>
@@ -872,6 +1192,7 @@ export function EssayPhotoUploader({
         activeIndex={lightboxIndex}
         onChangeIndex={setLightboxIndex}
         onClose={() => setLightboxIndex(null)}
+        onImageError={handlePhotoThumbnailError}
         titlePrefix="Ảnh bài tự luận"
       />
     </div>

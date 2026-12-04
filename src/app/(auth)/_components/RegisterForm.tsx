@@ -5,13 +5,23 @@ import { useRouter } from "next/navigation";
 import {
   AlertCircle,
   BookOpen,
+  KeyRound,
   Loader2,
   Lock,
   Phone,
   User,
 } from "lucide-react";
+import { PasswordInput } from "./PasswordInput";
 
-export function RegisterForm() {
+interface RegisterFormProps {
+  initialJoinCode?: string | null;
+  nextPath?: string | null;
+}
+
+export function RegisterForm({
+  initialJoinCode = null,
+  nextPath = null,
+}: RegisterFormProps) {
   const router = useRouter();
   const [fullName, setFullName] = useState("");
   const [phone, setPhone] = useState("");
@@ -39,6 +49,8 @@ export function RegisterForm() {
           phone,
           schoolGrade: schoolGrade.trim() || undefined,
           password,
+          ...(initialJoinCode ? { joinCode: initialJoinCode } : {}),
+          ...(nextPath ? { next: nextPath } : {}),
         }),
       });
       const data = (await response.json()) as {
@@ -62,6 +74,22 @@ export function RegisterForm() {
 
   return (
     <form onSubmit={handleSubmit} className="space-y-4">
+      {initialJoinCode ? (
+        <div className="flex items-start gap-2.5 rounded-xl border border-blue-200 bg-blue-50/70 px-3.5 py-2.5 text-xs text-slate-700">
+          <KeyRound
+            className="mt-0.5 h-4 w-4 shrink-0 text-blue-600"
+            aria-hidden="true"
+          />
+          <span>
+            Mã lớp đã chọn:{" "}
+            <strong className="font-mono text-blue-800">
+              {initialJoinCode}
+            </strong>{" "}
+            — Sẽ tự động điền sẵn sau khi tạo tài khoản.
+          </span>
+        </div>
+      ) : null}
+
       {error ? (
         <div
           role="alert"
@@ -91,7 +119,7 @@ export function RegisterForm() {
             value={fullName}
             onChange={(e) => setFullName(e.target.value)}
             placeholder="Nguyễn Văn An"
-            className="w-full rounded-xl border border-slate-300 bg-white py-2.5 pl-9 pr-3.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+            className="min-h-[44px] w-full rounded-xl border border-slate-300 bg-white py-2.5 pl-9 pr-3.5 text-sm text-slate-900 placeholder:text-slate-500 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
           />
         </div>
       </div>
@@ -115,11 +143,12 @@ export function RegisterForm() {
             value={phone}
             onChange={(e) => setPhone(e.target.value)}
             placeholder="0912 345 678"
-            className="w-full rounded-xl border border-slate-300 bg-white py-2.5 pl-9 pr-3.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+            className="min-h-[44px] w-full rounded-xl border border-slate-300 bg-white py-2.5 pl-9 pr-3.5 text-sm text-slate-900 placeholder:text-slate-500 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
           />
         </div>
         <p className="mt-1 text-xs text-slate-500">
-          Dùng chung SĐT phụ huynh nếu học sinh chưa có điện thoại riêng để nhận báo vắng và phiếu điểm Zalo.
+          Dùng chung SĐT phụ huynh nếu học sinh chưa có điện thoại riêng để nhận
+          báo vắng và phiếu điểm Zalo.
         </p>
       </div>
 
@@ -142,7 +171,7 @@ export function RegisterForm() {
             value={schoolGrade}
             onChange={(e) => setSchoolGrade(e.target.value)}
             placeholder="VD: 12A1 - THPT Chu Văn An"
-            className="w-full rounded-xl border border-slate-300 bg-white py-2.5 pl-9 pr-3.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+            className="min-h-[44px] w-full rounded-xl border border-slate-300 bg-white py-2.5 pl-9 pr-3.5 text-sm text-slate-900 placeholder:text-slate-500 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
           />
         </div>
       </div>
@@ -154,21 +183,17 @@ export function RegisterForm() {
         >
           Mật khẩu <span className="text-red-500">*</span>
         </label>
-        <div className="relative">
-          <Lock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-          <input
-            id="register-password"
-            name="password"
-            type="password"
-            autoComplete="new-password"
-            required
-            minLength={6}
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            placeholder="Ít nhất 6 ký tự"
-            className="w-full rounded-xl border border-slate-300 bg-white py-2.5 pl-9 pr-3.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
-          />
-        </div>
+        <PasswordInput
+          id="register-password"
+          name="password"
+          autoComplete="new-password"
+          required
+          minLength={6}
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          placeholder="Ít nhất 6 ký tự"
+          leadingIcon={<Lock className="h-4 w-4" />}
+        />
       </div>
 
       <button

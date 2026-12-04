@@ -138,6 +138,16 @@ describe("exams/auto-comment", () => {
 
     expect(waitingComment).toContain("Phần I–III");
     expect(waitingComment).toContain("đã nộp 2 ảnh");
+    expect(waitingComment).toContain("giáo viên");
+    expect(waitingComment).not.toContain("cô");
+
+    const waitingNoPhotoComment = generateExamAutoComment({
+      status: AttemptStatus.WAITING_ESSAY,
+      breakdown: waitingBreakdown,
+      essayPhotoCount: 0,
+    });
+    expect(waitingNoPhotoComment).toContain("giáo viên");
+    expect(waitingNoPhotoComment).not.toContain("cô");
 
     const gradedBreakdown = computeExamPartBreakdown({
       questionsSchema: fullSchema,

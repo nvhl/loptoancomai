@@ -17,13 +17,18 @@ export const dynamic = "force-dynamic";
 
 export default async function StudentClassCoursePage(context: {
   params: Promise<{ classGroupId: string }>;
-  searchParams: Promise<{ lessonId?: string }>;
+  searchParams: Promise<{ lessonId?: string | string[] }>;
 }) {
-  const [{ classGroupId }, { lessonId }] = await Promise.all([
+  const [{ classGroupId }, query] = await Promise.all([
     context.params,
     context.searchParams,
   ]);
-  const { tenant, session } = await requireActiveTenantShell("/student");
+  const rawLessonId = Array.isArray(query.lessonId)
+    ? query.lessonId[0]
+    : query.lessonId;
+  const lessonId = rawLessonId?.trim() || null;
+  const { tenant, isCookieTenant, session } =
+    await requireActiveTenantShell("/student");
 
   let curriculum: Awaited<ReturnType<typeof getStudentCourseCurriculum>>;
   try {
@@ -143,7 +148,9 @@ export default async function StudentClassCoursePage(context: {
   return (
     <StudentCourseViewer
       curriculum={dto}
-      initialLessonId={typeof lessonId === "string" ? lessonId : null}
+      initialLessonId={lessonId}
+      tenantSlug={tenant.slug}
+      isCookieTenant={isCookieTenant}
     />
   );
 }

@@ -1,11 +1,16 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import ExcelJS from "exceljs";
-import { EnrollmentStatus, UserRole } from "@prisma/client";
+import {
+  BankRoutingMode,
+  BillingMode,
+  EnrollmentStatus,
+  UserRole,
+} from "@prisma/client";
 import { db } from "@/lib/db";
 import { getTenantSessionCookieName } from "@/modules/auth/cookies";
 import { hashPassword, verifyPassword } from "@/modules/auth/password";
 import { createSession, validateSessionToken } from "@/modules/auth/session";
-import { createClassGroup, createCourse } from "@/modules/courses/service";
+import { createClassGroup, createCourse, updateClassGroup } from "@/modules/courses/service";
 import {
   addLessonDocument,
   addLessonVideo,
@@ -13,18 +18,24 @@ import {
   createLesson,
   createTerm,
 } from "@/modules/courses/curriculum";
+import * as r2Module from "@/modules/storage/r2";
+import { createBankAccount } from "@/modules/tuition/bank-routing";
 
 import {
   GET as coursesGet,
   POST as coursesPost,
 } from "@/app/api/admin/courses/route";
 import {
+  DELETE as courseDelete,
   GET as courseDetailGet,
   PATCH as coursePatch,
 } from "@/app/api/admin/courses/[courseId]/route";
 import { POST as courseClassGroupsPost } from "@/app/api/admin/courses/[courseId]/class-groups/route";
 import { POST as courseTermsPost } from "@/app/api/admin/courses/[courseId]/terms/route";
-import { PATCH as classGroupPatch } from "@/app/api/admin/class-groups/[classGroupId]/route";
+import {
+  DELETE as classGroupDelete,
+  PATCH as classGroupPatch,
+} from "@/app/api/admin/class-groups/[classGroupId]/route";
 import {
   GET as enrollmentsGet,
   PATCH as enrollmentsPatch,
@@ -47,13 +58,24 @@ import {
   DELETE as lessonDelete,
   PATCH as lessonPatch,
 } from "@/app/api/admin/curriculum/lessons/[lessonId]/route";
-import { POST as lessonDocumentsPost } from "@/app/api/admin/curriculum/lessons/[lessonId]/documents/route";
+import {
+  DELETE as lessonDocumentOrphanDelete,
+  POST as lessonDocumentsPost,
+} from "@/app/api/admin/curriculum/lessons/[lessonId]/documents/route";
 import {
   DELETE as documentDelete,
   GET as documentGet,
+  PATCH as documentPatch,
 } from "@/app/api/admin/curriculum/documents/[documentId]/route";
 import { POST as lessonVideosPost } from "@/app/api/admin/curriculum/lessons/[lessonId]/videos/route";
-import { DELETE as videoDelete } from "@/app/api/admin/curriculum/videos/[videoId]/route";
+import {
+  DELETE as videoDelete,
+  PATCH as videoPatch,
+} from "@/app/api/admin/curriculum/videos/[videoId]/route";
+import { POST as curriculumReorderPost } from "@/app/api/admin/curriculum/reorder/route";
+import { POST as billingCyclesPost } from "@/app/api/admin/class-groups/[classGroupId]/billing-cycles/route";
+import { PATCH as billingCyclePatch } from "@/app/api/admin/class-groups/[classGroupId]/billing-cycles/[billingCycleId]/route";
+import { PATCH as manualAccessPatch } from "@/app/api/admin/enrollments/[enrollmentId]/manual-access/route";
 
 describe("phase 2 teacher admin HTTP API routes & cross-tenant IDOR guards", () => {
   const createdTenantIds: string[] = [];
@@ -757,6 +779,7 @@ describe("phase 2 teacher admin HTTP API routes & cross-tenant IDOR guards", () 
       makeContext({ documentId: docId })
     );
     expect(docPreviewRes.status).toBe(200);
+    expect(docPreviewRes.headers.get("cache-control")).toBe("no-store");
     const docPreviewBody = (await docPreviewRes.json()) as {
       url: string;
       allowDownload: boolean;
@@ -1353,5 +1376,539 @@ describe("phase 2 teacher admin HTTP API routes & cross-tenant IDOR guards", () 
     expect(courseAAfter?.title).toBe("Khóa A");
     expect(enrollmentAAfter?.status).toBe(EnrollmentStatus.PENDING);
     expect(docAAfter?.id).toBe(docA.id);
+  });
+
+  it("handles M3 orphan document DELETE, document/video PATCH, atomic reorder, FIXED bank validation, and safe Course/ClassGroup DELETE with tenant guards", async () => {
+    const deleteSpy = vi
+      .spyOn(r2Module, "deleteObjectFromR2BestEffort")
+      .mockResolvedValue(undefined);
+
+    try {
+      const tenantA = await createTenant("m3-admin-a");
+      const tenantB = await createTenant("m3-admin-b");
+      const teacherA = await createUserWithSession({
+        tenantId: tenantA.id,
+        tenantSlug: tenantA.slug,
+        role: UserRole.TEACHER,
+      });
+      const teacherB = await createUserWithSession({
+        tenantId: tenantB.id,
+        tenantSlug: tenantB.slug,
+        role: UserRole.TEACHER,
+      });
+      const studentA = await createUserWithSession({
+        tenantId: tenantA.id,
+        tenantSlug: tenantA.slug,
+        role: UserRole.STUDENT,
+      });
+
+      const { course: courseA, defaultClassGroup: defaultGroupA } =
+        await createCourse(db, {
+          tenantId: tenantA.id,
+          title: "Khóa M3",
+          defaultJoinCode: "M3DEF1",
+        });
+      const extraGroupA = await createClassGroup(db, {
+        tenantId: tenantA.id,
+        courseId: courseA.id,
+        name: "Ca phụ M3",
+        joinCode: "M3EXT1",
+      });
+      const term1 = await createTerm(db, {
+        tenantId: tenantA.id,
+        courseId: courseA.id,
+        title: "Học kỳ 1",
+      });
+      const term2 = await createTerm(db, {
+        tenantId: tenantA.id,
+        courseId: courseA.id,
+        title: "Học kỳ 2",
+      });
+      const chapter = await createChapter(db, {
+        tenantId: tenantA.id,
+        termId: term1.id,
+        title: "Chương 1",
+      });
+      const lesson = await createLesson(db, {
+        tenantId: tenantA.id,
+        chapterId: chapter.id,
+        title: "Bài 1",
+      });
+      const docKey = `tenants/${tenantA.id}/lessons/2026/12/saved.pdf`;
+      const orphanKey = `tenants/${tenantA.id}/lessons/2026/12/orphan.pdf`;
+      const doc = await addLessonDocument(db, {
+        tenantId: tenantA.id,
+        lessonId: lesson.id,
+        title: "Tài liệu cũ",
+        r2Key: docKey,
+      });
+      const video = await addLessonVideo(db, {
+        tenantId: tenantA.id,
+        lessonId: lesson.id,
+        title: "Video cũ",
+        youtubeUrl: "https://youtu.be/dQw4w9WgXcQ",
+      });
+
+      // Role & cross-tenant gates -> 401 / 403 / 404
+      expect(
+        (
+          await curriculumReorderPost(
+            makeTenantRequest(tenantA.slug, "/api/admin/curriculum/reorder", {
+              method: "POST",
+              jsonBody: {
+                parentType: "TERM",
+                parentId: courseA.id,
+                orderedIds: [term2.id, term1.id],
+              },
+            })
+          )
+        ).status
+      ).toBe(401);
+
+      expect(
+        (
+          await documentPatch(
+            makeTenantRequest(
+              tenantA.slug,
+              `/api/admin/curriculum/documents/${doc.id}`,
+              {
+                method: "PATCH",
+                cookieHeader: studentA.cookieHeader,
+                jsonBody: { title: "Hack" },
+              }
+            ),
+            makeContext({ documentId: doc.id })
+          )
+        ).status
+      ).toBe(403);
+
+      expect(
+        (
+          await videoPatch(
+            makeTenantRequest(
+              tenantB.slug,
+              `/api/admin/curriculum/videos/${video.id}`,
+              {
+                method: "PATCH",
+                cookieHeader: teacherB.cookieHeader,
+                jsonBody: { title: "Cross" },
+              }
+            ),
+            makeContext({ videoId: video.id })
+          )
+        ).status
+      ).toBe(404);
+
+      // DELETE orphan lesson document R2 key -> 403 on cross-tenant key, 200 on orphan key
+      expect(
+        (
+          await lessonDocumentOrphanDelete(
+            makeTenantRequest(
+              tenantA.slug,
+              `/api/admin/curriculum/lessons/${lesson.id}/documents`,
+              {
+                method: "DELETE",
+                cookieHeader: teacherA.cookieHeader,
+                jsonBody: {
+                  r2Key: `tenants/${tenantB.id}/lessons/2026/12/b.pdf`,
+                },
+              }
+            ),
+            makeContext({ lessonId: lesson.id })
+          )
+        ).status
+      ).toBe(403);
+      expect(deleteSpy).not.toHaveBeenCalled();
+
+      const orphanRes = await lessonDocumentOrphanDelete(
+        makeTenantRequest(
+          tenantA.slug,
+          `/api/admin/curriculum/lessons/${lesson.id}/documents`,
+          {
+            method: "DELETE",
+            cookieHeader: teacherA.cookieHeader,
+            jsonBody: { r2Key: orphanKey },
+          }
+        ),
+        makeContext({ lessonId: lesson.id })
+      );
+      expect(orphanRes.status).toBe(200);
+      expect(await orphanRes.json()).toEqual({ deleted: true });
+      expect(deleteSpy).toHaveBeenCalledWith(tenantA.id, orphanKey);
+
+      // PATCH document & video -> 200, invalid inputs -> 400
+      const docPatchRes = await documentPatch(
+        makeTenantRequest(
+          tenantA.slug,
+          `/api/admin/curriculum/documents/${doc.id}`,
+          {
+            method: "PATCH",
+            cookieHeader: teacherA.cookieHeader,
+            jsonBody: { title: "Tài liệu mới", allowDownload: true },
+          }
+        ),
+        makeContext({ documentId: doc.id })
+      );
+      expect(docPatchRes.status).toBe(200);
+      expect((await docPatchRes.json()).document).toMatchObject({
+        title: "Tài liệu mới",
+        allowDownload: true,
+      });
+
+      const badVideoRes = await videoPatch(
+        makeTenantRequest(
+          tenantA.slug,
+          `/api/admin/curriculum/videos/${video.id}`,
+          {
+            method: "PATCH",
+            cookieHeader: teacherA.cookieHeader,
+            jsonBody: { youtubeUrl: "https://example.com/not-youtube" },
+          }
+        ),
+        makeContext({ videoId: video.id })
+      );
+      expect(badVideoRes.status).toBe(400);
+
+      const videoPatchRes = await videoPatch(
+        makeTenantRequest(
+          tenantA.slug,
+          `/api/admin/curriculum/videos/${video.id}`,
+          {
+            method: "PATCH",
+            cookieHeader: teacherA.cookieHeader,
+            jsonBody: {
+              title: "Video mới",
+              youtubeUrl: "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+            },
+          }
+        ),
+        makeContext({ videoId: video.id })
+      );
+      expect(videoPatchRes.status).toBe(200);
+      expect((await videoPatchRes.json()).video.title).toBe("Video mới");
+
+      // POST /api/admin/curriculum/reorder -> swaps term sortOrders atomically
+      const reorderRes = await curriculumReorderPost(
+        makeTenantRequest(tenantA.slug, "/api/admin/curriculum/reorder", {
+          method: "POST",
+          cookieHeader: teacherA.cookieHeader,
+          jsonBody: {
+            parentType: "TERM",
+            parentId: courseA.id,
+            orderedIds: [term2.id, term1.id],
+          },
+        })
+      );
+      expect(reorderRes.status).toBe(200);
+      const reorderedTerms = await db.term.findMany({
+        where: { courseId: courseA.id },
+        orderBy: { sortOrder: "asc" },
+      });
+      expect(reorderedTerms.map((t) => t.id)).toEqual([term2.id, term1.id]);
+
+      // PATCH class-group validates active same-tenant FIXED bank account
+      const activeBankA = await createBankAccount(db, {
+        tenantId: tenantA.id,
+        bankBin: "970436",
+        bankShortName: "VCB",
+        accountNumber: "8888111122",
+        accountHolder: "CO M3",
+        isActive: true,
+      });
+      const bankB = await createBankAccount(db, {
+        tenantId: tenantB.id,
+        bankBin: "970415",
+        bankShortName: "VietinBank",
+        accountNumber: "9999333344",
+        accountHolder: "CO KHAC",
+        isActive: true,
+      });
+
+      expect(
+        (
+          await classGroupPatch(
+            makeTenantRequest(
+              tenantA.slug,
+              `/api/admin/class-groups/${extraGroupA.id}`,
+              {
+                method: "PATCH",
+                cookieHeader: teacherA.cookieHeader,
+                jsonBody: {
+                  billingMode: BillingMode.MONTHLY,
+                  bankRoutingMode: BankRoutingMode.FIXED,
+                  fixedBankAccountId: null,
+                  monthlyFee: 300000,
+                },
+              }
+            ),
+            makeContext({ classGroupId: extraGroupA.id })
+          )
+        ).status
+      ).toBe(400);
+
+      expect(
+        (
+          await classGroupPatch(
+            makeTenantRequest(
+              tenantA.slug,
+              `/api/admin/class-groups/${extraGroupA.id}`,
+              {
+                method: "PATCH",
+                cookieHeader: teacherA.cookieHeader,
+                jsonBody: {
+                  billingMode: BillingMode.MONTHLY,
+                  bankRoutingMode: BankRoutingMode.FIXED,
+                  fixedBankAccountId: bankB.id,
+                  monthlyFee: 300000,
+                },
+              }
+            ),
+            makeContext({ classGroupId: extraGroupA.id })
+          )
+        ).status
+      ).toBe(404);
+
+      expect(
+        (
+          await classGroupPatch(
+            makeTenantRequest(
+              tenantA.slug,
+              `/api/admin/class-groups/${extraGroupA.id}`,
+              {
+                method: "PATCH",
+                cookieHeader: teacherA.cookieHeader,
+                jsonBody: {
+                  billingMode: BillingMode.MONTHLY,
+                  bankRoutingMode: BankRoutingMode.FIXED,
+                  fixedBankAccountId: activeBankA.id,
+                  monthlyFee: 300000,
+                },
+              }
+            ),
+            makeContext({ classGroupId: extraGroupA.id })
+          )
+        ).status
+      ).toBe(200);
+
+      // Enroll studentA into defaultGroupA so defaultGroupA & courseA are non-empty -> 409
+      await db.enrollment.create({
+        data: {
+          userId: studentA.user.id,
+          classGroupId: defaultGroupA.id,
+          status: EnrollmentStatus.ACTIVE,
+        },
+      });
+
+      // Safe ClassGroup & Course DELETE: 409 when non-empty, 200 when empty
+      expect(
+        (
+          await classGroupDelete(
+            makeTenantRequest(
+              tenantA.slug,
+              `/api/admin/class-groups/${defaultGroupA.id}`,
+              { method: "DELETE", cookieHeader: teacherA.cookieHeader }
+            ),
+            makeContext({ classGroupId: defaultGroupA.id })
+          )
+        ).status
+      ).toBe(409);
+
+      expect(
+        (
+          await courseDelete(
+            makeTenantRequest(tenantA.slug, `/api/admin/courses/${courseA.id}`, {
+              method: "DELETE",
+              cookieHeader: teacherA.cookieHeader,
+            }),
+            makeContext({ courseId: courseA.id })
+          )
+        ).status
+      ).toBe(409);
+
+      expect(
+        (
+          await classGroupDelete(
+            makeTenantRequest(
+              tenantA.slug,
+              `/api/admin/class-groups/${extraGroupA.id}`,
+              { method: "DELETE", cookieHeader: teacherA.cookieHeader }
+            ),
+            makeContext({ classGroupId: extraGroupA.id })
+          )
+        ).status
+      ).toBe(200);
+
+      const { course: emptyCourse } = await createCourse(db, {
+        tenantId: tenantA.id,
+        title: "Khóa trống xóa được",
+        defaultJoinCode: "M3EMP1",
+      });
+      expect(
+        (
+          await courseDelete(
+            makeTenantRequest(
+              tenantA.slug,
+              `/api/admin/courses/${emptyCourse.id}`,
+              { method: "DELETE", cookieHeader: teacherA.cookieHeader }
+            ),
+            makeContext({ courseId: emptyCourse.id })
+          )
+        ).status
+      ).toBe(200);
+      expect(
+        await db.course.findUnique({ where: { id: emptyCourse.id } })
+      ).toBeNull();
+    } finally {
+      deleteSpy.mockRestore();
+    }
+  });
+
+  it("rejects V8 calendar rollover and invalid ISO dates across manual-access and billing-cycles endpoints (Gap A4)", async () => {
+    const tenant = await createTenant("p2-date-guard");
+    const teacher = await createUserWithSession({
+      tenantId: tenant.id,
+      tenantSlug: tenant.slug,
+      role: UserRole.TEACHER,
+      fullName: "Cô Date Guard",
+    });
+    const student = await createUserWithSession({
+      tenantId: tenant.id,
+      tenantSlug: tenant.slug,
+      role: UserRole.STUDENT,
+      fullName: "HS Date Guard",
+    });
+
+    const { defaultClassGroup } = await createCourse(db, {
+      tenantId: tenant.id,
+      title: "Toán 12 Date Guard",
+      isPublished: true,
+    });
+    await updateClassGroup(db, {
+      tenantId: tenant.id,
+      classGroupId: defaultClassGroup.id,
+      billingMode: BillingMode.MONTHLY,
+      tuitionAmount: 500_000,
+      bankRoutingMode: BankRoutingMode.ROTATE_BY_CAP,
+    });
+    const enrollment = await db.enrollment.create({
+      data: {
+        userId: student.user.id,
+        classGroupId: defaultClassGroup.id,
+        status: EnrollmentStatus.ACTIVE,
+      },
+    });
+
+    const seedCycleRes = await billingCyclesPost(
+      makeTenantRequest(
+        tenant.slug,
+        `/api/admin/class-groups/${defaultClassGroup.id}/billing-cycles`,
+        {
+          method: "POST",
+          cookieHeader: teacher.cookieHeader,
+          jsonBody: {
+            title: "Kỳ T12 hợp lệ",
+            amount: 500_000,
+            dueDate: "2026-12-15T23:59:59+07:00",
+            periodMonth: "2026-12",
+          },
+        }
+      ),
+      makeContext({ classGroupId: defaultClassGroup.id })
+    );
+    expect(seedCycleRes.status).toBe(201);
+    const { billingCycle } = (await seedCycleRes.json()) as {
+      billingCycle: { id: string };
+    };
+
+    const badDates = [
+      "not-a-date",
+      "",
+      "2026-02-29",
+      "2026-02-30",
+      "2026-02-30T16:59:59.999Z",
+      "2026-04-31",
+      "2026-13-01",
+    ];
+
+    for (const badDate of badDates) {
+      const manualRes = await manualAccessPatch(
+        makeTenantRequest(
+          tenant.slug,
+          `/api/admin/enrollments/${enrollment.id}/manual-access`,
+          {
+            method: "PATCH",
+            cookieHeader: teacher.cookieHeader,
+            jsonBody: { manualAccessUntil: badDate },
+          }
+        ),
+        makeContext({ enrollmentId: enrollment.id })
+      );
+      expect(manualRes.status).toBe(400);
+
+      const postCycleRes = await billingCyclesPost(
+        makeTenantRequest(
+          tenant.slug,
+          `/api/admin/class-groups/${defaultClassGroup.id}/billing-cycles`,
+          {
+            method: "POST",
+            cookieHeader: teacher.cookieHeader,
+            jsonBody: {
+              title: "Kỳ sai ngày",
+              amount: 500_000,
+              dueDate: badDate,
+              periodMonth: "2026-12",
+            },
+          }
+        ),
+        makeContext({ classGroupId: defaultClassGroup.id })
+      );
+      expect(postCycleRes.status).toBe(400);
+
+      const patchCycleRes = await billingCyclePatch(
+        makeTenantRequest(
+          tenant.slug,
+          `/api/admin/class-groups/${defaultClassGroup.id}/billing-cycles/${billingCycle.id}`,
+          {
+            method: "PATCH",
+            cookieHeader: teacher.cookieHeader,
+            jsonBody: { dueDate: badDate },
+          }
+        ),
+        makeContext({
+          classGroupId: defaultClassGroup.id,
+          billingCycleId: billingCycle.id,
+        })
+      );
+      expect(patchCycleRes.status).toBe(400);
+    }
+
+    // Valid ISO date and null revocation still succeed
+    const validManualRes = await manualAccessPatch(
+      makeTenantRequest(
+        tenant.slug,
+        `/api/admin/enrollments/${enrollment.id}/manual-access`,
+        {
+          method: "PATCH",
+          cookieHeader: teacher.cookieHeader,
+          jsonBody: { manualAccessUntil: "2026-12-31T16:59:59.999Z" },
+        }
+      ),
+      makeContext({ enrollmentId: enrollment.id })
+    );
+    expect(validManualRes.status).toBe(200);
+
+    const clearManualRes = await manualAccessPatch(
+      makeTenantRequest(
+        tenant.slug,
+        `/api/admin/enrollments/${enrollment.id}/manual-access`,
+        {
+          method: "PATCH",
+          cookieHeader: teacher.cookieHeader,
+          jsonBody: { manualAccessUntil: null },
+        }
+      ),
+      makeContext({ enrollmentId: enrollment.id })
+    );
+    expect(clearManualRes.status).toBe(200);
   });
 });

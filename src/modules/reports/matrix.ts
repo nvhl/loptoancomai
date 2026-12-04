@@ -280,7 +280,7 @@ export async function getTeacherExamProgressMatrix(
         name: true,
         scheduleText: true,
         enrollments: {
-          where: { status: EnrollmentStatus.ACTIVE },
+          where: { status: EnrollmentStatus.ACTIVE, user: { isActive: true } },
           select: {
             user: {
               select: {
@@ -382,6 +382,9 @@ export async function getTeacherExamProgressMatrix(
       INNER JOIN "Exam" e
         ON e.id = att."examId"
        AND e."tenantId" = ${tenantId}
+      INNER JOIN "User" u
+        ON u.id = att."userId"
+       AND u."isActive" = true
       WHERE att."examId" IN (${Prisma.join(examIds)})
         AND att."status" IN (
           'GRADED'::"AttemptStatus",
@@ -521,7 +524,7 @@ export async function getTeacherExamProgressMatrix(
     );
     if (unmatchedIds.length > 0) {
       const unmatchedUsers = await database.user.findMany({
-        where: { id: { in: unmatchedIds }, tenantId },
+        where: { id: { in: unmatchedIds }, tenantId, isActive: true },
         select: {
           id: true,
           fullName: true,
@@ -560,9 +563,14 @@ export async function getTeacherExamProgressMatrix(
   let totalCompletedSubmissions = 0;
   let totalAttemptSubmissions = 0;
   const zeroStudents: Array<{ fullName: string; classGroupName: string }> = [];
+  const seenSummaryStudentIds = new Set<string>();
 
   for (const grp of groups) {
     for (const row of grp.rows) {
+      if (seenSummaryStudentIds.has(row.studentId)) {
+        continue;
+      }
+      seenSummaryStudentIds.add(row.studentId);
       totalStudents += 1;
       totalCompletedSubmissions += row.completedExamCount;
       totalAttemptSubmissions += row.totalAttemptCount;

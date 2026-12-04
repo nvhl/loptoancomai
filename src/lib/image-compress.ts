@@ -111,7 +111,7 @@ function loadImageViaElement(file: File): Promise<DecodedImageSource> {
       cleanupUrl();
       reject(
         new Error(
-          "Không thể mở tệp ảnh này. Vui lòng chọn ảnh định dạng JPG, PNG hoặc WebP."
+          "Không thể mở tệp ảnh này. Vui lòng chọn ảnh định dạng JPG, PNG hoặc WebP (nếu dùng iPhone hãy chụp trực tiếp hoặc đổi ảnh sang JPG)."
         )
       );
     };

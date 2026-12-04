@@ -9,6 +9,7 @@ import type {
   TrueFalseScoringMode,
 } from "@prisma/client";
 import {
+  AlertTriangle,
   ArrowLeft,
   CheckCircle2,
   ClipboardCheck,
@@ -35,6 +36,8 @@ import {
   TF_SCORING_OPTIONS,
   datetimeLocalToIso,
   extractApiError,
+  extractSyncedFormFieldsFromExamDetail,
+  isExamBuilderFormDirty,
   isImageAsset,
   isoToDatetimeLocal,
   tryBuildYoutubeEmbedPreviewUrl,
@@ -238,9 +241,59 @@ export function ExamBuilderWorkspace({
 
   const localExamBlobRef = useRef<string | null>(null);
   const localSolutionBlobRef = useRef<string | null>(null);
+  const isMountedRef = useRef(true);
+  const examPdfKeyRef = useRef(examPdfKey);
+  examPdfKeyRef.current = examPdfKey;
+  const solutionPdfKeyRef = useRef(solutionPdfKey);
+  solutionPdfKeyRef.current = solutionPdfKey;
+  const savedKeysRef = useRef<Set<string>>(
+    new Set(
+      [initialExam?.examPdfKey, initialExam?.solutionPdfKey].filter(
+        (k): k is string => Boolean(k && k.trim())
+      )
+    )
+  );
+  const unsavedUploadedKeysRef = useRef<Set<string>>(new Set());
+
+  function cleanupOrphanExamAsset(key: string, keepalive = false) {
+    if (!key || savedKeysRef.current.has(key)) return;
+    unsavedUploadedKeysRef.current.delete(key);
+    void fetch("/api/admin/exams/assets", {
+      method: "DELETE",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ key }),
+      keepalive,
+    }).catch(() => undefined);
+  }
+
+  function flushAllUnsavedExamAssets(keepalive = true) {
+    if (isRedirectingRef.current) return;
+    const keys = Array.from(unsavedUploadedKeysRef.current);
+    for (const key of keys) {
+      if (savedKeysRef.current.has(key)) {
+        unsavedUploadedKeysRef.current.delete(key);
+        continue;
+      }
+      unsavedUploadedKeysRef.current.delete(key);
+      void fetch("/api/admin/exams/assets", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ key }),
+        keepalive,
+      }).catch(() => undefined);
+    }
+  }
 
   useEffect(() => {
+    isMountedRef.current = true;
+    const handlePageHide = () => {
+      flushAllUnsavedExamAssets(true);
+    };
+    window.addEventListener("pagehide", handlePageHide);
     return () => {
+      isMountedRef.current = false;
+      window.removeEventListener("pagehide", handlePageHide);
+      flushAllUnsavedExamAssets(true);
       if (localExamBlobRef.current) {
         URL.revokeObjectURL(localExamBlobRef.current);
       }
@@ -264,6 +317,9 @@ export function ExamBuilderWorkspace({
   );
 
   const [regexModalOpen, setRegexModalOpen] = useState(false);
+  const [regradeExistingAttempts, setRegradeExistingAttempts] = useState(false);
+  const [pendingCourseId, setPendingCourseId] = useState<string | null>(null);
+  const isRedirectingRef = useRef(false);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [formStatus, setFormStatus] = useState<string | null>(
@@ -332,6 +388,115 @@ export function ExamBuilderWorkspace({
         solutionPdfKey || serverAssetUrls.solutionPdfUrl,
         null
       );
+
+  const hasObjectiveScoringChanges = useMemo(() => {
+    if (!savedExam) return false;
+    if (
+      savedExam.trueFalseScoringMode !== trueFalseScoringMode ||
+      savedExam.hasPart4 !== hasPart4
+    ) {
+      return true;
+    }
+    const currentObjSchema = JSON.stringify({
+      part1: questionsSchema.part1,
+      part2: questionsSchema.part2,
+      part3: questionsSchema.part3,
+    });
+    const savedObjSchema = JSON.stringify({
+      part1: savedExam.questionsSchema.part1,
+      part2: savedExam.questionsSchema.part2,
+      part3: savedExam.questionsSchema.part3,
+    });
+    if (currentObjSchema !== savedObjSchema) {
+      return true;
+    }
+    return (
+      JSON.stringify(answerKey) !== JSON.stringify(savedExam.answerKey)
+    );
+  }, [savedExam, trueFalseScoringMode, hasPart4, questionsSchema, answerKey]);
+
+  const isFormDirty = useMemo(
+    () =>
+      isExamBuilderFormDirty({
+        mode,
+        savedExam,
+        initialBinding,
+        current: {
+          title,
+          courseId,
+          lessonId,
+          isPublicTrial,
+          isFreePreview,
+          isPublished,
+          examMode,
+          durationMinutes,
+          maxAttempts,
+          openAtLocal,
+          closeAtLocal,
+          hardCutoffAtClose,
+          essayUploadGraceMinutes,
+          maxTabSwitches,
+          autoSubmitOnMaxTab,
+          trueFalseScoringMode,
+          solutionRevealRule,
+          passScoreInput,
+          examPdfKey,
+          solutionPdfKey,
+          solutionYoutubeUrl,
+          questionsSchema,
+          answerKey,
+        },
+      }),
+    [
+    mode,
+    savedExam,
+    initialBinding,
+    title,
+    courseId,
+    lessonId,
+    isPublicTrial,
+    isFreePreview,
+    isPublished,
+    examMode,
+    durationMinutes,
+    maxAttempts,
+    openAtLocal,
+    closeAtLocal,
+    hardCutoffAtClose,
+    essayUploadGraceMinutes,
+    maxTabSwitches,
+    autoSubmitOnMaxTab,
+    trueFalseScoringMode,
+    solutionRevealRule,
+    passScoreInput,
+    examPdfKey,
+    solutionPdfKey,
+    solutionYoutubeUrl,
+    questionsSchema,
+    answerKey,
+  ]);
+
+  useEffect(() => {
+    if (!isFormDirty) return;
+    const handleBeforeUnload = (event: BeforeUnloadEvent) => {
+      if (isRedirectingRef.current) return;
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", handleBeforeUnload);
+    return () => window.removeEventListener("beforeunload", handleBeforeUnload);
+  }, [isFormDirty]);
+
+  useEffect(() => {
+    if (pendingCourseId === null) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setPendingCourseId(null);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [pendingCourseId]);
 
   const hasUnsavedScheduleChanges = useMemo(() => {
     if (!savedExam) return false;
@@ -436,6 +601,23 @@ export function ExamBuilderWorkspace({
         return;
       }
 
+      if (!isMountedRef.current) {
+        cleanupOrphanExamAsset(key, true);
+        return;
+      }
+
+      const prevKey = isExam
+        ? examPdfKeyRef.current
+        : solutionPdfKeyRef.current;
+      unsavedUploadedKeysRef.current.add(key);
+      if (
+        prevKey &&
+        prevKey !== key &&
+        unsavedUploadedKeysRef.current.has(prevKey)
+      ) {
+        cleanupOrphanExamAsset(prevKey, false);
+      }
+
       const nextBlobUrl = URL.createObjectURL(file);
       if (isExam) {
         if (localExamBlobRef.current) {
@@ -471,6 +653,10 @@ export function ExamBuilderWorkspace({
   }
 
   function handleClearSolutionPdf() {
+    const prevKey = solutionPdfKeyRef.current;
+    if (prevKey && unsavedUploadedKeysRef.current.has(prevKey)) {
+      cleanupOrphanExamAsset(prevKey, false);
+    }
     setSolutionPdfKey(null);
     setSolutionUploadStep(null);
     setSolutionUploadError(null);
@@ -693,6 +879,14 @@ export function ExamBuilderWorkspace({
           return;
         }
         const data = (await res.json()) as { exam: { id: string } };
+        savedKeysRef.current = new Set(
+          [examPdfKey, solutionPdfKey].filter((k): k is string => Boolean(k))
+        );
+        unsavedUploadedKeysRef.current.delete(examPdfKey);
+        if (solutionPdfKey) {
+          unsavedUploadedKeysRef.current.delete(solutionPdfKey);
+        }
+        isRedirectingRef.current = true;
         router.push(`/admin/exams/${data.exam.id}?created=1`);
         router.refresh();
         return;
@@ -707,7 +901,10 @@ export function ExamBuilderWorkspace({
       const res = await fetch(`/api/admin/exams/${examId}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
+        body: JSON.stringify({
+          ...payload,
+          ...(regradeExistingAttempts ? { regradeExistingAttempts: true } : {}),
+        }),
       });
       if (!res.ok) {
         setFormError(
@@ -716,26 +913,66 @@ export function ExamBuilderWorkspace({
         return;
       }
 
+      const patchJson = (await res.json()) as {
+        regradedAttemptCount?: number;
+      };
+
       const [detailRes, assetsRes] = await Promise.all([
         fetch(`/api/admin/exams/${examId}`, { cache: "no-store" }),
         fetch(`/api/admin/exams/${examId}/assets`, { cache: "no-store" }),
       ]);
+      const nextSavedKeys = new Set<string>();
       if (detailRes.ok) {
         const detailJson = (await detailRes.json()) as { exam: ExamDetailDto };
+        if (detailJson.exam.examPdfKey) nextSavedKeys.add(detailJson.exam.examPdfKey);
+        if (detailJson.exam.solutionPdfKey) {
+          nextSavedKeys.add(detailJson.exam.solutionPdfKey);
+        }
+        const synced = extractSyncedFormFieldsFromExamDetail(detailJson.exam);
         setSavedExam(detailJson.exam);
-        setPassScoreInput(
-          detailJson.exam.passScore !== null &&
-            detailJson.exam.passScore !== undefined
-            ? String(detailJson.exam.passScore)
-            : ""
-        );
+        setTitle(synced.title);
+        setCourseId(synced.courseId);
+        setLessonId(synced.lessonId);
+        setIsPublicTrial(synced.isPublicTrial);
+        setIsFreePreview(synced.isFreePreview);
+        setIsPublished(synced.isPublished);
+        setExamMode(synced.examMode);
+        setDurationMinutes(synced.durationMinutes);
+        setMaxAttempts(synced.maxAttempts);
+        setOpenAtLocal(synced.openAtLocal);
+        setCloseAtLocal(synced.closeAtLocal);
+        setHardCutoffAtClose(synced.hardCutoffAtClose);
+        setEssayUploadGraceMinutes(synced.essayUploadGraceMinutes);
+        setMaxTabSwitches(synced.maxTabSwitches);
+        setAutoSubmitOnMaxTab(synced.autoSubmitOnMaxTab);
+        setTrueFalseScoringMode(synced.trueFalseScoringMode);
+        setSolutionRevealRule(synced.solutionRevealRule);
+        setPassScoreInput(synced.passScoreInput);
+        setExamPdfKey(synced.examPdfKey);
+        setSolutionPdfKey(synced.solutionPdfKey);
+        setSolutionYoutubeUrl(synced.solutionYoutubeUrl);
+        setQuestionsSchema(synced.questionsSchema);
+        setAnswerKey(synced.answerKey);
+      } else {
+        if (examPdfKey) nextSavedKeys.add(examPdfKey);
+        if (solutionPdfKey) nextSavedKeys.add(solutionPdfKey);
+      }
+      savedKeysRef.current = nextSavedKeys;
+      for (const savedKey of nextSavedKeys) {
+        unsavedUploadedKeysRef.current.delete(savedKey);
       }
       if (assetsRes.ok) {
         const assetsJson = (await assetsRes.json()) as ExamAssetUrlsDto;
         setServerAssetUrls(assetsJson);
       }
 
-      setFormStatus("Đã lưu thay đổi đề thi thành công.");
+      setRegradeExistingAttempts(false);
+      const regradedCount = patchJson.regradedAttemptCount ?? 0;
+      setFormStatus(
+        regradedCount > 0
+          ? `Đã lưu thay đổi đề thi và chấm lại Phần I–III cho ${regradedCount} lượt làm bài.`
+          : "Đã lưu thay đổi đề thi thành công."
+      );
       router.refresh();
     } catch (err) {
       setFormError(
@@ -841,6 +1078,24 @@ export function ExamBuilderWorkspace({
         >
           <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
           <span>{formStatus}</span>
+        </div>
+      )}
+
+      {mode === "edit" && savedExam && savedExam.attemptCount > 0 && (
+        <div
+          role="status"
+          className="flex items-start gap-2.5 rounded-lg border border-[#FDE68A] bg-[#FFFBEB] px-4 py-3 text-xs text-[#B45309]"
+        >
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+          <div className="space-y-0.5">
+            <p className="font-semibold">
+              Cảnh báo: Đề thi đã có {savedExam.attemptCount} lượt làm bài (
+              {savedExam.finishedAttemptCount} bài đã nộp)
+            </p>
+            <p>
+              Việc chỉnh sửa đáp án, thang điểm hoặc cách chấm Đúng/Sai sẽ không tự động thay đổi điểm các bài đã nộp trừ khi bạn tick chọn &ldquo;Chấm lại điểm Phần I–III&rdquo; ở thanh lưu bên dưới.
+            </p>
+          </div>
         </div>
       )}
 
@@ -1101,7 +1356,7 @@ export function ExamBuilderWorkspace({
                 value={solutionYoutubeUrl}
                 onChange={(e) => setSolutionYoutubeUrl(e.target.value)}
                 placeholder="https://www.youtube.com/watch?v=... hoặc https://youtu.be/..."
-                className="w-full min-h-[44px] rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm text-[#18181B] placeholder:text-[#52525B]/60"
+                className="w-full min-h-[44px] rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm text-[#18181B] placeholder:text-[#52525B]"
               />
               {solutionYoutubeUrl.trim() !== "" && !youtubeEmbedPreview && (
                 <p className="text-xs text-[#B45309]">
@@ -1156,7 +1411,7 @@ export function ExamBuilderWorkspace({
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
                 placeholder="Ví dụ: Đề thi thử THPT QG 2026 - Lần 1 (Toán 12)"
-                className="mt-1.5 w-full min-h-[44px] rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm text-[#18181B] placeholder:text-[#52525B]/60"
+                className="mt-1.5 w-full min-h-[44px] rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm text-[#18181B] placeholder:text-[#52525B]"
               />
             </div>
 
@@ -1172,7 +1427,18 @@ export function ExamBuilderWorkspace({
                   id="exam-course"
                   value={courseId}
                   onChange={(e) => {
-                    setCourseId(e.target.value);
+                    const nextCourseId = e.target.value;
+                    if (
+                      mode === "edit" &&
+                      savedExam &&
+                      savedExam.classOverrides.length > 0 &&
+                      (nextCourseId || null) !== savedExam.courseId &&
+                      (courseId || null) === savedExam.courseId
+                    ) {
+                      setPendingCourseId(nextCourseId);
+                      return;
+                    }
+                    setCourseId(nextCourseId);
                     setLessonId("");
                   }}
                   className="mt-1.5 w-full min-h-[44px] rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm text-[#18181B]"
@@ -1184,6 +1450,15 @@ export function ExamBuilderWorkspace({
                     </option>
                   ))}
                 </select>
+                {mode === "edit" &&
+                  savedExam &&
+                  savedExam.classOverrides.length > 0 &&
+                  (courseId || null) !== savedExam.courseId && (
+                    <p className="mt-1.5 text-xs font-medium text-[#B45309]">
+                      Lưu ý: Khi bấm &ldquo;Lưu thay đổi&rdquo;, toàn bộ{" "}
+                      {savedExam.classOverrides.length} cấu hình lịch riêng theo ca của khóa học cũ sẽ bị xóa.
+                    </p>
+                  )}
               </div>
 
               <div>
@@ -1578,49 +1853,81 @@ export function ExamBuilderWorkspace({
           />
 
           {/* Submit Action Bar */}
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E4E3DD] bg-white px-5 py-4">
-            <div className="min-w-0 text-xs text-[#52525B]">
-              {examPdfKey ? (
-                <span>
-                  Tổng điểm hiện tại:{" "}
-                  <strong className="tabular-nums text-[#18181B]">
-                    {totalMaxScore} điểm
-                  </strong>
-                  {" · "}
-                  {questionsSchema.part1.length +
-                    questionsSchema.part2.length +
-                    questionsSchema.part3.length +
-                    questionsSchema.part4.length}{" "}
-                  câu hỏi
-                </span>
-              ) : (
-                <span>
-                  Hãy tải tệp PDF/ảnh đề gốc ở khung trái trước khi lưu đề.
-                </span>
+          <div className="space-y-3 rounded-xl border border-[#E4E3DD] bg-white px-5 py-4">
+            {mode === "edit" &&
+              savedExam &&
+              savedExam.finishedAttemptCount > 0 && (
+                <label
+                  htmlFor="exam-regrade-existing"
+                  className={`flex min-h-[44px] cursor-pointer items-start gap-2.5 rounded-lg border px-3 py-2.5 text-xs ${
+                    hasObjectiveScoringChanges
+                      ? "border-[#FDE68A] bg-[#FFFBEB] text-[#B45309]"
+                      : "border-[#E4E3DD] bg-[#F8F7F4] text-[#18181B]"
+                  }`}
+                >
+                  <input
+                    id="exam-regrade-existing"
+                    type="checkbox"
+                    checked={regradeExistingAttempts}
+                    onChange={(e) =>
+                      setRegradeExistingAttempts(e.target.checked)
+                    }
+                    className="mt-0.5 h-4 w-4 rounded border-[#E4E3DD] accent-[#1D4ED8]"
+                  />
+                  <span>
+                    <strong>
+                      Chấm lại điểm Phần I–III cho{" "}
+                      {savedExam.finishedAttemptCount} bài đã nộp
+                    </strong>{" "}
+                    (giữ nguyên bài làm học sinh và điểm Tự luận Phần IV đã chấm)
+                  </span>
+                </label>
               )}
-            </div>
 
-            <div className="flex flex-wrap items-center gap-2.5">
-              <Link
-                href="/admin/exams"
-                className="inline-flex min-h-[44px] items-center rounded-lg border border-[#E4E3DD] bg-white px-4 py-2 text-sm font-medium text-[#18181B] transition-colors duration-150 hover:bg-[#F2F0EA]"
-              >
-                Quay lại
-              </Link>
-              <button
-                type="submit"
-                disabled={saving}
-                className="inline-flex min-h-[44px] cursor-pointer items-center gap-2 rounded-lg bg-[#1D4ED8] px-5 py-2 text-sm font-medium text-white transition-colors duration-150 hover:bg-[#1E40AF] disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                {saving ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="min-w-0 text-xs text-[#52525B]">
+                {examPdfKey ? (
+                  <span>
+                    Tổng điểm hiện tại:{" "}
+                    <strong className="tabular-nums text-[#18181B]">
+                      {totalMaxScore} điểm
+                    </strong>
+                    {" · "}
+                    {questionsSchema.part1.length +
+                      questionsSchema.part2.length +
+                      questionsSchema.part3.length +
+                      questionsSchema.part4.length}{" "}
+                    câu hỏi
+                  </span>
                 ) : (
-                  <Save className="h-4 w-4" />
+                  <span>
+                    Hãy tải tệp PDF/ảnh đề gốc ở khung trái trước khi lưu đề.
+                  </span>
                 )}
-                <span>
-                  {mode === "create" ? "Tạo đề thi" : "Lưu thay đổi"}
-                </span>
-              </button>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2.5">
+                <Link
+                  href="/admin/exams"
+                  className="inline-flex min-h-[44px] items-center rounded-lg border border-[#E4E3DD] bg-white px-4 py-2 text-sm font-medium text-[#18181B] transition-colors duration-150 hover:bg-[#F2F0EA]"
+                >
+                  Quay lại
+                </Link>
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="inline-flex min-h-[44px] cursor-pointer items-center gap-2 rounded-lg bg-[#1D4ED8] px-5 py-2 text-sm font-medium text-white transition-colors duration-150 hover:bg-[#1E40AF] disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  {saving ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Save className="h-4 w-4" />
+                  )}
+                  <span>
+                    {mode === "create" ? "Tạo đề thi" : "Lưu thay đổi"}
+                  </span>
+                </button>
+              </div>
             </div>
           </div>
           </form>
@@ -1632,8 +1939,8 @@ export function ExamBuilderWorkspace({
               examState={{
                 isPublished,
                 mode: examMode,
-                openAt: datetimeLocalToIso(openAtLocal),
-                closeAt: datetimeLocalToIso(closeAtLocal),
+                openAt: savedExam.openAt,
+                closeAt: savedExam.closeAt,
                 essayUploadGraceMinutes: Number(essayUploadGraceMinutes) || 0,
                 hasPart4,
                 solutionRevealRule,
@@ -1647,6 +1954,7 @@ export function ExamBuilderWorkspace({
               courseClassGroups={savedExam.courseClassGroups}
               initialOverrides={savedExam.classOverrides}
               hasUnsavedExamChanges={hasUnsavedScheduleChanges}
+              hasUnsavedSchedule={hasUnsavedScheduleChanges}
               onOverridesSaved={(savedOverrides: ClassExamOverrideDto[]) => {
                 setSavedExam((prev) =>
                   prev ? { ...prev, classOverrides: savedOverrides } : prev
@@ -1680,6 +1988,58 @@ export function ExamBuilderWorkspace({
           setFormStatus(summaryText);
         }}
       />
+
+      {pendingCourseId !== null && savedExam && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#18181B]/45 p-4"
+          onClick={() => setPendingCourseId(null)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="course-switch-dialog-title"
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md space-y-4 rounded-xl border border-[#E4E3DD] bg-white p-5 shadow-xl"
+          >
+            <div className="flex items-start gap-3">
+              <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-[#B45309]" />
+              <div className="space-y-1">
+                <h2
+                  id="course-switch-dialog-title"
+                  className="text-base font-semibold text-[#18181B]"
+                >
+                  Xác nhận đổi khóa học
+                </h2>
+                <p className="text-sm text-[#52525B]">
+                  Đề thi này đang có{" "}
+                  <strong>{savedExam.classOverrides.length}</strong> lịch mở/đóng riêng theo ca học. Khi chuyển sang khóa học khác và lưu đề thi, toàn bộ lịch riêng cũ sẽ bị xóa.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setPendingCourseId(null)}
+                className="inline-flex min-h-[44px] cursor-pointer items-center rounded-lg border border-[#E4E3DD] bg-white px-4 py-2 text-sm font-medium text-[#18181B] hover:bg-[#F2F0EA]"
+              >
+                Hủy
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setCourseId(pendingCourseId);
+                  setLessonId("");
+                  setPendingCourseId(null);
+                }}
+                className="inline-flex min-h-[44px] cursor-pointer items-center rounded-lg bg-[#B45309] px-4 py-2 text-sm font-medium text-white hover:bg-[#92400E]"
+              >
+                Xác nhận đổi khóa học
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

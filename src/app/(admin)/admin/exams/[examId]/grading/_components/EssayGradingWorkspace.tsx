@@ -7,6 +7,8 @@ import {
   ArrowLeft,
   ArrowRight,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   ClipboardCheck,
   Image as ImageIcon,
   Loader2,
@@ -21,6 +23,7 @@ import { EssayImageCanvas } from "@/app/(admin)/admin/exams/[examId]/grading/_co
 import {
   ATTEMPT_STATUS_META,
   BADGE_CLASSES,
+  GRADING_SUBMISSIONS_PAGE_SIZE,
   MAX_TEACHER_COMMENT_LENGTH,
   type TeacherExamSubmissionsListClientDto,
   type TeacherSubmissionDetailClientDto,
@@ -28,11 +31,14 @@ import {
   type TeacherSubmissionSummaryClientDto,
   applyOptimisticGradingCounts,
   applyOptimisticSubmissionGrade,
+  areGradingInputsDirty,
   buildInitialPart4Inputs,
   extractApiError,
-  findNextWaitingAttemptId,
+  findNextSubmissionAttemptId,
   formatExamScore,
   formatViDateTime,
+  getPageForAttemptId,
+  paginateSubmissions,
   validatePart4ScoreInputs,
 } from "@/app/(admin)/admin/exams/[examId]/grading/_components/types";
 import { EXAM_MODE_LABELS } from "@/app/(admin)/admin/exams/_components/types";
@@ -45,6 +51,30 @@ interface EssayGradingWorkspaceProps {
 }
 
 type MobileTab = "list" | "canvas" | "grade";
+
+type PendingGradingSwitchAction =
+  | { type: "select"; attemptId: string }
+  | {
+      type: "filter";
+      status: TeacherSubmissionStatusFilter;
+      classGroupId: string;
+    }
+  | null;
+
+function filterBySearchQuery(
+  list: TeacherSubmissionSummaryClientDto[],
+  query: string
+): TeacherSubmissionSummaryClientDto[] {
+  const q = query.trim().toLowerCase();
+  if (!q) {
+    return list;
+  }
+  return list.filter((item) => {
+    const nameMatch = item.student.fullName.toLowerCase().includes(q);
+    const phoneMatch = item.student.phone?.toLowerCase().includes(q) ?? false;
+    return nameMatch || phoneMatch;
+  });
+}
 
 function filterInitialSubmissions(
   submissions: TeacherSubmissionSummaryClientDto[],
@@ -115,6 +145,9 @@ export function EssayGradingWorkspace({
   const [saveStatus, setSaveStatus] = useState<string | null>(null);
 
   const [mobileTab, setMobileTab] = useState<MobileTab>("list");
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pendingSwitchAction, setPendingSwitchAction] =
+    useState<PendingGradingSwitchAction>(null);
 
   const listSeqRef = useRef(0);
   const listAbortRef = useRef<AbortController | null>(null);
@@ -128,17 +161,46 @@ export function EssayGradingWorkspace({
     };
   }, []);
 
-  const filteredSubmissions = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    if (!q) {
-      return submissions;
-    }
-    return submissions.filter((item) => {
-      const nameMatch = item.student.fullName.toLowerCase().includes(q);
-      const phoneMatch = item.student.phone?.toLowerCase().includes(q) ?? false;
-      return nameMatch || phoneMatch;
-    });
-  }, [submissions, searchQuery]);
+  const filteredSubmissions = useMemo(
+    () => filterBySearchQuery(submissions, searchQuery),
+    [submissions, searchQuery]
+  );
+
+  const pagination = useMemo(
+    () =>
+      paginateSubmissions(
+        filteredSubmissions,
+        currentPage,
+        GRADING_SUBMISSIONS_PAGE_SIZE
+      ),
+    [filteredSubmissions, currentPage]
+  );
+
+  const isDirty = useMemo(
+    () => areGradingInputsDirty(detail, rawScores, teacherComment),
+    [detail, rawScores, teacherComment]
+  );
+
+  useEffect(() => {
+    if (!isDirty) return;
+    const handleBeforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", handleBeforeUnload);
+    return () => window.removeEventListener("beforeunload", handleBeforeUnload);
+  }, [isDirty]);
+
+  useEffect(() => {
+    if (pendingSwitchAction === null) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setPendingSwitchAction(null);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [pendingSwitchAction]);
 
   const activeQuestions = detail?.part4Questions ?? exam.part4Questions;
   const part4Validation = useMemo(
@@ -294,21 +356,22 @@ export function EssayGradingWorkspace({
     }
   }
 
-  async function handleFilterChange(
+  async function executeFilterChange(
     nextStatus: TeacherSubmissionStatusFilter,
     nextClassGroupId: string
   ) {
-    setStatusFilter(nextStatus);
-    setClassGroupFilter(nextClassGroupId);
-    setSaveStatus(null);
-    setSaveError(null);
-
     const data = await fetchSubmissionsList(nextStatus, nextClassGroupId);
     if (!data) {
       return;
     }
 
+    setStatusFilter(nextStatus);
+    setClassGroupFilter(nextClassGroupId);
+    setSaveStatus(null);
+    setSaveError(null);
+
     if (data.submissions.length === 0) {
+      setCurrentPage(1);
       detailSeqRef.current += 1;
       detailAbortRef.current?.abort();
       setDetailLoading(false);
@@ -318,15 +381,47 @@ export function EssayGradingWorkspace({
       return;
     }
 
+    const visibleSubmissions = filterBySearchQuery(
+      data.submissions,
+      searchQuery
+    );
     const stillVisible =
       selectedAttemptId !== null &&
       data.submissions.some((item) => item.attemptId === selectedAttemptId);
-    if (!stillVisible) {
+    if (stillVisible && selectedAttemptId !== null) {
+      setCurrentPage(
+        getPageForAttemptId(
+          visibleSubmissions,
+          selectedAttemptId,
+          GRADING_SUBMISSIONS_PAGE_SIZE
+        )
+      );
+    } else {
+      setCurrentPage(1);
       await loadSubmissionDetail(data.submissions[0].attemptId);
     }
   }
 
-  async function handleSelectSubmission(attemptId: string) {
+  async function handleFilterChange(
+    nextStatus: TeacherSubmissionStatusFilter,
+    nextClassGroupId: string
+  ) {
+    if (saving) return;
+    if (
+      (nextStatus !== statusFilter || nextClassGroupId !== classGroupFilter) &&
+      isDirty
+    ) {
+      setPendingSwitchAction({
+        type: "filter",
+        status: nextStatus,
+        classGroupId: nextClassGroupId,
+      });
+      return;
+    }
+    await executeFilterChange(nextStatus, nextClassGroupId);
+  }
+
+  async function executeSelectSubmission(attemptId: string) {
     if (saving) return;
     setSaveStatus(null);
     setMobileTab("canvas");
@@ -334,6 +429,15 @@ export function EssayGradingWorkspace({
       return;
     }
     await loadSubmissionDetail(attemptId);
+  }
+
+  async function handleSelectSubmission(attemptId: string) {
+    if (saving) return;
+    if (attemptId !== selectedAttemptId && isDirty) {
+      setPendingSwitchAction({ type: "select", attemptId });
+      return;
+    }
+    await executeSelectSubmission(attemptId);
   }
 
   async function handleSaveGrade(advanceToNext: boolean) {
@@ -373,7 +477,11 @@ export function EssayGradingWorkspace({
     const previousStatus = detail.status;
     const savedAttemptId = detail.attemptId;
     const preferredNextId = advanceToNext
-      ? findNextWaitingAttemptId(submissions, savedAttemptId)
+      ? findNextSubmissionAttemptId(
+          filteredSubmissions,
+          savedAttemptId,
+          statusFilter
+        )
       : null;
 
     setSaving(true);
@@ -429,18 +537,30 @@ export function EssayGradingWorkspace({
         setCounts((prev) => applyOptimisticGradingCounts(prev, previousStatus));
       }
 
+      const visibleNextList = filterBySearchQuery(nextList, searchQuery);
       const canUsePreferred =
         preferredNextId !== null &&
-        nextList.some(
+        visibleNextList.some(
           (item) =>
             item.attemptId === preferredNextId &&
-            item.status === "WAITING_ESSAY"
+            (statusFilter !== "WAITING_ESSAY" || item.status === "WAITING_ESSAY")
         );
       const nextAttemptId = canUsePreferred
         ? preferredNextId
-        : findNextWaitingAttemptId(nextList, updatedDetail.attemptId);
+        : findNextSubmissionAttemptId(
+            visibleNextList,
+            updatedDetail.attemptId,
+            statusFilter
+          );
 
       if (nextAttemptId) {
+        setCurrentPage(
+          getPageForAttemptId(
+            visibleNextList,
+            nextAttemptId,
+            GRADING_SUBMISSIONS_PAGE_SIZE
+          )
+        );
         setMobileTab("canvas");
         const nextDetail = await loadSubmissionDetail(nextAttemptId);
         if (nextDetail) {
@@ -466,7 +586,7 @@ export function EssayGradingWorkspace({
 
       applyLoadedDetail(updatedDetail);
       setSaveStatus(
-        `Đã lưu điểm cho ${updatedDetail.student.fullName}. Hiện không còn bài chờ chấm tự luận.`
+        `Đã lưu điểm cho ${updatedDetail.student.fullName}. Đã đến bài cuối cùng trong danh sách.`
       );
     } catch (error) {
       setSaveError(
@@ -498,6 +618,30 @@ export function EssayGradingWorkspace({
     submissions.length === 0 &&
     counts.waitingEssay === 0 &&
     counts.total > 0;
+
+  const submittedOnlyCount = Math.max(
+    0,
+    counts.total - counts.waitingEssay - counts.graded
+  );
+  const headerQueueStatus =
+    counts.total === 0
+      ? { label: "Chưa có bài nộp", badgeClass: BADGE_CLASSES.draft }
+      : counts.waitingEssay > 0
+        ? {
+            label: `${counts.waitingEssay} chờ chấm`,
+            badgeClass: BADGE_CLASSES.pending,
+          }
+        : counts.graded === counts.total
+          ? { label: "Đã chấm xong", badgeClass: BADGE_CLASSES.active }
+          : !exam.hasPart4
+            ? {
+                label: `Trắc nghiệm tự động (${submittedOnlyCount})`,
+                badgeClass: BADGE_CLASSES.accent,
+              }
+            : {
+                label: `Chờ rà soát (${submittedOnlyCount})`,
+                badgeClass: BADGE_CLASSES.accent,
+              };
 
   return (
     <div className="space-y-4">
@@ -540,19 +684,9 @@ export function EssayGradingWorkspace({
 
         <div className="flex flex-wrap items-center gap-2">
           <span
-            className={`tabular-nums rounded-md border px-2.5 py-1 text-xs font-semibold ${
-              counts.waitingEssay > 0
-                ? BADGE_CLASSES.pending
-                : counts.total > 0
-                  ? BADGE_CLASSES.active
-                  : BADGE_CLASSES.draft
-            }`}
+            className={`tabular-nums rounded-md border px-2.5 py-1 text-xs font-semibold ${headerQueueStatus.badgeClass}`}
           >
-            {counts.waitingEssay > 0
-              ? `${counts.waitingEssay} chờ chấm`
-              : counts.total > 0
-                ? "Đã chấm xong"
-                : "Chưa có bài nộp"}
+            {headerQueueStatus.label}
           </span>
 
           <span className="tabular-nums font-mono rounded-md border border-[#E4E3DD] bg-[#F8F7F4] px-2.5 py-1 text-xs font-medium text-[#18181B]">
@@ -688,9 +822,12 @@ export function EssayGradingWorkspace({
                 id="grading-student-search"
                 type="search"
                 value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
+                onChange={(e) => {
+                  setCurrentPage(1);
+                  setSearchQuery(e.target.value);
+                }}
                 placeholder="Tìm tên hoặc SĐT học sinh..."
-                className="w-full min-h-[44px] sm:min-h-[36px] rounded-lg border border-[#E4E3DD] bg-white pl-8 pr-2.5 py-1.5 text-xs text-[#18181B] placeholder:text-[#52525B]/70"
+                className="w-full min-h-[44px] sm:min-h-[36px] rounded-lg border border-[#E4E3DD] bg-white pl-8 pr-2.5 py-1.5 text-xs text-[#18181B] placeholder:text-[#52525B]"
               />
             </div>
           </div>
@@ -733,7 +870,10 @@ export function EssayGradingWorkspace({
                 {searchQuery.trim() ? (
                   <button
                     type="button"
-                    onClick={() => setSearchQuery("")}
+                    onClick={() => {
+                      setCurrentPage(1);
+                      setSearchQuery("");
+                    }}
                     className="mt-3 min-h-[44px] sm:min-h-[34px] cursor-pointer rounded-lg border border-[#E4E3DD] bg-white px-3 py-1.5 text-xs font-medium text-[#18181B] hover:bg-[#F2F0EA]"
                   >
                     Xóa tìm kiếm
@@ -763,7 +903,7 @@ export function EssayGradingWorkspace({
               </div>
             ) : (
               <ul role="list" className="divide-y divide-[#E4E3DD]">
-                {filteredSubmissions.map((item) => {
+                {pagination.items.map((item) => {
                   const selected = item.attemptId === selectedAttemptId;
                   const meta = ATTEMPT_STATUS_META[item.status];
                   return (
@@ -845,6 +985,39 @@ export function EssayGradingWorkspace({
               </ul>
             )}
           </div>
+
+          {pagination.totalPages > 1 && (
+            <nav
+              aria-label="Phân trang danh sách bài nộp"
+              className="flex items-center justify-between gap-2 border-t border-[#E4E3DD] bg-[#F8F7F4] px-3 py-2 text-xs text-[#52525B]"
+            >
+              <button
+                type="button"
+                disabled={pagination.currentPage <= 1}
+                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                aria-label="Trang trước"
+                className="inline-flex min-h-[44px] sm:min-h-[32px] cursor-pointer items-center gap-1 rounded border border-[#E4E3DD] bg-white px-2 py-1 font-medium text-[#18181B] hover:bg-[#F2F0EA] disabled:cursor-not-allowed disabled:opacity-45"
+              >
+                <ChevronLeft className="h-3.5 w-3.5" />
+                <span>Trước</span>
+              </button>
+              <span className="tabular-nums font-medium text-[#18181B]">
+                Trang {pagination.currentPage}/{pagination.totalPages}
+              </span>
+              <button
+                type="button"
+                disabled={pagination.currentPage >= pagination.totalPages}
+                onClick={() =>
+                  setCurrentPage((p) => Math.min(pagination.totalPages, p + 1))
+                }
+                aria-label="Trang sau"
+                className="inline-flex min-h-[44px] sm:min-h-[32px] cursor-pointer items-center gap-1 rounded border border-[#E4E3DD] bg-white px-2 py-1 font-medium text-[#18181B] hover:bg-[#F2F0EA] disabled:cursor-not-allowed disabled:opacity-45"
+              >
+                <span>Sau</span>
+                <ChevronRight className="h-3.5 w-3.5" />
+              </button>
+            </nav>
+          )}
         </section>
 
         {/* COLUMN 2: Essay Image Canvas (or Empty / Completed State) */}
@@ -1119,7 +1292,7 @@ export function EssayGradingWorkspace({
                               placeholder={`0 – ${formatExamScore(
                                 question.maxScore
                               )}`}
-                              className={`tabular-nums font-mono w-full min-h-[44px] rounded-lg border bg-white px-3 py-2 text-right text-sm font-medium text-[#18181B] placeholder:text-[#52525B]/50 disabled:cursor-not-allowed disabled:bg-[#F2F0EA] disabled:opacity-70 ${
+                              className={`tabular-nums font-mono w-full min-h-[44px] rounded-lg border bg-white px-3 py-2 text-right text-sm font-medium text-[#18181B] placeholder:text-[#52525B] disabled:cursor-not-allowed disabled:bg-[#F2F0EA] disabled:opacity-70 ${
                                 showError
                                   ? "border-[#B91C1C] bg-[#FEF2F2]/40"
                                   : "border-[#E4E3DD]"
@@ -1160,7 +1333,7 @@ export function EssayGradingWorkspace({
                           setSaveError(null);
                           setSaveStatus(null);
                         }}
-                        className="inline-flex min-h-[32px] items-center rounded-md border border-[#BFDBFE] bg-[#EFF6FF] px-2.5 py-1 text-[11px] font-semibold text-[#1D4ED8] transition-colors hover:bg-[#DBEAFE] disabled:opacity-50"
+                        className="inline-flex min-h-[44px] cursor-pointer items-center rounded-md border border-[#BFDBFE] bg-[#EFF6FF] px-2.5 py-1 text-[11px] font-semibold text-[#1D4ED8] transition-colors hover:bg-[#DBEAFE] disabled:opacity-50 sm:min-h-[32px]"
                       >
                         Chèn vào lời phê để sửa
                       </button>
@@ -1196,7 +1369,7 @@ export function EssayGradingWorkspace({
                       setSaveStatus(null);
                     }}
                     placeholder="Ghi nhận xét về hướng làm, bước biến đổi hoặc lỗi cần lưu ý..."
-                    className="w-full rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm text-[#18181B] placeholder:text-[#52525B]/60 disabled:cursor-not-allowed disabled:bg-[#F2F0EA] disabled:opacity-70"
+                    className="w-full rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm text-[#18181B] placeholder:text-[#52525B] disabled:cursor-not-allowed disabled:bg-[#F2F0EA] disabled:opacity-70"
                   />
                 </div>
               </div>
@@ -1255,6 +1428,65 @@ export function EssayGradingWorkspace({
           )}
         </section>
       </div>
+
+      {pendingSwitchAction !== null && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#18181B]/45 p-4"
+          onClick={() => setPendingSwitchAction(null)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="grading-dirty-dialog-title"
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md space-y-4 rounded-xl border border-[#E4E3DD] bg-white p-5 shadow-xl"
+          >
+            <div className="flex items-start gap-3">
+              <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-[#B45309]" />
+              <div className="space-y-1">
+                <h2
+                  id="grading-dirty-dialog-title"
+                  className="text-base font-semibold text-[#18181B]"
+                >
+                  Chưa lưu điểm hoặc lời phê
+                </h2>
+                <p className="text-sm text-[#52525B]">
+                  Bạn có điểm hoặc lời phê chưa lưu cho{" "}
+                  <strong>{detail?.student.fullName ?? "học sinh này"}</strong>. Nếu chuyển ngay, các thay đổi chưa lưu sẽ bị mất.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setPendingSwitchAction(null)}
+                className="inline-flex min-h-[44px] cursor-pointer items-center rounded-lg border border-[#E4E3DD] bg-white px-4 py-2 text-sm font-medium text-[#18181B] hover:bg-[#F2F0EA]"
+              >
+                Ở lại sửa tiếp
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const action = pendingSwitchAction;
+                  setPendingSwitchAction(null);
+                  if (action.type === "select") {
+                    void executeSelectSubmission(action.attemptId);
+                  } else {
+                    void executeFilterChange(
+                      action.status,
+                      action.classGroupId
+                    );
+                  }
+                }}
+                className="inline-flex min-h-[44px] cursor-pointer items-center rounded-lg bg-[#B91C1C] px-4 py-2 text-sm font-medium text-white hover:bg-[#991B1B]"
+              >
+                Bỏ thay đổi
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

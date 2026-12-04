@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { BillingMode, InvoiceStatus } from "@prisma/client";
 import {
   AlertTriangle,
@@ -31,11 +31,13 @@ import {
   INVOICE_STATUS_LABELS,
   PAYMENT_STATUS_LABELS,
   REVIEW_STATUS_LABELS,
+  TUITION_PAGE_SIZE,
   type TuitionClassOptionDto,
   extractApiError,
   formatShortViDate,
   formatViDateTime,
   formatVnd,
+  paginateTuitionItems,
 } from "./types";
 
 export interface TuitionFilterState {
@@ -64,11 +66,7 @@ const CARD_SURFACE_CLASS: Record<AdminTuitionInvoiceDto["cardColor"], string> = 
 };
 
 function isApprovable(status: InvoiceStatus): boolean {
-  return (
-    status === InvoiceStatus.UNPAID ||
-    status === InvoiceStatus.PENDING_REVIEW ||
-    status === InvoiceStatus.REJECTED
-  );
+  return status === InvoiceStatus.PENDING_REVIEW;
 }
 
 function isSettled(status: InvoiceStatus): boolean {
@@ -94,7 +92,16 @@ export function TuitionReviewTable({
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [modalError, setModalError] = useState<string | null>(null);
+  const [modalFeedback, setModalFeedback] = useState<string | null>(null);
   const [feedbackMessage, setFeedbackMessage] = useState<string | null>(null);
+  const [currentPage, setCurrentPage] = useState(1);
+
+  // Confirmations (#37)
+  const [confirmBulkApprove, setConfirmBulkApprove] = useState(false);
+  const [pendingConfirmAction, setPendingConfirmAction] = useState<
+    "PAID_OFFLINE" | "WAIVED" | null
+  >(null);
 
   // Detail modal state
   const [activeInvoiceId, setActiveInvoiceId] = useState<string | null>(null);
@@ -107,6 +114,25 @@ export function TuitionReviewTable({
   const [showAdjustBox, setShowAdjustBox] = useState(false);
   const [adjustAmountStr, setAdjustAmountStr] = useState("");
   const [adjustNote, setAdjustNote] = useState("");
+
+  useEffect(() => {
+    setSearchDraft(filters.search);
+  }, [filters.search]);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [
+    filters.classGroupId,
+    filters.billingCycleId,
+    filters.billingMode,
+    filters.status,
+    filters.search,
+  ]);
+
+  const paginatedInvoices = useMemo(
+    () => paginateTuitionItems(invoices, currentPage, TUITION_PAGE_SIZE),
+    [invoices, currentPage]
+  );
 
   const activeInvoice = useMemo(
     () => invoices.find((inv) => inv.id === activeInvoiceId) ?? null,
@@ -123,10 +149,22 @@ export function TuitionReviewTable({
     [invoices]
   );
 
+  const pageSelectableInvoiceIds = useMemo(
+    () =>
+      paginatedInvoices.items
+        .filter((i) => isApprovable(i.status))
+        .map((i) => i.id),
+    [paginatedInvoices.items]
+  );
+
   const validSelectedIds = useMemo(
     () => selectedIds.filter((id) => selectableInvoiceIds.includes(id)),
     [selectedIds, selectableInvoiceIds]
   );
+
+  const allPageSelected =
+    pageSelectableInvoiceIds.length > 0 &&
+    pageSelectableInvoiceIds.every((id) => validSelectedIds.includes(id));
 
   function openDetailModal(invoice: AdminTuitionInvoiceDto) {
     setActiveInvoiceId(invoice.id);
@@ -139,6 +177,9 @@ export function TuitionReviewTable({
     setShowAdjustBox(false);
     setAdjustAmountStr(String(invoice.amount));
     setAdjustNote(invoice.adjustmentNote ?? "");
+    setPendingConfirmAction(null);
+    setModalError(null);
+    setModalFeedback(null);
     setErrorMessage(null);
   }
 
@@ -151,7 +192,32 @@ export function TuitionReviewTable({
     setShowAdjustBox(false);
     setAdjustAmountStr("");
     setAdjustNote("");
+    setPendingConfirmAction(null);
+    setModalError(null);
+    setModalFeedback(null);
   }
+
+  useEffect(() => {
+    if (!activeInvoiceId && !pendingConfirmAction && !confirmBulkApprove) {
+      return;
+    }
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || busyKey !== null) return;
+      if (pendingConfirmAction !== null) {
+        setPendingConfirmAction(null);
+        return;
+      }
+      if (activeInvoiceId !== null) {
+        closeDetailModal();
+        return;
+      }
+      if (confirmBulkApprove) {
+        setConfirmBulkApprove(false);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [activeInvoiceId, pendingConfirmAction, confirmBulkApprove, busyKey]);
 
   function toggleSelect(invoiceId: string) {
     setSelectedIds((prev) =>
@@ -162,10 +228,13 @@ export function TuitionReviewTable({
   }
 
   function toggleSelectAll() {
-    if (validSelectedIds.length === selectableInvoiceIds.length) {
-      setSelectedIds([]);
+    if (allPageSelected) {
+      const pageSet = new Set(pageSelectableInvoiceIds);
+      setSelectedIds((prev) => prev.filter((id) => !pageSet.has(id)));
     } else {
-      setSelectedIds(selectableInvoiceIds);
+      setSelectedIds((prev) =>
+        Array.from(new Set([...prev, ...pageSelectableInvoiceIds]))
+      );
     }
   }
 
@@ -177,9 +246,17 @@ export function TuitionReviewTable({
       | { action: "PAID_OFFLINE" }
       | { action: "WAIVED" }
       | { action: "REOPEN"; reason: string }
-      | { action: "ADJUST"; amount: number; adjustmentNote: string }
+      | { action: "ADJUST"; amount: number; adjustmentNote: string },
+    options?: { inModal?: boolean }
   ) {
-    setErrorMessage(null);
+    const inModal = options?.inModal ?? false;
+    if (busyKey !== null) return;
+    if (inModal) {
+      setModalError(null);
+      setModalFeedback(null);
+    } else {
+      setErrorMessage(null);
+    }
     setFeedbackMessage(null);
     setBusyKey(`${payload.action}-${invoiceId}`);
 
@@ -191,10 +268,34 @@ export function TuitionReviewTable({
       });
 
       if (!res.ok) {
-        setErrorMessage(
-          await extractApiError(res, "Không thể cập nhật trạng thái hóa đơn.")
+        const message = await extractApiError(
+          res,
+          "Không thể cập nhật trạng thái hóa đơn."
         );
+        if (inModal) {
+          setModalError(message);
+        } else {
+          setErrorMessage(message);
+        }
+        if (res.status === 409) {
+          await onRefresh();
+        }
         return;
+      }
+
+      if (payload.action === "APPROVE") {
+        const approveData = (await res.json()) as { approvedCount?: number };
+        if (approveData.approvedCount === 0) {
+          await onRefresh();
+          const conflictMsg =
+            "Hóa đơn này đã được xác nhận hoặc trạng thái đã thay đổi, vui lòng tải lại.";
+          if (inModal) {
+            setModalError(conflictMsg);
+          } else {
+            setErrorMessage(conflictMsg);
+          }
+          return;
+        }
       }
 
       await onRefresh();
@@ -204,6 +305,7 @@ export function TuitionReviewTable({
       setShowReopenBox(false);
       setReopenReason("");
       setShowAdjustBox(false);
+      setModalError(null);
 
       const successMap: Record<typeof payload.action, string> = {
         APPROVE: "Đã xác nhận thanh toán học phí (mở khóa học liệu tự động).",
@@ -213,18 +315,33 @@ export function TuitionReviewTable({
         REOPEN: "Đã điều chỉnh lại trạng thái hóa đơn kèm lý do.",
         ADJUST: "Đã điều chỉnh số tiền hóa đơn học phí.",
       };
-      setFeedbackMessage(successMap[payload.action]);
+      if (inModal) {
+        setModalFeedback(successMap[payload.action]);
+      } else {
+        setFeedbackMessage(successMap[payload.action]);
+      }
     } catch (err) {
-      setErrorMessage(
-        err instanceof Error ? err.message : "Đã xảy ra lỗi khi xử lý hóa đơn."
-      );
+      const message =
+        err instanceof Error ? err.message : "Đã xảy ra lỗi khi xử lý hóa đơn.";
+      if (inModal) {
+        setModalError(message);
+      } else {
+        setErrorMessage(message);
+      }
     } finally {
       setBusyKey(null);
+      if (
+        inModal ||
+        payload.action === "PAID_OFFLINE" ||
+        payload.action === "WAIVED"
+      ) {
+        setPendingConfirmAction(null);
+      }
     }
   }
 
   async function handleBulkApprove() {
-    if (validSelectedIds.length === 0) return;
+    if (validSelectedIds.length === 0 || busyKey !== null) return;
     setErrorMessage(null);
     setFeedbackMessage(null);
     setBusyKey("bulk-approve");
@@ -245,7 +362,14 @@ export function TuitionReviewTable({
 
       const data = (await res.json()) as { approvedCount: number };
       setSelectedIds([]);
+      setConfirmBulkApprove(false);
       await onRefresh();
+      if (data.approvedCount === 0) {
+        setErrorMessage(
+          "Không có hóa đơn nào được duyệt (các hóa đơn đã được xử lý trước đó hoặc không còn ở trạng thái chờ duyệt)."
+        );
+        return;
+      }
       setFeedbackMessage(
         `Đã duyệt nhanh ${data.approvedCount} hóa đơn học phí thành công.`
       );
@@ -255,6 +379,7 @@ export function TuitionReviewTable({
       );
     } finally {
       setBusyKey(null);
+      setConfirmBulkApprove(false);
     }
   }
 
@@ -408,6 +533,7 @@ export function TuitionReviewTable({
                   ...filters,
                   classGroupId: e.target.value,
                   billingCycleId: "",
+                  search: searchDraft.trim(),
                 })
               }
               className="min-h-[44px] w-full min-w-0 max-w-full rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm text-[#18181B]"
@@ -416,6 +542,7 @@ export function TuitionReviewTable({
               {classGroups.map((group) => (
                 <option key={group.id} value={group.id}>
                   {group.courseTitle} — {group.name}
+                  {group.billingMode === BillingMode.FREE ? " (Miễn phí)" : ""}
                 </option>
               ))}
             </select>
@@ -432,6 +559,7 @@ export function TuitionReviewTable({
                 onFiltersChange({
                   ...filters,
                   billingCycleId: e.target.value,
+                  search: searchDraft.trim(),
                 })
               }
               className="min-h-[44px] w-full min-w-0 max-w-full rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm text-[#18181B]"
@@ -453,7 +581,11 @@ export function TuitionReviewTable({
               id="tuition-status-filter"
               value={filters.status}
               onChange={(e) =>
-                onFiltersChange({ ...filters, status: e.target.value })
+                onFiltersChange({
+                  ...filters,
+                  status: e.target.value,
+                  search: searchDraft.trim(),
+                })
               }
               className="min-h-[44px] w-full min-w-0 max-w-full rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm text-[#18181B]"
             >
@@ -490,7 +622,15 @@ export function TuitionReviewTable({
                 key={opt.label}
                 type="button"
                 onClick={() =>
-                  onFiltersChange({ ...filters, billingMode: opt.value })
+                  onFiltersChange({
+                    ...filters,
+                    billingMode: opt.value,
+                    billingCycleId:
+                      opt.value === BillingMode.ONE_TIME
+                        ? ""
+                        : filters.billingCycleId,
+                    search: searchDraft.trim(),
+                  })
                 }
                 className={`min-h-[44px] cursor-pointer rounded-md px-2.5 py-1 text-xs font-medium transition-colors sm:min-h-[36px] ${
                   filters.billingMode === opt.value
@@ -507,8 +647,11 @@ export function TuitionReviewTable({
             {validSelectedIds.length > 0 && (
               <button
                 type="button"
-                disabled={busyKey === "bulk-approve"}
-                onClick={() => void handleBulkApprove()}
+                disabled={busyKey !== null}
+                onClick={() => {
+                  setErrorMessage(null);
+                  setConfirmBulkApprove(true);
+                }}
                 className="inline-flex min-h-[44px] sm:min-h-[36px] cursor-pointer items-center gap-1.5 rounded-lg bg-[#047857] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#065F46] disabled:opacity-60"
               >
                 {busyKey === "bulk-approve" ? (
@@ -570,7 +713,13 @@ export function TuitionReviewTable({
             <div className="mt-4">
               <button
                 type="button"
-                onClick={() => onFiltersChange({ ...filters, status: "ALL" })}
+                onClick={() =>
+                  onFiltersChange({
+                    ...filters,
+                    status: "ALL",
+                    search: searchDraft.trim(),
+                  })
+                }
                 className="inline-flex min-h-[44px] cursor-pointer items-center justify-center rounded-lg border border-[#E4E3DD] bg-white px-4 py-2 text-xs font-semibold text-[#1D4ED8] hover:bg-[#EFF6FF] sm:min-h-[36px]"
               >
                 Xem tất cả hóa đơn ({summary.total})
@@ -580,7 +729,7 @@ export function TuitionReviewTable({
         </div>
       ) : viewMode === "cards" ? (
         <div className="grid gap-3.5 sm:grid-cols-2 xl:grid-cols-3">
-          {invoices.map((inv) => {
+          {paginatedInvoices.items.map((inv) => {
             const approvable = isApprovable(inv.status);
             const checked = validSelectedIds.includes(inv.id);
             const rowBusy = busyKey?.endsWith(inv.id) ?? false;
@@ -602,9 +751,10 @@ export function TuitionReviewTable({
                             type="checkbox"
                             aria-label={`Chọn hóa đơn của ${inv.student.fullName}`}
                             checked={checked}
+                            disabled={busyKey !== null}
                             onClick={(e) => e.stopPropagation()}
                             onChange={() => toggleSelect(inv.id)}
-                            className="h-4 w-4 rounded border-[#E4E3DD] accent-[#1D4ED8]"
+                            className="h-4 w-4 rounded border-[#E4E3DD] accent-[#1D4ED8] disabled:opacity-50"
                           />
                         )}
                         <h3 className="truncate text-sm font-semibold text-[#18181B]">
@@ -706,7 +856,7 @@ export function TuitionReviewTable({
                     {inv.reviewStatus === "PENDING_REVIEW" && (
                       <button
                         type="button"
-                        disabled={rowBusy}
+                        disabled={busyKey !== null}
                         onClick={() =>
                           void handleInvoiceAction(inv.id, { action: "APPROVE" })
                         }
@@ -744,12 +894,10 @@ export function TuitionReviewTable({
                   <input
                     type="checkbox"
                     aria-label="Chọn tất cả hóa đơn có thể duyệt"
-                    checked={
-                      selectableInvoiceIds.length > 0 &&
-                      validSelectedIds.length === selectableInvoiceIds.length
-                    }
+                    checked={allPageSelected}
+                    disabled={busyKey !== null}
                     onChange={toggleSelectAll}
-                    className="h-4 w-4 rounded border-[#E4E3DD] accent-[#1D4ED8]"
+                    className="h-4 w-4 rounded border-[#E4E3DD] accent-[#1D4ED8] disabled:opacity-50"
                   />
                 </th>
                 <th className="px-3 py-3">Học sinh &amp; Lớp</th>
@@ -761,7 +909,7 @@ export function TuitionReviewTable({
               </tr>
             </thead>
             <tbody className="divide-y divide-[#E4E3DD]">
-              {invoices.map((inv) => {
+              {paginatedInvoices.items.map((inv) => {
                 const approvable = isApprovable(inv.status);
                 const checked = validSelectedIds.includes(inv.id);
                 const rowBusy = busyKey?.endsWith(inv.id) ?? false;
@@ -783,8 +931,9 @@ export function TuitionReviewTable({
                           type="checkbox"
                           aria-label={`Chọn ${inv.student.fullName}`}
                           checked={checked}
+                          disabled={busyKey !== null}
                           onChange={() => toggleSelect(inv.id)}
-                          className="h-4 w-4 rounded border-[#E4E3DD] accent-[#1D4ED8]"
+                          className="h-4 w-4 rounded border-[#E4E3DD] accent-[#1D4ED8] disabled:opacity-50"
                         />
                       )}
                     </td>
@@ -847,7 +996,7 @@ export function TuitionReviewTable({
                         {approvable && (
                           <button
                             type="button"
-                            disabled={rowBusy}
+                            disabled={busyKey !== null}
                             onClick={() =>
                               void handleInvoiceAction(inv.id, {
                                 action: "APPROVE",
@@ -855,7 +1004,11 @@ export function TuitionReviewTable({
                             }
                             className="inline-flex min-h-[44px] cursor-pointer items-center gap-1 rounded-md bg-[#047857] px-2.5 py-1 text-xs font-semibold text-white hover:bg-[#065F46] disabled:opacity-60 sm:min-h-[36px]"
                           >
-                            <Check className="h-3.5 w-3.5" />
+                            {rowBusy ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <Check className="h-3.5 w-3.5" />
+                            )}
                             <span>Duyệt</span>
                           </button>
                         )}
@@ -873,6 +1026,48 @@ export function TuitionReviewTable({
               })}
             </tbody>
           </table>
+        </div>
+      )}
+
+      {!loading && paginatedInvoices.totalPages > 1 && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E4E3DD] bg-white px-4 py-3 text-xs text-[#52525B]">
+          <span className="tabular-nums">
+            Hiển thị{" "}
+            <strong className="text-[#18181B]">
+              {paginatedInvoices.startIndex + 1}–{paginatedInvoices.endIndex}
+            </strong>{" "}
+            / {paginatedInvoices.totalItems} hóa đơn
+          </span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={paginatedInvoices.currentPage <= 1}
+              onClick={() =>
+                setCurrentPage(Math.max(1, paginatedInvoices.currentPage - 1))
+              }
+              className="inline-flex min-h-[44px] cursor-pointer items-center rounded-lg border border-[#E4E3DD] bg-white px-3 py-1.5 text-xs font-semibold text-[#18181B] hover:bg-[#F2F0EA] disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-[36px]"
+            >
+              Trang trước
+            </button>
+            <span className="font-mono font-semibold text-[#18181B] tabular-nums">
+              Trang {paginatedInvoices.currentPage} / {paginatedInvoices.totalPages}
+            </span>
+            <button
+              type="button"
+              disabled={paginatedInvoices.currentPage >= paginatedInvoices.totalPages}
+              onClick={() =>
+                setCurrentPage(
+                  Math.min(
+                    paginatedInvoices.totalPages,
+                    paginatedInvoices.currentPage + 1
+                  )
+                )
+              }
+              className="inline-flex min-h-[44px] cursor-pointer items-center rounded-lg border border-[#E4E3DD] bg-white px-3 py-1.5 text-xs font-semibold text-[#18181B] hover:bg-[#F2F0EA] disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-[36px]"
+            >
+              Trang sau
+            </button>
+          </div>
         </div>
       )}
 
@@ -915,6 +1110,24 @@ export function TuitionReviewTable({
                 <X className="h-5 w-5" />
               </button>
             </div>
+
+            {modalError && (
+              <div
+                role="alert"
+                className="mx-5 mt-3 shrink-0 rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-4 py-2.5 text-xs font-medium text-[#B91C1C]"
+              >
+                {modalError}
+              </div>
+            )}
+
+            {modalFeedback && (
+              <div
+                role="status"
+                className="mx-5 mt-3 shrink-0 rounded-lg border border-[#A7F3D0] bg-[#ECFDF5] px-4 py-2.5 text-xs font-medium text-[#047857]"
+              >
+                {modalFeedback}
+              </div>
+            )}
 
             {/* Modal Body */}
             <div className="grid flex-1 gap-5 overflow-y-auto p-5 lg:grid-cols-2">
@@ -1136,9 +1349,11 @@ export function TuitionReviewTable({
                         type="button"
                         disabled={busyKey !== null}
                         onClick={() =>
-                          void handleInvoiceAction(activeInvoice.id, {
-                            action: "APPROVE",
-                          })
+                          void handleInvoiceAction(
+                            activeInvoice.id,
+                            { action: "APPROVE" },
+                            { inModal: true }
+                          )
                         }
                         className="inline-flex min-h-[44px] flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-[#047857] px-4 py-2 text-sm font-semibold text-white hover:bg-[#065F46] disabled:opacity-60"
                       >
@@ -1152,8 +1367,11 @@ export function TuitionReviewTable({
                         type="button"
                         disabled={busyKey !== null}
                         onClick={() => {
+                          setModalError(null);
+                          setPendingConfirmAction(null);
                           setShowRejectBox((prev) => !prev);
                           setShowReopenBox(false);
+                          setShowAdjustBox(false);
                         }}
                         className="inline-flex min-h-[44px] cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-4 py-2 text-sm font-semibold text-[#B91C1C] hover:bg-[#FEE2E2] disabled:opacity-60"
                       >
@@ -1193,10 +1411,14 @@ export function TuitionReviewTable({
                             busyKey !== null || rejectReason.trim().length < 2
                           }
                           onClick={() =>
-                            void handleInvoiceAction(activeInvoice.id, {
-                              action: "REJECT",
-                              rejectReason: rejectReason.trim(),
-                            })
+                            void handleInvoiceAction(
+                              activeInvoice.id,
+                              {
+                                action: "REJECT",
+                                rejectReason: rejectReason.trim(),
+                              },
+                              { inModal: true }
+                            )
                           }
                           className="min-h-[44px] cursor-pointer rounded-md bg-[#B91C1C] px-3.5 py-1 text-xs font-semibold text-white hover:bg-[#991B1B] disabled:opacity-50 sm:min-h-[36px]"
                         >
@@ -1212,11 +1434,13 @@ export function TuitionReviewTable({
                         <button
                           type="button"
                           disabled={busyKey !== null}
-                          onClick={() =>
-                            void handleInvoiceAction(activeInvoice.id, {
-                              action: "PAID_OFFLINE",
-                            })
-                          }
+                          onClick={() => {
+                            setModalError(null);
+                            setShowRejectBox(false);
+                            setShowAdjustBox(false);
+                            setShowReopenBox(false);
+                            setPendingConfirmAction("PAID_OFFLINE");
+                          }}
                           className="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-lg border border-[#E4E3DD] bg-white px-3 py-1.5 text-xs font-medium text-[#18181B] hover:bg-[#F2F0EA] sm:min-h-[40px]"
                         >
                           <Banknote className="h-3.5 w-3.5 text-[#047857]" />
@@ -1225,11 +1449,13 @@ export function TuitionReviewTable({
                         <button
                           type="button"
                           disabled={busyKey !== null}
-                          onClick={() =>
-                            void handleInvoiceAction(activeInvoice.id, {
-                              action: "WAIVED",
-                            })
-                          }
+                          onClick={() => {
+                            setModalError(null);
+                            setShowRejectBox(false);
+                            setShowAdjustBox(false);
+                            setShowReopenBox(false);
+                            setPendingConfirmAction("WAIVED");
+                          }}
                           className="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-lg border border-[#E4E3DD] bg-white px-3 py-1.5 text-xs font-medium text-[#18181B] hover:bg-[#F2F0EA] sm:min-h-[40px]"
                         >
                           <Gift className="h-3.5 w-3.5 text-[#1D4ED8]" />
@@ -1239,6 +1465,8 @@ export function TuitionReviewTable({
                           type="button"
                           disabled={busyKey !== null}
                           onClick={() => {
+                            setModalError(null);
+                            setPendingConfirmAction(null);
                             setShowAdjustBox((prev) => {
                               const next = !prev;
                               if (next) {
@@ -1263,6 +1491,8 @@ export function TuitionReviewTable({
                         type="button"
                         disabled={busyKey !== null}
                         onClick={() => {
+                          setModalError(null);
+                          setPendingConfirmAction(null);
                           setShowReopenBox((prev) => !prev);
                           setShowRejectBox(false);
                           setShowAdjustBox(false);
@@ -1301,7 +1531,7 @@ export function TuitionReviewTable({
                             step={1000}
                             value={adjustAmountStr}
                             onChange={(e) => setAdjustAmountStr(e.target.value)}
-                            className="mt-1 min-h-[40px] w-full rounded-lg border border-[#BFDBFE] bg-white px-3 text-sm font-mono font-semibold text-[#18181B] tabular-nums"
+                            className="mt-1 min-h-[44px] w-full rounded-lg border border-[#BFDBFE] bg-white px-3 text-sm font-mono font-semibold text-[#18181B] tabular-nums sm:min-h-[40px]"
                           />
                         </div>
                         <div>
@@ -1339,11 +1569,15 @@ export function TuitionReviewTable({
                             Number(adjustAmountStr) < 1000
                           }
                           onClick={() =>
-                            void handleInvoiceAction(activeInvoice.id, {
-                              action: "ADJUST",
-                              amount: Number(adjustAmountStr),
-                              adjustmentNote: adjustNote.trim(),
-                            })
+                            void handleInvoiceAction(
+                              activeInvoice.id,
+                              {
+                                action: "ADJUST",
+                                amount: Number(adjustAmountStr),
+                                adjustmentNote: adjustNote.trim(),
+                              },
+                              { inModal: true }
+                            )
                           }
                           className="min-h-[44px] cursor-pointer rounded-md bg-[#1D4ED8] px-3.5 py-1 text-xs font-semibold text-white hover:bg-[#1E40AF] disabled:opacity-50 sm:min-h-[36px]"
                         >
@@ -1383,10 +1617,14 @@ export function TuitionReviewTable({
                             busyKey !== null || reopenReason.trim().length < 2
                           }
                           onClick={() =>
-                            void handleInvoiceAction(activeInvoice.id, {
-                              action: "REOPEN",
-                              reason: reopenReason.trim(),
-                            })
+                            void handleInvoiceAction(
+                              activeInvoice.id,
+                              {
+                                action: "REOPEN",
+                                reason: reopenReason.trim(),
+                              },
+                              { inModal: true }
+                            )
                           }
                           className="min-h-[44px] cursor-pointer rounded-md bg-[#B45309] px-3.5 py-1 text-xs font-semibold text-white hover:bg-[#92400E] disabled:opacity-50 sm:min-h-[36px]"
                         >
@@ -1397,6 +1635,122 @@ export function TuitionReviewTable({
                   )}
                 </div>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Nested confirmation dialog for PAID_OFFLINE / WAIVED (#37) */}
+      {activeInvoice && pendingConfirmAction && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="tuition-action-confirm-title"
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-4"
+          onClick={() => {
+            if (busyKey === null) setPendingConfirmAction(null);
+          }}
+        >
+          <div
+            className="w-full max-w-md rounded-2xl border border-[#E4E3DD] bg-white p-5 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3
+              id="tuition-action-confirm-title"
+              className="text-base font-bold text-[#18181B]"
+            >
+              {pendingConfirmAction === "PAID_OFFLINE"
+                ? "Xác nhận thu tiền mặt / chuyển khoản ngoài?"
+                : "Xác nhận miễn học phí cho khoản thu này?"}
+            </h3>
+            <p className="mt-2 text-sm text-[#52525B]">
+              Hóa đơn của{" "}
+              <strong className="text-[#18181B]">
+                {activeInvoice.student.fullName}
+              </strong>{" "}
+              ({formatVnd(activeInvoice.amount)}) sẽ được đánh dấu{" "}
+              {pendingConfirmAction === "PAID_OFFLINE"
+                ? "đã thu ngoài hệ thống"
+                : "miễn học phí"}{" "}
+              và mở khóa quyền truy cập lớp học cho học sinh.
+            </p>
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                disabled={busyKey !== null}
+                onClick={() => setPendingConfirmAction(null)}
+                className="min-h-[44px] cursor-pointer rounded-lg border border-[#E4E3DD] bg-white px-4 py-2 text-xs font-semibold text-[#18181B] hover:bg-[#F2F0EA] disabled:opacity-50 sm:min-h-[38px]"
+              >
+                Hủy
+              </button>
+              <button
+                type="button"
+                disabled={busyKey !== null}
+                onClick={() =>
+                  void handleInvoiceAction(
+                    activeInvoice.id,
+                    { action: pendingConfirmAction },
+                    { inModal: true }
+                  )
+                }
+                className="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-lg bg-[#047857] px-4 py-2 text-xs font-semibold text-white hover:bg-[#065F46] disabled:opacity-50 sm:min-h-[38px]"
+              >
+                {busyKey !== null && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                <span>Xác nhận</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Confirmation dialog for Bulk Approve (#37) */}
+      {confirmBulkApprove && validSelectedIds.length > 0 && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="tuition-bulk-confirm-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          onClick={() => {
+            if (busyKey === null) setConfirmBulkApprove(false);
+          }}
+        >
+          <div
+            className="w-full max-w-md rounded-2xl border border-[#E4E3DD] bg-white p-5 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3
+              id="tuition-bulk-confirm-title"
+              className="text-base font-bold text-[#18181B]"
+            >
+              Xác nhận duyệt hàng loạt {validSelectedIds.length} hóa đơn?
+            </h3>
+            <p className="mt-2 text-sm text-[#52525B]">
+              Hệ thống sẽ xác nhận đã thanh toán cho{" "}
+              <strong className="text-[#18181B]">
+                {validSelectedIds.length} hóa đơn
+              </strong>{" "}
+              đã chọn và tự động mở khóa học liệu / đề thi cho các học sinh tương ứng.
+            </p>
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                disabled={busyKey !== null}
+                onClick={() => setConfirmBulkApprove(false)}
+                className="min-h-[44px] cursor-pointer rounded-lg border border-[#E4E3DD] bg-white px-4 py-2 text-xs font-semibold text-[#18181B] hover:bg-[#F2F0EA] disabled:opacity-50 sm:min-h-[38px]"
+              >
+                Hủy
+              </button>
+              <button
+                type="button"
+                disabled={busyKey !== null}
+                onClick={() => void handleBulkApprove()}
+                className="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-lg bg-[#047857] px-4 py-2 text-xs font-semibold text-white hover:bg-[#065F46] disabled:opacity-50 sm:min-h-[38px]"
+              >
+                {busyKey === "bulk-approve" && (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                )}
+                <span>Xác nhận duyệt</span>
+              </button>
             </div>
           </div>
         </div>

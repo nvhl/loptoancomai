@@ -98,6 +98,7 @@ import {
   GET as studentExamAttemptsGet,
   POST as studentExamAttemptsPost,
 } from "@/app/api/student/exams/[examId]/attempts/route";
+import { GET as studentAttemptDetailGet } from "@/app/api/student/attempts/[attemptId]/route";
 import { PATCH as studentAttemptDraftPatch } from "@/app/api/student/attempts/[attemptId]/draft/route";
 import { PUT as studentAttemptEssaysPut } from "@/app/api/student/attempts/[attemptId]/essays/route";
 import { POST as studentAttemptLockMcqPost } from "@/app/api/student/attempts/[attemptId]/lock-mcq/route";
@@ -105,7 +106,11 @@ import { POST as studentAttemptSubmitPost } from "@/app/api/student/attempts/[at
 import { POST as studentAttemptTabEventPost } from "@/app/api/student/attempts/[attemptId]/tab-event/route";
 import { GET as studentTuitionInvoicesGet } from "@/app/api/student/tuition/invoices/route";
 import { POST as studentTuitionQrPost } from "@/app/api/student/tuition/invoices/[invoiceId]/qr/route";
-import { POST as studentTuitionReceiptPost } from "@/app/api/student/tuition/invoices/[invoiceId]/receipt/route";
+import {
+  DELETE as studentTuitionReceiptDelete,
+  GET as studentTuitionReceiptGet,
+  POST as studentTuitionReceiptPost,
+} from "@/app/api/student/tuition/invoices/[invoiceId]/receipt/route";
 import {
   GET as superAdminTenantsGet,
   POST as superAdminTenantsPost,
@@ -948,6 +953,15 @@ describe("Security: Multi-Tenant IDOR Matrix, Role Escalation, Cookie Isolation 
     // Peer student HS2 in Tenant A attacking HS1's ExamAttempt & TuitionInvoice
     const horizontalChecks: Array<{ label: string; res: Response }> = [
       {
+        label: "HS2 GET HS1 attempt detail",
+        res: await studentAttemptDetailGet(
+          makeReq(hostA, `/api/student/attempts/${world.attemptHs1AInProgressId}`, {
+            cookie: hs2Cookie,
+          }),
+          makeCtx({ attemptId: world.attemptHs1AInProgressId })
+        ),
+      },
+      {
         label: "HS2 PATCH HS1 draft",
         res: await studentAttemptDraftPatch(
           makeReq(hostA, `/api/student/attempts/${world.attemptHs1AInProgressId}/draft`, {
@@ -1023,6 +1037,46 @@ describe("Security: Multi-Tenant IDOR Matrix, Role Escalation, Cookie Isolation 
             jsonBody: {
               receiptImageKey: `tenants/${world.tenantA.id}/receipts/2026/01/peer-hijack.webp`,
             },
+          }),
+          makeCtx({ invoiceId: world.invHs1AId })
+        ),
+      },
+      {
+        label: "HS2 GET HS1 invoice receipt",
+        res: await studentTuitionReceiptGet(
+          makeReq(hostA, `/api/student/tuition/invoices/${world.invHs1AId}/receipt`, {
+            cookie: hs2Cookie,
+          }),
+          makeCtx({ invoiceId: world.invHs1AId })
+        ),
+      },
+      {
+        label: "HS2 DELETE HS1 invoice receipt",
+        res: await studentTuitionReceiptDelete(
+          makeReq(hostA, `/api/student/tuition/invoices/${world.invHs1AId}/receipt`, {
+            method: "DELETE",
+            cookie: hs2Cookie,
+            jsonBody: {
+              receiptImageKey: `tenants/${world.tenantA.id}/receipts/2026/01/peer-hijack.webp`,
+            },
+          }),
+          makeCtx({ invoiceId: world.invHs1AId })
+        ),
+      },
+      {
+        label: "HSB GET HS1 attempt detail",
+        res: await studentAttemptDetailGet(
+          makeReq(hostB, `/api/student/attempts/${world.attemptHs1ASubmittedId}`, {
+            cookie: hsBCookie,
+          }),
+          makeCtx({ attemptId: world.attemptHs1ASubmittedId })
+        ),
+      },
+      {
+        label: "HSB GET HS1 invoice receipt",
+        res: await studentTuitionReceiptGet(
+          makeReq(hostB, `/api/student/tuition/invoices/${world.invHs1AId}/receipt`, {
+            cookie: hsBCookie,
           }),
           makeCtx({ invoiceId: world.invHs1AId })
         ),

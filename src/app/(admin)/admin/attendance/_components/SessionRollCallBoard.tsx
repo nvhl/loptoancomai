@@ -13,6 +13,7 @@ import {
   MessageSquare,
   Phone,
   Search,
+  Trash2,
   Users,
 } from "lucide-react";
 import { formatVnDisplayDate } from "@/modules/attendance/dates";
@@ -23,6 +24,7 @@ import {
   formatIndividualParentZaloMessage,
   formatZaloAttendanceReport,
   resolveParentZaloPhone,
+  summarizeMonthlyAttendance,
 } from "@/modules/attendance/helpers";
 import {
   ATTENDANCE_STATUS_META,
@@ -33,12 +35,16 @@ import {
 
 interface SessionRollCallBoardProps {
   session: SessionDetailDto;
+  isTransitioning?: boolean;
   onSessionUpdated: (next: SessionDetailDto) => void;
+  onDeleteSession: (sessionId: string) => Promise<void>;
 }
 
 export function SessionRollCallBoard({
   session,
+  isTransitioning = false,
   onSessionUpdated,
+  onDeleteSession,
 }: SessionRollCallBoardProps) {
   const [search, setSearch] = useState("");
   const [pendingStudentIds, setPendingStudentIds] = useState<string[]>([]);
@@ -55,6 +61,8 @@ export function SessionRollCallBoard({
   const [copiedParentStudentId, setCopiedParentStudentId] = useState<
     string | null
   >(null);
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const [deletingSession, setDeletingSession] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const mutationSeqRef = useRef(0);
@@ -78,8 +86,40 @@ export function SessionRollCallBoard({
     setSavingMeta(false);
     setEditingNoteStudentId(null);
     setNoteDraft("");
+    setConfirmDeleteOpen(false);
+    setDeletingSession(false);
     setErrorMessage(null);
   }, [session.id]);
+
+  useEffect(() => {
+    if (!confirmDeleteOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !deletingSession) {
+        setConfirmDeleteOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [confirmDeleteOpen, deletingSession]);
+
+  async function handleConfirmDeleteSession() {
+    if (isTransitioning || deletingSession) return;
+    setDeletingSession(true);
+    setErrorMessage(null);
+    try {
+      await onDeleteSession(session.id);
+      setConfirmDeleteOpen(false);
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error
+          ? err.message
+          : "Không thể xóa buổi điểm danh này."
+      );
+      setConfirmDeleteOpen(false);
+    } finally {
+      setDeletingSession(false);
+    }
+  }
 
   const effectiveRecords = useMemo(() => {
     return session.records.map((rec) => {
@@ -109,7 +149,7 @@ export function SessionRollCallBoard({
     note?: string | null;
     closeNoteEditor?: boolean;
   }) {
-    if (pendingStudentIdsRef.current.has(input.studentId)) {
+    if (isTransitioning || pendingStudentIdsRef.current.has(input.studentId)) {
       return;
     }
     pendingStudentIdsRef.current.add(input.studentId);
@@ -166,11 +206,12 @@ export function SessionRollCallBoard({
         }
 
         const data = (await res.json()) as { session: SessionDetailDto };
-        if (
-          seq === mutationSeqRef.current &&
-          activeSessionIdRef.current === targetSessionId
-        ) {
-          setOptimisticOverrides({});
+        if (activeSessionIdRef.current === targetSessionId) {
+          setOptimisticOverrides((prev) => {
+            const next = { ...prev };
+            delete next[input.studentId];
+            return next;
+          });
           onSessionUpdated(data.session);
         }
         if (
@@ -221,7 +262,7 @@ export function SessionRollCallBoard({
     lessonId?: string | null;
     note?: string | null;
   }) {
-    if (savingMeta || savingMetaRef.current) return;
+    if (isTransitioning || savingMeta || savingMetaRef.current) return;
     savingMetaRef.current = true;
     const targetSessionId = session.id;
     const seq = ++mutationSeqRef.current;
@@ -249,11 +290,7 @@ export function SessionRollCallBoard({
           return;
         }
         const data = (await res.json()) as { session: SessionDetailDto };
-        if (
-          seq === mutationSeqRef.current &&
-          activeSessionIdRef.current === targetSessionId
-        ) {
-          setOptimisticOverrides({});
+        if (activeSessionIdRef.current === targetSessionId) {
           onSessionUpdated(data.session);
         }
       } catch (err) {
@@ -316,6 +353,11 @@ export function SessionRollCallBoard({
     }
   }
 
+  const liveCounts = useMemo(
+    () => summarizeMonthlyAttendance(effectiveRecords),
+    [effectiveRecords]
+  );
+
   const absentOrLateRecords = useMemo(
     () =>
       effectiveRecords.filter(
@@ -328,43 +370,43 @@ export function SessionRollCallBoard({
   );
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4" aria-busy={isTransitioning}>
       {/* Top sticky summary strip */}
       <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
         <div className="rounded-xl border border-[#E4E3DD] bg-white p-3">
           <div className="text-[11px] font-medium text-[#52525B]">Sĩ số</div>
           <div className="mt-0.5 font-mono text-lg font-bold text-[#18181B] tabular-nums">
-            {session.counts.totalSessions}
+            {liveCounts.totalSessions}
           </div>
         </div>
         <div className="rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] p-3">
           <div className="text-[11px] font-medium text-[#047857]">Có mặt</div>
           <div className="mt-0.5 font-mono text-lg font-bold text-[#047857] tabular-nums">
-            {session.counts.presentCount}
+            {liveCounts.presentCount}
           </div>
         </div>
         <div className="rounded-xl border border-[#FECACA] bg-[#FEF2F2] p-3">
           <div className="text-[11px] font-medium text-[#B91C1C]">Vắng KP</div>
           <div className="mt-0.5 font-mono text-lg font-bold text-[#B91C1C] tabular-nums">
-            {session.counts.absentCount}
+            {liveCounts.absentCount}
           </div>
         </div>
         <div className="rounded-xl border border-[#FDE68A] bg-[#FFFBEB] p-3">
           <div className="text-[11px] font-medium text-[#B45309]">Vắng CP</div>
           <div className="mt-0.5 font-mono text-lg font-bold text-[#B45309] tabular-nums">
-            {session.counts.excusedCount}
+            {liveCounts.excusedCount}
           </div>
         </div>
         <div className="rounded-xl border border-[#FDE68A] bg-[#FFFBEB] p-3">
           <div className="text-[11px] font-medium text-[#B45309]">Đi muộn</div>
           <div className="mt-0.5 font-mono text-lg font-bold text-[#B45309] tabular-nums">
-            {session.counts.lateCount}
+            {liveCounts.lateCount}
           </div>
         </div>
         <div className="rounded-xl border border-[#BFDBFE] bg-[#EFF6FF] p-3">
           <div className="text-[11px] font-medium text-[#1D4ED8]">Học bù</div>
           <div className="mt-0.5 font-mono text-lg font-bold text-[#1D4ED8] tabular-nums">
-            {session.counts.makeupCount}
+            {liveCounts.makeupCount}
           </div>
         </div>
       </div>
@@ -423,6 +465,18 @@ export function SessionRollCallBoard({
                 </>
               )}
             </button>
+            <button
+              type="button"
+              disabled={isTransitioning || deletingSession}
+              onClick={() => {
+                setErrorMessage(null);
+                setConfirmDeleteOpen(true);
+              }}
+              className="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-lg border border-[#FECACA] bg-white px-3.5 py-2 text-xs font-semibold text-[#B91C1C] transition-colors hover:bg-[#FEF2F2] disabled:opacity-50"
+            >
+              <Trash2 className="h-4 w-4" />
+              <span>Xóa buổi điểm danh</span>
+            </button>
           </div>
         </div>
 
@@ -434,19 +488,21 @@ export function SessionRollCallBoard({
             >
               <BookOpen className="h-3.5 w-3.5 text-[#1D4ED8]" />
               <span>Gắn bài học bù cho học sinh vắng (tùy chọn)</span>
-              {savingMeta && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+              {(savingMeta || isTransitioning) && (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              )}
             </label>
             <select
               id="makeup-lesson-select"
-              disabled={savingMeta}
+              disabled={isTransitioning || savingMeta}
               value={session.lesson?.id ?? ""}
               onChange={(e) => void handleChangeMakeupLesson(e.target.value)}
-              className="mt-1.5 min-h-[44px] w-full min-w-0 max-w-full rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm text-[#18181B]"
+              className="mt-1.5 min-h-[44px] w-full min-w-0 max-w-full rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm text-[#18181B] disabled:cursor-not-allowed disabled:opacity-60"
             >
               <option value="">-- Không gắn bài học bù --</option>
               {session.availableLessons.map((lesson) => (
                 <option key={lesson.id} value={lesson.id}>
-                  {lesson.chapterTitle} › {lesson.title}
+                  {lesson.termTitle} › {lesson.chapterTitle} › {lesson.title}
                   {!lesson.isPublished ? " (Chưa xuất bản)" : ""}
                 </option>
               ))}
@@ -487,14 +543,16 @@ export function SessionRollCallBoard({
               id="session-note-input"
               type="text"
               maxLength={MAX_SESSION_NOTE_LENGTH}
+              disabled={isTransitioning || savingMeta}
               value={sessionNoteDraft}
               onChange={(e) => setSessionNoteDraft(e.target.value)}
               placeholder="VD: Ôn tập Tích phân từng phần & Chữa đề kiểm tra số 3..."
-              className="min-h-[44px] flex-1 rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm text-[#18181B]"
+              className="min-h-[44px] flex-1 rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm text-[#18181B] disabled:cursor-not-allowed disabled:opacity-60"
             />
             <button
               type="button"
               disabled={
+                isTransitioning ||
                 savingMeta ||
                 sessionNoteDraft.trim() === (session.note ?? "").trim()
               }
@@ -577,12 +635,12 @@ export function SessionRollCallBoard({
                         <button
                           key={statusOption}
                           type="button"
-                          disabled={isSaving}
+                          disabled={isTransitioning || isSaving}
                           aria-pressed={selected}
                           onClick={() =>
                             void handleSelectStatus(record.studentId, statusOption)
                           }
-                          className={`min-h-[44px] cursor-pointer rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors disabled:opacity-60 sm:min-h-[38px] ${
+                          className={`min-h-[44px] cursor-pointer rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-60 sm:min-h-[38px] ${
                             selected
                               ? optMeta.activeClass
                               : "border-[#E4E3DD] bg-[#F8F7F4] text-[#18181B] hover:bg-[#F2F0EA]"
@@ -595,6 +653,7 @@ export function SessionRollCallBoard({
 
                     <button
                       type="button"
+                      disabled={isTransitioning}
                       onClick={() => {
                         if (isEditingNote) {
                           setEditingNoteStudentId(null);
@@ -604,7 +663,7 @@ export function SessionRollCallBoard({
                         }
                       }}
                       aria-label={`Ghi chú cho ${record.studentName}`}
-                      className="inline-flex min-h-[44px] cursor-pointer items-center gap-1 rounded-lg border border-[#E4E3DD] bg-white px-2.5 py-1.5 text-xs font-medium text-[#52525B] hover:bg-[#F2F0EA] sm:min-h-[38px]"
+                      className="inline-flex min-h-[44px] cursor-pointer items-center gap-1 rounded-lg border border-[#E4E3DD] bg-white px-2.5 py-1.5 text-xs font-medium text-[#52525B] hover:bg-[#F2F0EA] disabled:cursor-not-allowed disabled:opacity-60 sm:min-h-[38px]"
                     >
                       <MessageSquare className="h-3.5 w-3.5" />
                       <span>Ghi chú</span>
@@ -625,7 +684,7 @@ export function SessionRollCallBoard({
                     <div className="flex items-center gap-2">
                       <button
                         type="button"
-                        disabled={isSaving}
+                        disabled={isTransitioning || isSaving}
                         onClick={() =>
                           void handleSaveNote(record.studentId, record.status)
                         }
@@ -635,8 +694,9 @@ export function SessionRollCallBoard({
                       </button>
                       <button
                         type="button"
+                        disabled={isTransitioning || isSaving}
                         onClick={() => setEditingNoteStudentId(null)}
-                        className="min-h-[44px] cursor-pointer rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-xs font-medium text-[#52525B] sm:min-h-[38px]"
+                        className="min-h-[44px] cursor-pointer rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-xs font-medium text-[#52525B] disabled:opacity-60 sm:min-h-[38px]"
                       >
                         Hủy
                       </button>
@@ -755,6 +815,62 @@ export function SessionRollCallBoard({
             })}
           </div>
         </section>
+      )}
+
+      {confirmDeleteOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="delete-session-confirm-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          onClick={() => {
+            if (!deletingSession) setConfirmDeleteOpen(false);
+          }}
+        >
+          <div
+            className="w-full max-w-md rounded-2xl border border-[#E4E3DD] bg-white p-5 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3
+              id="delete-session-confirm-title"
+              className="text-base font-bold text-[#18181B]"
+            >
+              Xác nhận xóa buổi điểm danh?
+            </h3>
+            <p className="mt-2 text-sm text-[#52525B]">
+              Buổi học ngày{" "}
+              <strong className="text-[#18181B]">
+                {formatVnDisplayDate(session.sessionDate)}
+              </strong>{" "}
+              ({session.classGroupName}) cùng toàn bộ{" "}
+              <strong className="text-[#18181B]">
+                {session.records.length} bản ghi điểm danh
+              </strong>{" "}
+              sẽ bị xóa vĩnh viễn và không thể khôi phục.
+            </p>
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                disabled={deletingSession}
+                onClick={() => setConfirmDeleteOpen(false)}
+                className="min-h-[44px] cursor-pointer rounded-lg border border-[#E4E3DD] bg-white px-4 py-2 text-xs font-semibold text-[#18181B] hover:bg-[#F2F0EA] disabled:opacity-50 sm:min-h-[38px]"
+              >
+                Hủy
+              </button>
+              <button
+                type="button"
+                disabled={deletingSession}
+                onClick={() => void handleConfirmDeleteSession()}
+                className="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-lg bg-[#B91C1C] px-4 py-2 text-xs font-semibold text-white hover:bg-[#991B1B] disabled:opacity-50 sm:min-h-[38px]"
+              >
+                {deletingSession && (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                )}
+                <span>Xác nhận xóa</span>
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

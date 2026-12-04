@@ -80,15 +80,6 @@ export default async function HomePage() {
             ngừng hoạt động. Vui lòng liên hệ giáo viên phụ trách hoặc quản trị
             viên để được hỗ trợ.
           </p>
-          <div className="mt-8 flex justify-center">
-            <Link
-              href="/login?mode=super-admin"
-              className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-[#E4E3DD] bg-white px-5 py-2.5 text-sm font-semibold text-[#18181B] hover:bg-[#F2F0EA]"
-            >
-              <ShieldCheck className="h-4 w-4 text-[#1D4ED8]" />
-              <span>Đăng nhập Super Admin</span>
-            </Link>
-          </div>
         </div>
       </main>
     );
@@ -199,15 +190,6 @@ export default async function HomePage() {
                   do giáo viên cung cấp.
                 </p>
               </div>
-            </div>
-            <div className="flex justify-center">
-              <Link
-                href="/login?mode=super-admin"
-                className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-[#E4E3DD] bg-white px-5 py-2.5 text-sm font-semibold text-[#18181B] hover:bg-[#F2F0EA]"
-              >
-                <ShieldCheck className="h-4 w-4 text-[#1D4ED8]" />
-                <span>Đăng nhập Super Admin</span>
-              </Link>
             </div>
           </div>
         )}

@@ -222,6 +222,21 @@ export interface UpdateClassGroupInput {
   fixedBankAccountId?: string | null;
 }
 
+export interface DeleteCourseInput {
+  tenantId: string;
+  courseId: string;
+}
+
+export interface DeleteClassGroupInput {
+  tenantId: string;
+  classGroupId: string;
+}
+
+export interface DeleteCourseEntityResult {
+  id: string;
+  deleted: true;
+}
+
 /**
  * Convert Vietnamese text into a clean ASCII lowercase URL slug.
  */
@@ -1246,19 +1261,66 @@ export async function updateClassGroup(
         );
       }
 
+      let validatedInputBank: { id: string; isActive: boolean } | null = null;
       if (
         normalizedFixedBankAccountId !== undefined &&
         normalizedFixedBankAccountId !== null
       ) {
         const bank = await tx.bankAccount.findFirst({
           where: { id: normalizedFixedBankAccountId, tenantId },
-          select: { id: true },
+          select: { id: true, isActive: true },
         });
         if (!bank) {
           throw new CourseValidationError(
             "Không tìm thấy tài khoản ngân hàng trong không gian của bạn.",
             "BANK_ACCOUNT_NOT_FOUND",
             404
+          );
+        }
+        validatedInputBank = bank;
+      }
+
+      const effectiveBillingMode = input.billingMode ?? existing.billingMode;
+      const effectiveBankRoutingMode =
+        input.bankRoutingMode ?? existing.bankRoutingMode;
+      const effectiveFixedBankAccountId =
+        normalizedFixedBankAccountId !== undefined
+          ? normalizedFixedBankAccountId
+          : existing.fixedBankAccountId;
+
+      if (
+        effectiveBillingMode !== BillingMode.FREE &&
+        effectiveBankRoutingMode === BankRoutingMode.FIXED
+      ) {
+        if (!effectiveFixedBankAccountId) {
+          throw new CourseValidationError(
+            "Vui lòng chọn tài khoản ngân hàng cố định khi bật thu học phí với chế độ cố định 1 tài khoản.",
+            "FIXED_BANK_ACCOUNT_REQUIRED",
+            400
+          );
+        }
+
+        const effectiveBank =
+          validatedInputBank &&
+          validatedInputBank.id === effectiveFixedBankAccountId
+            ? validatedInputBank
+            : await tx.bankAccount.findFirst({
+                where: { id: effectiveFixedBankAccountId, tenantId },
+                select: { id: true, isActive: true },
+              });
+
+        if (!effectiveBank) {
+          throw new CourseValidationError(
+            "Không tìm thấy tài khoản ngân hàng trong không gian của bạn.",
+            "BANK_ACCOUNT_NOT_FOUND",
+            404
+          );
+        }
+        if (!effectiveBank.isActive) {
+          throw new CourseValidationError(
+            "Tài khoản ngân hàng cố định đang tạm tắt. Vui lòng chọn tài khoản đang hoạt động hoặc bật lại trong mục Học phí.",
+            "FIXED_BANK_ACCOUNT_INACTIVE",
+            400
           );
         }
       }
@@ -1301,4 +1363,168 @@ export async function updateClassGroup(
   } catch (error) {
     mapJoinCodeUniqueError(error);
   }
+}
+
+/**
+ * Safely delete an empty Course owned by `tenantId` (including empty default
+ * ClassGroups), blocking with 409 if any curriculum, exam, enrollment,
+ * attendance, or tuition dependency exists.
+ */
+export async function deleteCourse(
+  database: PrismaClient,
+  input: DeleteCourseInput
+): Promise<DeleteCourseEntityResult> {
+  const tenantId = requireTenantId(input.tenantId);
+  if (!input.courseId?.trim()) {
+    throw new CourseNotFoundError("Không tìm thấy khóa học trong không gian của bạn.");
+  }
+
+  return database.$transaction(async (tx) => {
+    const course = await tx.course.findFirst({
+      where: { id: input.courseId, tenantId },
+      select: {
+        id: true,
+        classGroups: { select: { id: true } },
+        _count: {
+          select: {
+            terms: true,
+            exams: true,
+          },
+        },
+      },
+    });
+
+    if (!course) {
+      throw new CourseNotFoundError(
+        "Không tìm thấy khóa học trong không gian của bạn."
+      );
+    }
+
+    const classGroupIds = course.classGroups.map((group) => group.id);
+    const [
+      enrollmentCount,
+      overrideCount,
+      attemptCount,
+      billingCycleCount,
+      invoiceCount,
+      sessionCount,
+    ] =
+      classGroupIds.length > 0
+        ? await Promise.all([
+            tx.enrollment.count({
+              where: { classGroupId: { in: classGroupIds } },
+            }),
+            tx.classExamOverride.count({
+              where: { classGroupId: { in: classGroupIds } },
+            }),
+            tx.examAttempt.count({
+              where: { classGroupId: { in: classGroupIds } },
+            }),
+            tx.billingCycle.count({
+              where: { classGroupId: { in: classGroupIds } },
+            }),
+            tx.tuitionInvoice.count({
+              where: { classGroupId: { in: classGroupIds } },
+            }),
+            tx.classSession.count({
+              where: { classGroupId: { in: classGroupIds } },
+            }),
+          ])
+        : [0, 0, 0, 0, 0, 0];
+
+    if (
+      course._count.terms > 0 ||
+      course._count.exams > 0 ||
+      enrollmentCount > 0 ||
+      overrideCount > 0 ||
+      attemptCount > 0 ||
+      billingCycleCount > 0 ||
+      invoiceCount > 0 ||
+      sessionCount > 0
+    ) {
+      throw new CourseValidationError(
+        "Không thể xóa khóa học đang có học kỳ, đề thi, học sinh, lịch sử điểm danh hoặc hóa đơn học phí.",
+        "COURSE_NOT_EMPTY",
+        409
+      );
+    }
+
+    const deleted = await tx.course.deleteMany({
+      where: { id: course.id, tenantId },
+    });
+    if (deleted.count === 0) {
+      throw new CourseNotFoundError(
+        "Không tìm thấy khóa học trong không gian của bạn."
+      );
+    }
+
+    return { id: course.id, deleted: true };
+  });
+}
+
+/**
+ * Safely delete an empty ClassGroup owned by `tenantId`, blocking with 409 if
+ * any enrollment, exam override, exam attempt, billing cycle, invoice, or
+ * attendance session references it.
+ */
+export async function deleteClassGroup(
+  database: PrismaClient,
+  input: DeleteClassGroupInput
+): Promise<DeleteCourseEntityResult> {
+  const tenantId = requireTenantId(input.tenantId);
+  if (!input.classGroupId?.trim()) {
+    throw new CourseNotFoundError("Không tìm thấy lớp học trong không gian của bạn.");
+  }
+
+  return database.$transaction(async (tx) => {
+    const classGroup = await tx.classGroup.findFirst({
+      where: { id: input.classGroupId, tenantId },
+      select: {
+        id: true,
+        _count: {
+          select: {
+            enrollments: true,
+            examOverrides: true,
+            examAttempts: true,
+            billingCycles: true,
+            tuitionInvoices: true,
+            classSessions: true,
+          },
+        },
+      },
+    });
+
+    if (!classGroup) {
+      throw new CourseNotFoundError(
+        "Không tìm thấy lớp học trong không gian của bạn."
+      );
+    }
+
+    const counts = classGroup._count;
+    if (
+      counts.enrollments > 0 ||
+      counts.examOverrides > 0 ||
+      counts.examAttempts > 0 ||
+      counts.billingCycles > 0 ||
+      counts.tuitionInvoices > 0 ||
+      counts.classSessions > 0
+    ) {
+      throw new CourseValidationError(
+        "Không thể xóa ca học đang có học sinh, lịch thi riêng, lượt làm bài, điểm danh hoặc hóa đơn học phí.",
+        "CLASS_GROUP_NOT_EMPTY",
+        409
+      );
+    }
+
+    const deleted = await tx.classGroup.deleteMany({
+      where: { id: classGroup.id, tenantId },
+    });
+    if (deleted.count === 0) {
+      throw new CourseNotFoundError(
+        "Không tìm thấy lớp học trong không gian của bạn."
+      );
+    }
+
+    return { id: classGroup.id, deleted: true };
+  });
 }

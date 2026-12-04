@@ -1,5 +1,4 @@
 import { expect, test } from "@playwright/test";
-import { AttemptStatus } from "@prisma/client";
 import {
   buildSyntheticPngBuffer,
   clearQaRateLimits,
@@ -368,40 +367,39 @@ test.describe("Spec 2: Curriculum Authoring, GDPT 2018 4-Part Exam, 2-Phase Time
       await expect(studentPage.locator("#part3-q-1")).toHaveValue("-1,25");
       await studentPage.locator("#part3-q-2").fill("2026");
 
-      // Trigger Phase 2 transition via POST /api/student/attempts/[attemptId]/lock-mcq
-      const activeAttemptRow = await withQaDb(
-        runtime.databaseUrl,
-        async (db) => {
-          return db.examAttempt.findFirstOrThrow({
-            where: {
-              examId,
-              userId: runtime.seed.tenantA.students.hs1.userId,
-              status: AttemptStatus.IN_PROGRESS,
-            },
-            select: { id: true },
-          });
-        }
-      );
+      // Trigger Phase 2 transition via manual Phase-1 -> Phase-2 MCQ lock UI (Item #21)
+      const lockMcqBtn = studentPage
+        .getByRole("button", {
+          name: /khóa\s*(?:phần\s*)?trắc nghiệm|chốt\s*(?:phần\s*)?trắc nghiệm|chuyển\s*(?:sang\s*)?(?:pha\s*2|nộp\s*tự luận|tự luận)/i,
+        })
+        .first();
+      await expect(lockMcqBtn).toBeVisible();
+      await lockMcqBtn.click();
 
-      const lockStatus = await studentPage.evaluate(
-        async ({ slug, id }: { slug: string; id: string }) => {
-          const rawDraft = window.localStorage.getItem(`wdh_draft_${slug}_${id}`);
-          const parsedDraft = rawDraft
-            ? (JSON.parse(rawDraft) as { answers?: unknown })
-            : null;
-          if (!parsedDraft?.answers) {
-            throw new Error(`Missing localStorage draft for wdh_draft_${slug}_${id}`);
-          }
-          const response = await fetch(`/api/student/attempts/${id}/lock-mcq`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ answers: parsedDraft.answers }),
-          });
-          return response.status;
-        },
-        { slug: runtime.seed.tenantA.slug, id: activeAttemptRow.id }
+      const lockConfirmDialog = studentPage.getByRole("dialog");
+      await expect(lockConfirmDialog).toBeVisible();
+      const [lockResponse] = await Promise.all([
+        studentPage.waitForResponse(
+          (res) =>
+            res.url().includes("/api/student/attempts/") &&
+            res.url().endsWith("/lock-mcq") &&
+            res.request().method() === "POST"
+        ),
+        lockConfirmDialog
+          .getByRole("button", {
+            name: /xác nhận|đồng ý|khóa\s*(?:phần\s*)?trắc nghiệm|chốt\s*(?:phần\s*)?trắc nghiệm|chuyển/i,
+          })
+          .last()
+          .click(),
+      ]);
+      expect(lockResponse.status()).toBe(200);
+
+      await expect(studentPage.locator("body")).toContainText(
+        "Đã khóa phần Trắc nghiệm"
       );
-      expect(lockStatus).toBe(200);
+      await expect(studentPage.locator("body")).toContainText(
+        "Thời gian bù giờ chụp & nộp Tự luận"
+      );
 
       await studentPage.reload({ waitUntil: "networkidle" });
       await expect(studentPage.locator("body")).toContainText(
@@ -454,7 +452,7 @@ test.describe("Spec 2: Curriculum Authoring, GDPT 2018 4-Part Exam, 2-Phase Time
 
       // Immediate post-submit assertion: MCQ autoScore + autoComment visible, key & solutions LOCKED
       await expect(studentPage.locator("body")).toContainText(
-        "Đang chờ cô chấm Tự luận"
+        "Đang chờ giáo viên chấm Tự luận"
       );
       await expect(studentPage.locator("body")).toContainText("3.25");
       await expect(studentPage.locator("body")).toContainText(

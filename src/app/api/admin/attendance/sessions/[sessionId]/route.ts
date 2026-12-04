@@ -10,6 +10,7 @@ import {
   MAX_SESSION_NOTE_LENGTH,
 } from "@/modules/attendance/helpers";
 import {
+  deleteClassSession,
   getClassSessionDetail,
   updateClassSession,
 } from "@/modules/attendance/service";
@@ -86,6 +87,25 @@ export async function PATCH(
     });
 
     return NextResponse.json({ session }, { headers: NO_STORE_HEADERS });
+  } catch (error) {
+    return attendanceErrorResponse(error);
+  }
+}
+
+export async function DELETE(
+  request: Request,
+  context: { params: Promise<{ sessionId: string }> }
+) {
+  const auth = await requireTeacherApiSession(request);
+  if (auth instanceof NextResponse) return auth;
+
+  try {
+    const { sessionId } = await context.params;
+    const result = await deleteClassSession(db, {
+      tenantId: auth.tenant.id,
+      sessionId,
+    });
+    return NextResponse.json(result, { headers: NO_STORE_HEADERS });
   } catch (error) {
     return attendanceErrorResponse(error);
   }

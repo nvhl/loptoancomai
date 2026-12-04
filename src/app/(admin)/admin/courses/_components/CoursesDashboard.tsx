@@ -10,6 +10,7 @@ import {
   Loader2,
   Plus,
   Search,
+  Trash2,
 } from "lucide-react";
 import {
   BADGE_CLASSES,
@@ -36,7 +37,12 @@ export function CoursesDashboard({ initialCourses }: CoursesDashboardProps) {
 
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [feedbackMessage, setFeedbackMessage] = useState<string | null>(null);
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
+  const [confirmDeleteCourseId, setConfirmDeleteCourseId] = useState<
+    string | null
+  >(null);
+  const [deletingCourseId, setDeletingCourseId] = useState<string | null>(null);
 
   const filteredCourses = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -121,6 +127,39 @@ export function CoursesDashboard({ initialCourses }: CoursesDashboardProps) {
     }
   }
 
+  async function handleDeleteCourse(course: CourseSummaryDto) {
+    if (deletingCourseId !== null) return;
+    setErrorMessage(null);
+    setFeedbackMessage(null);
+    setDeletingCourseId(course.id);
+
+    try {
+      const res = await fetch(`/api/admin/courses/${course.id}`, {
+        method: "DELETE",
+      });
+      if (!res.ok) {
+        setErrorMessage(
+          await extractApiError(
+            res,
+            `Không thể xóa khóa học "${course.title}".`
+          )
+        );
+        return;
+      }
+      setConfirmDeleteCourseId(null);
+      await refreshCourses();
+      setFeedbackMessage(`Đã xóa khóa học "${course.title}".`);
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error
+          ? err.message
+          : "Đã xảy ra lỗi khi xóa khóa học."
+      );
+    } finally {
+      setDeletingCourseId(null);
+    }
+  }
+
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-start justify-between gap-4">
@@ -184,7 +223,7 @@ export function CoursesDashboard({ initialCourses }: CoursesDashboardProps) {
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
                   placeholder="Ví dụ: Toán 12 Ôn thi THPT"
-                  className="mt-1.5 w-full min-h-[44px] rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm text-[#18181B] placeholder:text-[#52525B]/60"
+                  className="mt-1.5 w-full min-h-[44px] rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm text-[#18181B] placeholder:text-[#52525B]"
                 />
               </div>
 
@@ -201,7 +240,7 @@ export function CoursesDashboard({ initialCourses }: CoursesDashboardProps) {
                   value={gradeLevel}
                   onChange={(e) => setGradeLevel(e.target.value)}
                   placeholder="Ví dụ: Lớp 12"
-                  className="mt-1.5 w-full min-h-[44px] rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm text-[#18181B] placeholder:text-[#52525B]/60"
+                  className="mt-1.5 w-full min-h-[44px] rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm text-[#18181B] placeholder:text-[#52525B]"
                 />
               </div>
             </div>
@@ -219,7 +258,7 @@ export function CoursesDashboard({ initialCourses }: CoursesDashboardProps) {
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
                 placeholder="Mục tiêu khóa học hoặc lưu ý cho học sinh"
-                className="mt-1.5 w-full rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm text-[#18181B] placeholder:text-[#52525B]/60"
+                className="mt-1.5 w-full rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm text-[#18181B] placeholder:text-[#52525B]"
               />
             </div>
 
@@ -237,7 +276,7 @@ export function CoursesDashboard({ initialCourses }: CoursesDashboardProps) {
                   value={defaultClassName}
                   onChange={(e) => setDefaultClassName(e.target.value)}
                   placeholder="Mặc định: Lớp mặc định"
-                  className="mt-1.5 w-full min-h-[44px] rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm text-[#18181B] placeholder:text-[#52525B]/60"
+                  className="mt-1.5 w-full min-h-[44px] rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm text-[#18181B] placeholder:text-[#52525B]"
                 />
               </div>
 
@@ -254,7 +293,7 @@ export function CoursesDashboard({ initialCourses }: CoursesDashboardProps) {
                   value={defaultJoinCode}
                   onChange={(e) => setDefaultJoinCode(e.target.value.toUpperCase())}
                   placeholder="Để trống để tự sinh (4 đến 16 ký tự)"
-                  className="mt-1.5 w-full min-h-[44px] rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 font-mono text-sm uppercase text-[#18181B] placeholder:font-sans placeholder:normal-case placeholder:text-[#52525B]/60"
+                  className="mt-1.5 w-full min-h-[44px] rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 font-mono text-sm uppercase text-[#18181B] placeholder:font-sans placeholder:normal-case placeholder:text-[#52525B]"
                 />
               </div>
             </div>
@@ -319,6 +358,15 @@ export function CoursesDashboard({ initialCourses }: CoursesDashboardProps) {
         </div>
       )}
 
+      {feedbackMessage && (
+        <div
+          role="status"
+          className="rounded-lg border border-[#A7F3D0] bg-[#ECFDF5] px-3.5 py-2.5 text-sm text-[#047857]"
+        >
+          {feedbackMessage}
+        </div>
+      )}
+
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="relative w-full sm:max-w-sm">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#52525B]" />
@@ -331,7 +379,7 @@ export function CoursesDashboard({ initialCourses }: CoursesDashboardProps) {
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Tìm theo tên khóa học hoặc mã lớp..."
-            className="w-full min-h-[44px] rounded-lg border border-[#E4E3DD] bg-white pl-9 pr-3 py-2 text-sm text-[#18181B] placeholder:text-[#52525B]/70"
+            className="w-full min-h-[44px] rounded-lg border border-[#E4E3DD] bg-white pl-9 pr-3 py-2 text-sm text-[#18181B] placeholder:text-[#52525B]"
           />
         </div>
         <p className="tabular-nums text-sm text-[#52525B]">
@@ -404,13 +452,57 @@ export function CoursesDashboard({ initialCourses }: CoursesDashboardProps) {
                   </p>
                 </div>
 
-                <Link
-                  href={`/admin/courses/${course.id}`}
-                  className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-lg border border-[#E4E3DD] bg-white px-3.5 py-2 text-sm font-medium text-[#18181B] transition-colors duration-150 hover:bg-[#F2F0EA]"
-                >
-                  <span>Quản lý chi tiết</span>
-                  <ArrowRight className="h-4 w-4 text-[#52525B]" />
-                </Link>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Link
+                    href={`/admin/courses/${course.id}`}
+                    className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-lg border border-[#E4E3DD] bg-white px-3.5 py-2 text-sm font-medium text-[#18181B] transition-colors duration-150 hover:bg-[#F2F0EA]"
+                  >
+                    <span>Quản lý chi tiết</span>
+                    <ArrowRight className="h-4 w-4 text-[#52525B]" />
+                  </Link>
+
+                  {confirmDeleteCourseId === course.id ? (
+                    <div className="inline-flex items-center gap-2 rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-2.5 py-1">
+                      <span className="text-xs font-medium text-[#B91C1C]">
+                        Xóa khóa học?
+                      </span>
+                      <button
+                        type="button"
+                        disabled={deletingCourseId !== null}
+                        onClick={() => void handleDeleteCourse(course)}
+                        className="inline-flex min-h-[44px] sm:min-h-[34px] cursor-pointer items-center gap-1 rounded bg-[#B91C1C] px-2.5 py-1 text-xs font-medium text-white disabled:cursor-not-allowed disabled:opacity-60"
+                      >
+                        {deletingCourseId === course.id && (
+                          <Loader2 className="h-3 w-3 animate-spin" />
+                        )}
+                        <span>Xác nhận</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={deletingCourseId !== null}
+                        onClick={() => setConfirmDeleteCourseId(null)}
+                        className="min-h-[44px] sm:min-h-[34px] cursor-pointer px-2 py-1 text-xs font-medium text-[#52525B] disabled:opacity-60"
+                      >
+                        Hủy
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={deletingCourseId !== null}
+                      onClick={() => {
+                        setErrorMessage(null);
+                        setFeedbackMessage(null);
+                        setConfirmDeleteCourseId(course.id);
+                      }}
+                      aria-label={`Xóa khóa học ${course.title}`}
+                      className="inline-flex min-h-[44px] shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm font-medium text-[#B91C1C] transition-colors duration-150 hover:bg-[#FEF2F2] disabled:opacity-60"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                      <span>Xóa</span>
+                    </button>
+                  )}
+                </div>
               </div>
 
               <div className="divide-y divide-[#E4E3DD] border-t border-[#E4E3DD] bg-[#F8F7F4]/60">

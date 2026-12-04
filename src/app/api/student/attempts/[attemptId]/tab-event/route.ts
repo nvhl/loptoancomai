@@ -1,6 +1,7 @@
 import { UserRole } from "@prisma/client";
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { isValidIsoDateString } from "@/lib/date-validation";
 import { db } from "@/lib/db";
 import { parseRequiredJson } from "@/modules/courses/admin-http";
 import { recordAttemptTabEvent } from "@/modules/exams/attempts";
@@ -9,6 +10,7 @@ import {
   ExamValidationError,
   examErrorResponse,
 } from "@/modules/exams/errors";
+import { studentAnswersPayloadSchema } from "@/modules/exams/schema";
 import { requireTenantApiSession } from "@/modules/tenant/api-auth";
 
 const tabEventBodySchema = z.object({
@@ -20,6 +22,7 @@ const tabEventBodySchema = z.object({
   ]),
   isCameraExemption: z.boolean().optional(),
   cameraExemptionStartedAt: z.union([z.string(), z.date()]).nullable().optional(),
+  answers: studentAnswersPayloadSchema.optional(),
 });
 
 const NO_STORE_HEADERS = {
@@ -48,6 +51,12 @@ function parseOptionalCameraStartedAt(
   const trimmed = raw.trim();
   if (!trimmed) {
     return null;
+  }
+  if (!isValidIsoDateString(trimmed)) {
+    throw new ExamValidationError(
+      "Thời điểm bắt đầu miễn trừ camera không hợp lệ.",
+      "INVALID_DATE"
+    );
   }
   const parsed = new Date(trimmed);
   if (Number.isNaN(parsed.getTime())) {
@@ -87,6 +96,7 @@ export async function POST(
       eventType: body.eventType,
       isCameraExemption: body.isCameraExemption,
       cameraExemptionStartedAt,
+      answers: body.answers,
     });
 
     return NextResponse.json(result, {

@@ -19,11 +19,25 @@ import {
   Lock,
   MessageCircle,
   PlayCircle,
+  RefreshCw,
+  RotateCcw,
   Wallet,
   X,
+  ZoomIn,
+  ZoomOut,
 } from "lucide-react";
 import { parseClassScheduleSlots } from "@/modules/branding/schedule";
+import { buildZaloExternalHandoffUrl } from "@/modules/tenant/handoff-url";
 import type { PaywallReason } from "@/modules/tuition/paywall";
+import {
+  DOC_ZOOM_STEP_PCT,
+  MAX_DOC_ZOOM_PCT,
+  MIN_DOC_ZOOM_PCT,
+  buildLessonSyncUrl,
+  clampDocumentZoomPct,
+  computePresignedRefreshDelayMs,
+  reconcileCourseViewerLessonSelection,
+} from "@/app/(student)/student/_lib/portal-helpers";
 
 export interface StudentDocumentDto {
   id: string;
@@ -115,6 +129,8 @@ interface ActiveDocumentView {
   url: string;
   allowDownload: boolean;
   title: string;
+  fetchedAtMs: number;
+  errorRetried: boolean;
 }
 
 interface FlattenedLessonEntry {
@@ -215,9 +231,13 @@ const PAYWALL_REASON_COPY: Record<
 export function StudentCourseViewer({
   curriculum,
   initialLessonId = null,
+  tenantSlug = null,
+  isCookieTenant = false,
 }: {
   curriculum: StudentCurriculumDto;
   initialLessonId?: string | null;
+  tenantSlug?: string | null;
+  isCookieTenant?: boolean;
 }) {
   const flattenedLessons = useMemo<FlattenedLessonEntry[]>(() => {
     const entries: FlattenedLessonEntry[] = [];
@@ -255,29 +275,119 @@ export function StudentCourseViewer({
   const [syllabusOpen, setSyllabusOpen] = useState(false);
 
   const [loadingDocId, setLoadingDocId] = useState<string | null>(null);
+  const [lastDocId, setLastDocId] = useState<string | null>(null);
   const [docError, setDocError] = useState<string | null>(null);
   const [activeDocument, setActiveDocument] =
     useState<ActiveDocumentView | null>(null);
+  const [docZoomPct, setDocZoomPct] = useState(100);
   const [pageHref, setPageHref] = useState<string>("");
   const [isZaloWebView, setIsZaloWebView] = useState(false);
   const [copiedPageLink, setCopiedPageLink] = useState(false);
+  const [copyError, setCopyError] = useState<string | null>(null);
 
+  const prevInitialLessonIdRef = useRef(initialLessonId);
   const docRequestSeqRef = useRef(0);
   const docAbortControllerRef = useRef<AbortController | null>(null);
+  const docViewerRef = useRef<HTMLDivElement | null>(null);
+  const handleOpenDocumentRef = useRef<
+    (
+      documentId: string,
+      options?: { preserveView?: boolean; fromError?: boolean }
+    ) => Promise<void>
+  >(async () => {});
 
   useEffect(() => {
-    setPageHref(window.location.href);
     setIsZaloWebView(/Zalo/i.test(navigator.userAgent));
   }, []);
 
+  // Reconcile selectedLessonId cleanly when RSC refreshes curriculum or initialLessonId changes
+  useEffect(() => {
+    const previousInitialLessonId = prevInitialLessonIdRef.current;
+    prevInitialLessonIdRef.current = initialLessonId;
+
+    const lessonStates = flattenedLessons.map((entry) => ({
+      id: entry.lesson.id,
+      chapterLocked: entry.chapter.isLocked,
+      paywallLocked: entry.lesson.paywallLocked,
+    }));
+
+    setSelectedLessonId((currentSelectedLessonId) => {
+      const nextSelected = reconcileCourseViewerLessonSelection({
+        currentSelectedLessonId,
+        previousInitialLessonId,
+        nextInitialLessonId: initialLessonId,
+        fallbackSelection: initialSelection,
+        lessons: lessonStates,
+      });
+
+      if (nextSelected !== currentSelectedLessonId) {
+        docRequestSeqRef.current += 1;
+        docAbortControllerRef.current?.abort();
+        docAbortControllerRef.current = null;
+        setLoadingDocId(null);
+        setActiveDocument(null);
+        setDocZoomPct(100);
+        setDocError(null);
+      }
+
+      return nextSelected;
+    });
+  }, [flattenedLessons, initialLessonId, initialSelection]);
+
+  useEffect(() => {
+    const nextHref = buildLessonSyncUrl(
+      window.location.pathname,
+      window.location.search,
+      selectedLessonId
+    );
+    const currentHref = `${window.location.pathname}${window.location.search}`;
+    if (nextHref !== currentHref) {
+      window.history.replaceState(window.history.state, "", nextHref);
+    }
+    setPageHref(window.location.href);
+    setCopyError(null);
+  }, [selectedLessonId]);
+
+  const externalHandoffHref = useMemo(() => {
+    if (!pageHref) {
+      return "";
+    }
+    return buildZaloExternalHandoffUrl(pageHref, {
+      tenantSlug,
+      isCookieTenant,
+    });
+  }, [pageHref, tenantSlug, isCookieTenant]);
+
+  useEffect(() => {
+    if (!activeDocument?.id) {
+      return;
+    }
+    const rafId = window.requestAnimationFrame(() => {
+      docViewerRef.current?.scrollIntoView({
+        behavior: "smooth",
+        block: "start",
+      });
+    });
+    return () => window.cancelAnimationFrame(rafId);
+  }, [activeDocument?.id]);
+
   async function handleCopyPageLink() {
-    const targetUrl = pageHref || window.location.href;
+    setCopyError(null);
+    const targetUrl =
+      externalHandoffHref ||
+      buildZaloExternalHandoffUrl(pageHref || window.location.href, {
+        tenantSlug,
+        isCookieTenant,
+      });
     try {
       await navigator.clipboard.writeText(targetUrl);
       setCopiedPageLink(true);
       setTimeout(() => setCopiedPageLink(false), 2000);
     } catch {
-      // Ignore clipboard failure in restricted webviews
+      setCopiedPageLink(false);
+      setCopyError(
+        "Không thể tự động sao chép. Vui lòng nhấn giữ và sao chép đường dẫn bên dưới."
+      );
     }
   }
 
@@ -302,20 +412,31 @@ export function StudentCourseViewer({
     docAbortControllerRef.current?.abort();
     docAbortControllerRef.current = null;
     setLoadingDocId(null);
+    setLastDocId(null);
     setSelectedLessonId(lessonId);
     setActiveDocument(null);
+    setDocZoomPct(100);
     setDocError(null);
+    setCopyError(null);
     setSyllabusOpen(false);
   }
 
-  async function handleOpenDocument(documentId: string) {
+  async function handleOpenDocument(
+    documentId: string,
+    options?: { preserveView?: boolean; fromError?: boolean }
+  ) {
+    const preserveView = Boolean(options?.preserveView);
+    const fromError = Boolean(options?.fromError);
     const requestSeq = ++docRequestSeqRef.current;
     docAbortControllerRef.current?.abort();
     const controller = new AbortController();
     docAbortControllerRef.current = controller;
 
-    setDocError(null);
-    setLoadingDocId(documentId);
+    setLastDocId(documentId);
+    if (!preserveView) {
+      setDocError(null);
+      setLoadingDocId(documentId);
+    }
 
     try {
       const response = await fetch(`/api/student/documents/${documentId}/url`, {
@@ -342,11 +463,17 @@ export function StudentCourseViewer({
         return;
       }
 
+      setDocError(null);
+      if (!preserveView) {
+        setDocZoomPct(100);
+      }
       setActiveDocument({
         id: documentId,
         url: payload.url,
         allowDownload: Boolean(payload.allowDownload),
         title: payload.title ?? "Tài liệu bài học",
+        fetchedAtMs: Date.now(),
+        errorRetried: fromError,
       });
     } catch (err) {
       if (
@@ -355,7 +482,11 @@ export function StudentCourseViewer({
       ) {
         return;
       }
-      setDocError("Không thể kết nối máy chủ để tải tài liệu.");
+      setDocError(
+        fromError
+          ? "Không thể hiển thị tài liệu (liên kết có thể đã hết hạn). Vui lòng bấm Thử tải lại."
+          : "Không thể kết nối máy chủ để tải tài liệu."
+      );
     } finally {
       if (docAbortControllerRef.current === controller) {
         docAbortControllerRef.current = null;
@@ -365,6 +496,57 @@ export function StudentCourseViewer({
       }
     }
   }
+
+  handleOpenDocumentRef.current = handleOpenDocument;
+
+  // Proactive ~90m presigned URL refresh while visible
+  useEffect(() => {
+    if (!activeDocument) {
+      return;
+    }
+    const docId = activeDocument.id;
+    const fetchedAtMs = activeDocument.fetchedAtMs;
+    let timeoutId: number | null = null;
+
+    const clearScheduled = () => {
+      if (timeoutId !== null) {
+        window.clearTimeout(timeoutId);
+        timeoutId = null;
+      }
+    };
+
+    const scheduleRefresh = () => {
+      clearScheduled();
+      if (document.visibilityState === "hidden") {
+        return;
+      }
+      const delayMs = computePresignedRefreshDelayMs(fetchedAtMs);
+      timeoutId = window.setTimeout(() => {
+        if (document.visibilityState !== "hidden") {
+          void handleOpenDocumentRef.current(docId, { preserveView: true });
+        }
+      }, delayMs);
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        if (computePresignedRefreshDelayMs(fetchedAtMs) === 0) {
+          void handleOpenDocumentRef.current(docId, { preserveView: true });
+        } else {
+          scheduleRefresh();
+        }
+      } else {
+        clearScheduled();
+      }
+    };
+
+    scheduleRefresh();
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    return () => {
+      clearScheduled();
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+    };
+  }, [activeDocument?.id, activeDocument?.fetchedAtMs]);
 
   const totalLessons = flattenedLessons.length;
   const activeDocumentIsImage = activeDocument
@@ -813,15 +995,37 @@ export function StudentCourseViewer({
                       <div className="border-t border-[#E4E3DD] p-4">
                         <div
                           role="alert"
-                          className="rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-3.5 py-2.5 text-sm text-[#B91C1C]"
+                          className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-3.5 py-2.5 text-sm text-[#B91C1C]"
                         >
-                          {docError}
+                          <span>{docError}</span>
+                          {lastDocId && (
+                            <button
+                              type="button"
+                              disabled={loadingDocId === lastDocId}
+                              onClick={() =>
+                                void handleOpenDocument(lastDocId, {
+                                  preserveView: Boolean(activeDocument),
+                                })
+                              }
+                              className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-lg bg-[#B91C1C] px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#991B1B] disabled:opacity-60 sm:min-h-[36px]"
+                            >
+                              <RefreshCw
+                                className={`h-3.5 w-3.5 ${
+                                  loadingDocId === lastDocId ? "animate-spin" : ""
+                                }`}
+                              />
+                              <span>Thử tải lại</span>
+                            </button>
+                          )}
                         </div>
                       </div>
                     )}
 
                     {activeDocument && (
-                      <div className="border-t border-[#E4E3DD] bg-[#F8F7F4] p-4 sm:p-5">
+                      <div
+                        ref={docViewerRef}
+                        className="scroll-mt-20 border-t border-[#E4E3DD] bg-[#F8F7F4] p-4 sm:p-5"
+                      >
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div className="min-w-0">
                             <p className="truncate text-sm font-semibold text-[#18181B]">
@@ -849,7 +1053,30 @@ export function StudentCourseViewer({
 
                             <button
                               type="button"
-                              onClick={() => setActiveDocument(null)}
+                              onClick={() =>
+                                void handleOpenDocument(activeDocument.id, {
+                                  preserveView: true,
+                                })
+                              }
+                              disabled={loadingDocId === activeDocument.id}
+                              className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm font-medium text-[#18181B] transition-colors duration-150 hover:bg-[#F2F0EA] disabled:opacity-60 sm:min-h-[36px]"
+                            >
+                              <RefreshCw
+                                className={`h-4 w-4 ${
+                                  loadingDocId === activeDocument.id
+                                    ? "animate-spin"
+                                    : ""
+                                }`}
+                              />
+                              <span>Làm mới liên kết</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setActiveDocument(null);
+                                setDocZoomPct(100);
+                              }}
                               className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm font-medium text-[#18181B] transition-colors duration-150 hover:bg-[#F2F0EA] sm:min-h-[36px]"
                             >
                               <X className="h-4 w-4" />
@@ -871,7 +1098,7 @@ export function StudentCourseViewer({
                             </span>
                             <div className="flex flex-wrap items-center gap-2">
                               <a
-                                href={pageHref || "#"}
+                                href={externalHandoffHref || pageHref || "#"}
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-[#F59E0B]/40 bg-white px-3 py-1.5 text-xs font-semibold text-[#92400E] transition-colors hover:bg-[#FEF3C7] sm:min-h-[36px]"
@@ -897,23 +1124,110 @@ export function StudentCourseViewer({
                                 )}
                               </button>
                             </div>
+                            {copyError && (
+                              <div className="w-full space-y-1.5 pt-1">
+                                <p className="text-xs font-medium text-[#B91C1C]">
+                                  {copyError}
+                                </p>
+                                <input
+                                  type="text"
+                                  readOnly
+                                  value={externalHandoffHref || pageHref}
+                                  aria-label="Đường dẫn mở trong trình duyệt ngoài"
+                                  onFocus={(e) => e.currentTarget.select()}
+                                  className="min-h-[44px] w-full rounded-lg border border-[#F59E0B]/40 bg-white px-3 py-2 font-mono text-xs text-[#18181B] focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/30 sm:min-h-[36px]"
+                                />
+                              </div>
+                            )}
                           </div>
                         )}
 
                         <div className="mt-3">
                           {activeDocumentIsImage ? (
-                            // eslint-disable-next-line @next/next/no-img-element
-                            <img
-                              src={activeDocument.url}
-                              alt={activeDocument.title}
-                              draggable={activeDocument.allowDownload}
-                              onContextMenu={
-                                activeDocument.allowDownload
-                                  ? undefined
-                                  : (event) => event.preventDefault()
-                              }
-                              className="max-h-[75vh] w-full rounded-lg border border-[#E4E3DD] bg-white object-contain"
-                            />
+                            <div className="space-y-2">
+                              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#E4E3DD] bg-white px-3 py-1.5">
+                                <span className="text-xs font-medium text-[#52525B]">
+                                  Thu phóng ảnh tài liệu
+                                </span>
+                                <div className="flex items-center gap-1">
+                                  <button
+                                    type="button"
+                                    disabled={docZoomPct <= MIN_DOC_ZOOM_PCT}
+                                    onClick={() =>
+                                      setDocZoomPct((prev) =>
+                                        clampDocumentZoomPct(
+                                          prev - DOC_ZOOM_STEP_PCT
+                                        )
+                                      )
+                                    }
+                                    aria-label="Thu nhỏ ảnh tài liệu"
+                                    className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-md border border-[#E4E3DD] bg-[#F8F7F4] text-[#18181B] transition-colors hover:bg-[#F2F0EA] disabled:cursor-not-allowed disabled:opacity-45 sm:min-h-[32px] sm:min-w-[32px]"
+                                  >
+                                    <ZoomOut className="h-3.5 w-3.5" />
+                                  </button>
+                                  <span className="tabular-nums min-w-[3rem] text-center font-mono text-xs font-semibold text-[#18181B]">
+                                    {docZoomPct}%
+                                  </span>
+                                  <button
+                                    type="button"
+                                    disabled={docZoomPct >= MAX_DOC_ZOOM_PCT}
+                                    onClick={() =>
+                                      setDocZoomPct((prev) =>
+                                        clampDocumentZoomPct(
+                                          prev + DOC_ZOOM_STEP_PCT
+                                        )
+                                      )
+                                    }
+                                    aria-label="Phóng to ảnh tài liệu"
+                                    className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-md border border-[#E4E3DD] bg-[#F8F7F4] text-[#18181B] transition-colors hover:bg-[#F2F0EA] disabled:cursor-not-allowed disabled:opacity-45 sm:min-h-[32px] sm:min-w-[32px]"
+                                  >
+                                    <ZoomIn className="h-3.5 w-3.5" />
+                                  </button>
+                                  {docZoomPct !== 100 ? (
+                                    <button
+                                      type="button"
+                                      onClick={() => setDocZoomPct(100)}
+                                      aria-label="Đặt lại tỷ lệ 100%"
+                                      className="inline-flex min-h-[44px] items-center gap-1 rounded-md border border-[#E4E3DD] bg-[#F8F7F4] px-2 text-xs font-medium text-[#52525B] transition-colors hover:bg-[#F2F0EA] sm:min-h-[32px]"
+                                    >
+                                      <RotateCcw className="h-3 w-3" />
+                                      <span>100%</span>
+                                    </button>
+                                  ) : null}
+                                </div>
+                              </div>
+
+                              <div className="max-h-[75vh] overflow-auto overscroll-contain rounded-lg border border-[#E4E3DD] bg-white p-2">
+                                {/* eslint-disable-next-line @next/next/no-img-element */}
+                                <img
+                                  src={activeDocument.url}
+                                  alt={activeDocument.title}
+                                  draggable={activeDocument.allowDownload}
+                                  onError={() => {
+                                    if (!activeDocument.errorRetried) {
+                                      void handleOpenDocument(activeDocument.id, {
+                                        preserveView: true,
+                                        fromError: true,
+                                      });
+                                    } else {
+                                      setDocError(
+                                        "Không thể hiển thị ảnh tài liệu (liên kết có thể đã hết hạn). Vui lòng bấm Thử tải lại."
+                                      );
+                                    }
+                                  }}
+                                  onContextMenu={
+                                    activeDocument.allowDownload
+                                      ? undefined
+                                      : (event) => event.preventDefault()
+                                  }
+                                  style={{
+                                    width: `${docZoomPct}%`,
+                                    maxWidth: "none",
+                                  }}
+                                  className="rounded object-contain"
+                                />
+                              </div>
+                            </div>
                           ) : (
                             <iframe
                               src={iframeDocumentSrc}

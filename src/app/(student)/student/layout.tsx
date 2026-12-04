@@ -1,9 +1,12 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
+import { InvoiceStatus, UserRole } from "@prisma/client";
 import { GraduationCap, KeyRound } from "lucide-react";
+import { db } from "@/lib/db";
 import { LogoutButton } from "@/app/(auth)/_components/LogoutButton";
 import { StudentHeaderNav } from "@/app/(student)/student/_components/StudentHeaderNav";
 import { requireActiveTenantShell } from "@/modules/tenant/context";
+import { ensureStudentTuitionInvoices } from "@/modules/tuition/service";
 
 export const dynamic = "force-dynamic";
 
@@ -12,7 +15,26 @@ export default async function StudentLayout({
 }: {
   children: ReactNode;
 }) {
-  const { session, brandName } = await requireActiveTenantShell("/student");
+  const { tenant, session, brandName } = await requireActiveTenantShell("/student");
+
+  let pendingTuitionCount = 0;
+  if (session.user.role === UserRole.STUDENT) {
+    try {
+      await ensureStudentTuitionInvoices(db, {
+        tenantId: tenant.id,
+        userId: session.user.id,
+      });
+    } catch {
+      // Never crash layout on transient DB or advisory-lock contention
+    }
+    pendingTuitionCount = await db.tuitionInvoice.count({
+      where: {
+        tenantId: tenant.id,
+        userId: session.user.id,
+        status: { in: [InvoiceStatus.UNPAID, InvoiceStatus.REJECTED] },
+      },
+    });
+  }
 
   return (
     <div className="min-h-screen bg-[#F8F7F4] text-[#18181B]">
@@ -34,7 +56,7 @@ export default async function StudentLayout({
               </div>
             </Link>
 
-            <StudentHeaderNav />
+            <StudentHeaderNav pendingTuitionCount={pendingTuitionCount} />
           </div>
 
           <div className="flex shrink-0 items-center gap-3">

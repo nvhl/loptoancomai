@@ -11,7 +11,11 @@ import {
   WifiOff,
 } from "lucide-react";
 import type { DraftSyncState } from "@/app/(student)/student/exams/[examId]/_hooks/useTwoTierExamDraft";
-import { formatCountdownMs } from "@/app/(student)/student/exams/[examId]/_components/types";
+import {
+  type AutoTransitionKind,
+  formatCountdownMs,
+  resolveExamSubmitButtonLabel,
+} from "@/app/(student)/student/exams/[examId]/_components/types";
 
 interface ExamTimerBarProps {
   mode: ExamMode;
@@ -26,7 +30,10 @@ interface ExamTimerBarProps {
   totalObjectiveCount: number;
   isSubmitting: boolean;
   isAutoTransitioning: boolean;
+  autoTransitionKind?: AutoTransitionKind;
   isRetryLockMcq?: boolean;
+  canManualLockMcq?: boolean;
+  onRequestManualLockMcq?: () => void;
   onRequestSubmit: () => void;
 }
 
@@ -104,7 +111,10 @@ export function ExamTimerBar({
   totalObjectiveCount,
   isSubmitting,
   isAutoTransitioning,
+  autoTransitionKind = null,
   isRetryLockMcq = false,
+  canManualLockMcq = false,
+  onRequestManualLockMcq,
   onRequestSubmit,
 }: ExamTimerBarProps) {
   const isPhase2Essay = status === "MCQ_LOCKED_UPLOADING_ESSAY";
@@ -149,7 +159,7 @@ export function ExamTimerBar({
 
           {renderDraftIndicator(draftSyncState, lastSyncedAt)}
 
-          {tabSwitchCount > 0 ? (
+          {mode === "TIMED_EXAM" && tabSwitchCount > 0 ? (
             <span className="tabular-nums inline-flex items-center gap-1.5 rounded-md border border-[#FECACA] bg-[#FEF2F2] px-2.5 py-1 text-xs font-semibold text-[#B91C1C]">
               <AlertTriangle className="h-3.5 w-3.5" />
               <span>
@@ -162,29 +172,42 @@ export function ExamTimerBar({
           ) : null}
         </div>
 
-        <button
-          type="button"
-          onClick={onRequestSubmit}
-          disabled={isSubmitting || isAutoTransitioning}
-          className="hidden min-h-[38px] shrink-0 items-center justify-center gap-2 rounded-lg bg-[#1D4ED8] px-4 py-2 text-sm font-medium text-white transition-colors duration-150 hover:bg-[#1E40AF] disabled:cursor-not-allowed disabled:opacity-60 lg:inline-flex"
-        >
-          {isSubmitting || isAutoTransitioning ? (
-            <Loader2 className="h-4 w-4 animate-spin" />
-          ) : (
-            <Send className="h-4 w-4" />
-          )}
-          <span>
-            {isAutoTransitioning
-              ? "Đang chuyển pha..."
-              : isSubmitting
-                ? "Đang nộp bài..."
-                : isRetryLockMcq
-                  ? "Thử khóa trắc nghiệm"
-                  : isPhase2Essay
-                    ? "Hoàn tất nộp bài"
-                    : "Nộp bài"}
-          </span>
-        </button>
+        <div className="hidden shrink-0 items-center gap-2 lg:flex">
+          {canManualLockMcq && onRequestManualLockMcq ? (
+            <button
+              type="button"
+              onClick={onRequestManualLockMcq}
+              disabled={isSubmitting || isAutoTransitioning}
+              className="inline-flex min-h-[38px] shrink-0 items-center justify-center gap-1.5 rounded-lg border border-[#F59E0B] bg-[#FFFBEB] px-3 py-2 text-xs font-semibold text-[#92400E] transition-colors duration-150 hover:bg-[#FEF3C7] disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              <Lock className="h-3.5 w-3.5 shrink-0" />
+              <span>Khóa Trắc nghiệm &amp; Chuyển sang chụp Tự luận</span>
+            </button>
+          ) : null}
+
+          <button
+            type="button"
+            onClick={onRequestSubmit}
+            disabled={isSubmitting || isAutoTransitioning}
+            className="inline-flex min-h-[38px] shrink-0 items-center justify-center gap-2 rounded-lg bg-[#1D4ED8] px-4 py-2 text-sm font-medium text-white transition-colors duration-150 hover:bg-[#1E40AF] disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            {isSubmitting || isAutoTransitioning ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <Send className="h-4 w-4" />
+            )}
+            <span>
+              {resolveExamSubmitButtonLabel({
+                isAutoTransitioning,
+                autoTransitionKind,
+                isSubmitting,
+                shouldRetryLockMcq: isRetryLockMcq,
+                isPhase2Essay,
+                variant: "bar",
+              })}
+            </span>
+          </button>
+        </div>
       </div>
 
       {isPhase2Essay ? (

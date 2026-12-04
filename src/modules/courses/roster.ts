@@ -20,6 +20,8 @@ const DEFAULT_STUDENT_PASSWORD = "123456";
 const MIN_FULL_NAME_LENGTH = 2;
 const MIN_PASSWORD_LENGTH = 6;
 const MAX_EXCEL_IMPORT_ROWS = 500;
+const MAX_CONSECUTIVE_EMPTY_EXCEL_ROWS = 100;
+const MAX_EXCEL_SCAN_ROWS = 2000;
 const HEADER_SCAN_LIMIT = 5;
 
 const STRIP_PHONE_CHARS_REGEX = /[\s.\-()\u200B-\u200F\u202A-\u202E\uFEFF]/g;
@@ -579,7 +581,7 @@ export async function listStudentEnrollments(
 
 /**
  * List enrollments of a `ClassGroup` owned by `tenantId`, with optional status
- * and case-insensitive search on `fullName`, `phone`, or `schoolGrade`.
+ * and case-insensitive search on `fullName`, `phone`, `parentPhone`, or `schoolGrade`.
  */
 export async function listClassEnrollments(
   database: PrismaClient,
@@ -611,6 +613,7 @@ export async function listClassEnrollments(
           OR: [
             { fullName: { contains: trimmedSearch, mode: "insensitive" } },
             { phone: { contains: trimmedSearch, mode: "insensitive" } },
+            { parentPhone: { contains: trimmedSearch, mode: "insensitive" } },
             { schoolGrade: { contains: trimmedSearch, mode: "insensitive" } },
           ],
         }
@@ -972,7 +975,13 @@ async function parseStudentExcelRows(buffer: Buffer): Promise<{
     rawPassword: string;
   }> = [];
 
-  for (let rowNumber = cols.headerRowNumber + 1; rowNumber <= worksheet.rowCount; rowNumber++) {
+  const maxRowToScan = Math.min(
+    worksheet.rowCount,
+    cols.headerRowNumber + MAX_EXCEL_SCAN_ROWS
+  );
+  let consecutiveEmptyRows = 0;
+
+  for (let rowNumber = cols.headerRowNumber + 1; rowNumber <= maxRowToScan; rowNumber++) {
     const row = worksheet.getRow(rowNumber);
     const fullName = extractCellText(row.getCell(cols.fullNameCol).value).trim();
     const rawPhone = extractCellText(row.getCell(cols.phoneCol).value).trim();
@@ -987,9 +996,14 @@ async function parseStudentExcelRows(buffer: Buffer): Promise<{
       : "";
 
     if (!fullName && !rawPhone && !rawParentPhone && !schoolGrade && !rawPassword) {
+      consecutiveEmptyRows += 1;
+      if (consecutiveEmptyRows >= MAX_CONSECUTIVE_EMPTY_EXCEL_ROWS) {
+        break;
+      }
       continue;
     }
 
+    consecutiveEmptyRows = 0;
     rawRows.push({
       rowNumber,
       fullName,

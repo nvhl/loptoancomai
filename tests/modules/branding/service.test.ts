@@ -1,12 +1,19 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { AttemptStatus, UserRole } from "@prisma/client";
+import { PATCH as adminBrandingPatch } from "@/app/api/admin/branding/route";
+import { PATCH as adminHonorPatch } from "@/app/api/admin/branding/honors/[honorId]/route";
 import { db } from "@/lib/db";
+import { getTenantSessionCookieName } from "@/modules/auth/cookies";
+import { createSession } from "@/modules/auth/session";
+import * as r2Module from "@/modules/storage/r2";
 import {
   BrandingAccessError,
   BrandingNotFoundError,
   BrandingValidationError,
 } from "@/modules/branding/domain-errors";
 import {
+  getAccessibleForegroundColor,
+  getHexContrastRatio,
   maskStudentName,
   sanitizePlainText,
   validateGoogleMapEmbedUrl,
@@ -14,11 +21,14 @@ import {
   validateSafeHttpsUrl,
 } from "@/modules/branding/sanitize";
 import {
+  cleanupOrphanedBrandingAssetKey,
   createHonorEntry,
   deleteHonorEntry,
   getPublicTenantHomepageData,
   getPublicTenantSchedulePageData,
   getTeacherBrandingConfig,
+  normalizeActivityGallery,
+  normalizeFreeResources,
   updateHonorEntry,
   updateTeacherBrandingConfig,
   validateBrandingR2Key,
@@ -68,10 +78,31 @@ describe("branding/sanitize + security/rate-limit", () => {
     ).toThrow(BrandingValidationError);
   });
 
-  it("validates primary hex color strictly", () => {
-    expect(validatePrimaryHexColor("#1D4ED8")).toBe("#1D4ED8");
+  it("validates primary hex color strictly including WCAG >= 4.5:1 contrast", () => {
+    for (const swatch of [
+      "#1D4ED8",
+      "#0F766E",
+      "#047857",
+      "#B45309",
+      "#9F1239",
+      "#4338CA",
+    ]) {
+      expect(validatePrimaryHexColor(swatch)).toBe(swatch);
+      expect(getHexContrastRatio(swatch, "#FFFFFF")).toBeGreaterThanOrEqual(4.5);
+      expect(getAccessibleForegroundColor(swatch)).toBe("#FFFFFF");
+    }
     expect(() => validatePrimaryHexColor("red")).toThrow(BrandingValidationError);
     expect(() => validatePrimaryHexColor("#123")).toThrow(BrandingValidationError);
+    expect(() => validatePrimaryHexColor("#FFFFFF")).toThrow(
+      BrandingValidationError
+    );
+    expect(() => validatePrimaryHexColor("#FFFF00")).toThrow(
+      BrandingValidationError
+    );
+    expect(() => validatePrimaryHexColor("#FBBF24")).toThrow(
+      BrandingValidationError
+    );
+    expect(getAccessibleForegroundColor("#FFFFFF")).toBe("#18181B");
   });
 
   it("enforces PostgreSQL-backed public rate limits without Redis", async () => {
@@ -441,6 +472,9 @@ describe("branding/service (PGlite integration: homepage, privacy masking, tenan
     );
     expect(homepage.branding.scheduleTitle).toBe("Lịch học năm học 2026–2027");
     expect(homepage.scheduledClasses.map((c) => c.name)).toEqual(["7A"]);
+    // [C-3] Non-enrolling class with scheduleText must mask joinCode to null
+    expect(homepage.scheduledClasses[0]?.isEnrolling).toBe(false);
+    expect(homepage.scheduledClasses[0]?.joinCode).toBeNull();
 
     const schedulePage = await getPublicTenantSchedulePageData(db, tenantA.id);
     expect(schedulePage.tenant.id).toBe(tenantA.id);
@@ -449,5 +483,346 @@ describe("branding/service (PGlite integration: homepage, privacy masking, tenan
     );
     expect(schedulePage.classes).toHaveLength(1);
     expect(schedulePage.classes[0]?.name).toBe("7A");
+    expect(schedulePage.classes[0]?.joinCode).toBeNull();
+
+    // Enrolling class on Tenant B keeps non-null joinCode
+    const homepageB = await getPublicTenantHomepageData(db, tenantB.id);
+    expect(homepageB.scheduledClasses[0]?.isEnrolling).toBe(true);
+    expect(homepageB.scheduledClasses[0]?.joinCode).toBeTruthy();
+
+    const schedulePageB = await getPublicTenantSchedulePageData(db, tenantB.id);
+    expect(schedulePageB.classes[0]?.isEnrolling).toBe(true);
+    expect(schedulePageB.classes[0]?.joinCode).toBeTruthy();
+  });
+
+  it("cleanupOrphanedBrandingAssetKey and updateTeacherBrandingConfig protect DB-referenced R2 keys and delete unreferenced orphans", async () => {
+    const tenantA = await seedTenant("r2-clean-a");
+    const tenantB = await seedTenant("r2-clean-b");
+    const deleteSpy = vi
+      .spyOn(r2Module, "deleteObjectFromR2BestEffort")
+      .mockResolvedValue(undefined);
+
+    try {
+      const sharedKey = `tenants/${tenantA.id}/branding/2026/12/shared.png`;
+      const orphanKey = `tenants/${tenantA.id}/branding/2026/12/orphan.png`;
+      const galleryKey = `tenants/${tenantA.id}/branding/2026/12/gal.png`;
+
+      await updateTeacherBrandingConfig(db, {
+        tenantId: tenantA.id,
+        logoKey: sharedKey,
+        teacherAvatarKey: sharedKey,
+        activityGallery: [
+          {
+            id: "g1",
+            imageKey: galleryKey,
+            caption: "Lớp học",
+            publishedAt: new Date().toISOString(),
+          },
+        ],
+      });
+
+      // Referenced in DB -> cleanupOrphanedBrandingAssetKey returns deleted: false
+      expect(
+        await cleanupOrphanedBrandingAssetKey(db, {
+          tenantId: tenantA.id,
+          assetKey: sharedKey,
+        })
+      ).toEqual({ deleted: false });
+      expect(
+        await cleanupOrphanedBrandingAssetKey(db, {
+          tenantId: tenantA.id,
+          assetKey: galleryKey,
+        })
+      ).toEqual({ deleted: false });
+      expect(deleteSpy).not.toHaveBeenCalled();
+
+      // Clear only logoKey while teacherAvatarKey still uses sharedKey -> MUST NOT delete sharedKey
+      await updateTeacherBrandingConfig(db, {
+        tenantId: tenantA.id,
+        logoKey: null,
+      });
+      expect(deleteSpy).not.toHaveBeenCalled();
+
+      // Now clear teacherAvatarKey too -> sharedKey is no longer referenced anywhere -> deleted from R2
+      await updateTeacherBrandingConfig(db, {
+        tenantId: tenantA.id,
+        teacherAvatarKey: null,
+      });
+      expect(deleteSpy).toHaveBeenCalledWith(tenantA.id, sharedKey);
+
+      // Unreferenced orphan key deletes cleanly
+      expect(
+        await cleanupOrphanedBrandingAssetKey(db, {
+          tenantId: tenantA.id,
+          assetKey: orphanKey,
+        })
+      ).toEqual({ deleted: true });
+      expect(deleteSpy).toHaveBeenCalledWith(tenantA.id, orphanKey);
+
+      // Cross-tenant key rejected
+      await expect(
+        cleanupOrphanedBrandingAssetKey(db, {
+          tenantId: tenantB.id,
+          assetKey: orphanKey,
+        })
+      ).rejects.toThrow(BrandingAccessError);
+
+      // normalizeFreeResources rejects incomplete "https://"
+      expect(() =>
+        normalizeFreeResources([{ id: "r1", gradeLevel: "Lớp 9", title: "Đề 1", url: "https://" }])
+      ).toThrow(BrandingValidationError);
+    } finally {
+      deleteSpy.mockRestore();
+    }
+  });
+
+  it("rejects calendar rollover and invalid publishedAt dates in normalizeActivityGallery, updateTeacherBrandingConfig, and PATCH /api/admin/branding", async () => {
+    const tenant = await seedTenant("gal-dates");
+    const galleryKey = `tenants/${tenant.id}/branding/2026/12/gal-date.png`;
+
+    const savedEnv = {
+      APP_URL: process.env.APP_URL,
+      BASE_DOMAIN: process.env.BASE_DOMAIN,
+      SESSION_SECRET: process.env.SESSION_SECRET,
+    };
+    process.env.APP_URL = "https://webchambai.vn";
+    process.env.BASE_DOMAIN = "webchambai.vn";
+    process.env.SESSION_SECRET =
+      "test-session-secret-that-is-at-least-32-chars-long";
+
+    try {
+      const teacher = await db.user.create({
+        data: {
+          tenantId: tenant.id,
+          role: UserRole.TEACHER,
+          phone: `09${String(Math.floor(10000000 + Math.random() * 89999999))}`,
+          fullName: "Giáo viên test",
+          isActive: true,
+        },
+      });
+      const session = await createSession(db, {
+        userId: teacher.id,
+        tenantId: tenant.id,
+        role: UserRole.TEACHER,
+      });
+      const cookieHeader = `${getTenantSessionCookieName(tenant.slug)}=${session.rawToken}`;
+
+      for (const badDate of [
+        "2026-02-30",
+        "2026-02-30T16:59:59.999Z",
+        "2026-04-31",
+        "not-a-date",
+        "",
+      ]) {
+        expect(() =>
+          normalizeActivityGallery(tenant.id, [
+            {
+              id: "g1",
+              imageKey: galleryKey,
+              caption: "Hoạt động",
+              publishedAt: badDate,
+            },
+          ])
+        ).toThrow(BrandingValidationError);
+
+        await expect(
+          updateTeacherBrandingConfig(db, {
+            tenantId: tenant.id,
+            activityGallery: [
+              {
+                id: "g1",
+                imageKey: galleryKey,
+                caption: "Hoạt động",
+                publishedAt: badDate,
+              },
+            ],
+          })
+        ).rejects.toThrow(BrandingValidationError);
+
+        const req = new Request(
+          `https://${tenant.slug}.webchambai.vn/api/admin/branding`,
+          {
+            method: "PATCH",
+            headers: {
+              host: `${tenant.slug}.webchambai.vn`,
+              cookie: cookieHeader,
+              "content-type": "application/json",
+            },
+            body: JSON.stringify({
+              activityGallery: [
+                {
+                  id: "g1",
+                  imageKey: galleryKey,
+                  caption: "Hoạt động",
+                  publishedAt: badDate,
+                },
+              ],
+            }),
+          }
+        );
+        const res = await adminBrandingPatch(req);
+        expect(res.status).toBe(400);
+        expect(await res.json()).toMatchObject({ code: "VALIDATION_ERROR" });
+      }
+    } finally {
+      for (const [k, v] of Object.entries(savedEnv)) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
+    }
+  });
+
+  it("excludes unpublished exams from honor roll (even with closeAt: null) and cleans up replaced HonorEntry avatarKey via service & PATCH route", async () => {
+    const tenant = await seedTenant("honor-avatar-unpub");
+    const deleteSpy = vi
+      .spyOn(r2Module, "deleteObjectFromR2BestEffort")
+      .mockResolvedValue(undefined);
+
+    const savedEnv = {
+      APP_URL: process.env.APP_URL,
+      BASE_DOMAIN: process.env.BASE_DOMAIN,
+      SESSION_SECRET: process.env.SESSION_SECRET,
+    };
+    process.env.APP_URL = "https://webchambai.vn";
+    process.env.BASE_DOMAIN = "webchambai.vn";
+    process.env.SESSION_SECRET =
+      "test-session-secret-that-is-at-least-32-chars-long";
+
+    try {
+      const student = await db.user.create({
+        data: {
+          tenantId: tenant.id,
+          role: UserRole.STUDENT,
+          phone: "0912345888",
+          fullName: "Nguyễn Minh Tuấn",
+        },
+      });
+      const publishedExam = await db.exam.create({
+        data: {
+          tenantId: tenant.id,
+          title: "Đề Công Khai",
+          examPdfKey: `tenants/${tenant.id}/exams/2026/12/pub.pdf`,
+          durationMinutes: 45,
+          totalMaxScore: 10,
+          isPublished: true,
+          closeAt: null,
+          questionsSchemaJson: { part1: [], part2: [], part3: [], part4: [] },
+          answerKeyJson: { part1: {}, part2: {}, part3: {} },
+        },
+      });
+      const unpublishedExam = await db.exam.create({
+        data: {
+          tenantId: tenant.id,
+          title: "Đề Nháp",
+          examPdfKey: `tenants/${tenant.id}/exams/2026/12/unpub.pdf`,
+          durationMinutes: 45,
+          totalMaxScore: 10,
+          isPublished: false,
+          closeAt: null,
+          questionsSchemaJson: { part1: [], part2: [], part3: [], part4: [] },
+          answerKeyJson: { part1: {}, part2: {}, part3: {} },
+        },
+      });
+
+      await db.examAttempt.createMany({
+        data: [
+          {
+            examId: publishedExam.id,
+            userId: student.id,
+            status: AttemptStatus.GRADED,
+            totalScore: 9.5,
+            submittedAt: new Date("2026-12-01T10:00:00Z"),
+          },
+          {
+            examId: unpublishedExam.id,
+            userId: student.id,
+            status: AttemptStatus.GRADED,
+            totalScore: 10,
+            submittedAt: new Date("2026-12-01T10:05:00Z"),
+          },
+        ],
+      });
+
+      // Simulate stale honorRollConfigJson containing an unpublished examId alongside a published one
+      await db.siteSetting.create({
+        data: {
+          tenantId: tenant.id,
+          brandName: "Lớp Test",
+          teacherName: "GV Test",
+          honorRollConfigJson: {
+            examIds: [publishedExam.id, unpublishedExam.id],
+            topN: 3,
+          },
+        },
+      });
+
+      const pub = await getPublicTenantHomepageData(db, tenant.id);
+      expect(pub.honorRoll).toHaveLength(1);
+      expect(pub.honorRoll[0]?.achievement).toContain("Đề Công Khai");
+
+      // updateHonorEntry avatarKey replacement + unreferenced R2 cleanup
+      const avatar1 = `tenants/${tenant.id}/branding/2026/12/h-av1.png`;
+      const avatar2 = `tenants/${tenant.id}/branding/2026/12/h-av2.png`;
+      const honor = await createHonorEntry(db, {
+        tenantId: tenant.id,
+        studentName: "Trần B",
+        achievement: "Giải Nhất",
+        scoreLabel: "10/10",
+        avatarKey: avatar1,
+      });
+
+      const updatedViaService = await updateHonorEntry(db, {
+        tenantId: tenant.id,
+        honorId: honor.id,
+        avatarKey: avatar2,
+      });
+      expect(updatedViaService.avatarKey).toBe(avatar2);
+      expect(deleteSpy).toHaveBeenCalledWith(tenant.id, avatar1);
+
+      // PATCH /api/admin/branding/honors/[honorId] clears avatarKey & cleans up avatar2
+      const teacher = await db.user.create({
+        data: {
+          tenantId: tenant.id,
+          role: UserRole.TEACHER,
+          phone: "0912345889",
+          fullName: "Giáo viên Honor",
+          isActive: true,
+        },
+      });
+      const session = await createSession(db, {
+        userId: teacher.id,
+        tenantId: tenant.id,
+        role: UserRole.TEACHER,
+      });
+      const cookieHeader = `${getTenantSessionCookieName(tenant.slug)}=${session.rawToken}`;
+
+      const patchRes = await adminHonorPatch(
+        new Request(
+          `https://${tenant.slug}.webchambai.vn/api/admin/branding/honors/${honor.id}`,
+          {
+            method: "PATCH",
+            headers: {
+              host: `${tenant.slug}.webchambai.vn`,
+              cookie: cookieHeader,
+              "content-type": "application/json",
+            },
+            body: JSON.stringify({ avatarKey: null }),
+          }
+        ),
+        { params: Promise.resolve({ honorId: honor.id }) }
+      );
+      expect(patchRes.status).toBe(200);
+      const patchJson = (await patchRes.json()) as {
+        honor: { avatarKey: string | null };
+      };
+      expect(patchJson.honor.avatarKey).toBeNull();
+      expect(deleteSpy).toHaveBeenCalledWith(tenant.id, avatar2);
+    } finally {
+      deleteSpy.mockRestore();
+      for (const [k, v] of Object.entries(savedEnv)) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
+    }
   });
 });

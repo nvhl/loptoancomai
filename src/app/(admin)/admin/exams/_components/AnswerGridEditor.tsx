@@ -155,7 +155,7 @@ function Part3AnswerInput({
           }
         }}
         placeholder="Ví dụ: -2,5 hoặc 0.5; 1/2"
-        className="w-full min-h-[44px] sm:min-h-[36px] rounded-md border border-[#E4E3DD] bg-white px-2.5 py-1 font-mono text-xs text-[#18181B] placeholder:font-sans placeholder:text-[#52525B]/60"
+        className="w-full min-h-[44px] sm:min-h-[36px] rounded-md border border-[#E4E3DD] bg-white px-2.5 py-1 font-mono text-xs text-[#18181B] placeholder:font-sans placeholder:text-[#52525B]"
       />
       {tooLongVariant ? (
         <p className="text-[11px] text-[#B91C1C]">
@@ -908,7 +908,7 @@ export function AnswerGridEditor({
                       value={q.title ?? ""}
                       onChange={(e) => updatePart4Title(idx, e.target.value)}
                       placeholder="Tên hoặc mô tả ngắn câu tự luận (tùy chọn)"
-                      className="w-full min-h-[44px] sm:min-h-[36px] rounded-md border border-[#E4E3DD] bg-white px-2.5 py-1 text-xs text-[#18181B] placeholder:text-[#52525B]/60"
+                      className="w-full min-h-[44px] sm:min-h-[36px] rounded-md border border-[#E4E3DD] bg-white px-2.5 py-1 text-xs text-[#18181B] placeholder:text-[#52525B]"
                     />
                   </div>
 

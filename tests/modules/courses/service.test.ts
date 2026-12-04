@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import ExcelJS from "exceljs";
 import {
+  BankRoutingMode,
+  BillingMode,
   EnrollmentStatus,
   Prisma,
   type PrismaClient,
@@ -12,7 +14,9 @@ import { db } from "@/lib/db";
 import { getTenantSessionCookieName } from "@/modules/auth/cookies";
 import { InvalidPhoneError } from "@/modules/auth/phone";
 import { createSession } from "@/modules/auth/session";
+import { createTerm } from "@/modules/courses/curriculum";
 import { StorageValidationError } from "@/modules/storage/r2";
+import { createBankAccount } from "@/modules/tuition/bank-routing";
 import {
   courseErrorResponse as reexportedCourseErrorResponse,
   requireTeacherApiSession,
@@ -28,6 +32,8 @@ import {
 import {
   createClassGroup,
   createCourse,
+  deleteClassGroup,
+  deleteCourse,
   getTeacherCourseDetail,
   listTeacherCourses,
   normalizeJoinCode,
@@ -796,6 +802,201 @@ describe("courses service, tenant API auth & error mapping", () => {
       sheet.addRow(["Nguyễn Văn An", "0912345678"]);
       const buffer = await workbook.xlsx.writeBuffer();
       expect(buffer.byteLength).toBeGreaterThan(0);
+    });
+
+    it("enforces FIXED bank routing validation on paid ClassGroups and safe empty Course/ClassGroup deletion", async () => {
+      const tenantA = await createTenant({ slug: uniqueSlug("cg-bank-a") });
+      const tenantB = await createTenant({ slug: uniqueSlug("cg-bank-b") });
+
+      const activeBank = await createBankAccount(db, {
+        tenantId: tenantA.id,
+        bankBin: "970436",
+        bankShortName: "VCB",
+        accountNumber: "1010101010",
+        accountHolder: "CO MAI",
+        isActive: true,
+      });
+      const inactiveBank = await createBankAccount(db, {
+        tenantId: tenantA.id,
+        bankBin: "970415",
+        bankShortName: "VietinBank",
+        accountNumber: "2020202020",
+        accountHolder: "CO MAI 2",
+        isActive: false,
+      });
+      const bankB = await createBankAccount(db, {
+        tenantId: tenantB.id,
+        bankBin: "970422",
+        bankShortName: "MB",
+        accountNumber: "3030303030",
+        accountHolder: "CO KHAC",
+        isActive: true,
+      });
+
+      const { course, defaultClassGroup } = await createCourse(db, {
+        tenantId: tenantA.id,
+        title: "Hóa 12",
+      });
+
+      // Paid FIXED without bank -> 400 FIXED_BANK_ACCOUNT_REQUIRED
+      await expect(
+        updateClassGroup(db, {
+          tenantId: tenantA.id,
+          classGroupId: defaultClassGroup.id,
+          billingMode: BillingMode.MONTHLY,
+          tuitionAmount: 500_000,
+          bankRoutingMode: BankRoutingMode.FIXED,
+          fixedBankAccountId: null,
+        })
+      ).rejects.toMatchObject({
+        status: 400,
+        code: "FIXED_BANK_ACCOUNT_REQUIRED",
+      });
+
+      // Paid FIXED with inactive bank -> 400 FIXED_BANK_ACCOUNT_INACTIVE
+      await expect(
+        updateClassGroup(db, {
+          tenantId: tenantA.id,
+          classGroupId: defaultClassGroup.id,
+          billingMode: BillingMode.MONTHLY,
+          tuitionAmount: 500_000,
+          bankRoutingMode: BankRoutingMode.FIXED,
+          fixedBankAccountId: inactiveBank.id,
+        })
+      ).rejects.toMatchObject({
+        status: 400,
+        code: "FIXED_BANK_ACCOUNT_INACTIVE",
+      });
+
+      // Cross-tenant bank -> 404
+      await expect(
+        updateClassGroup(db, {
+          tenantId: tenantA.id,
+          classGroupId: defaultClassGroup.id,
+          billingMode: BillingMode.MONTHLY,
+          tuitionAmount: 500_000,
+          bankRoutingMode: BankRoutingMode.FIXED,
+          fixedBankAccountId: bankB.id,
+        })
+      ).rejects.toMatchObject({
+        status: 404,
+        code: "BANK_ACCOUNT_NOT_FOUND",
+      });
+
+      // Active same-tenant bank succeeds
+      const fixedUpdated = await updateClassGroup(db, {
+        tenantId: tenantA.id,
+        classGroupId: defaultClassGroup.id,
+        billingMode: BillingMode.MONTHLY,
+        tuitionAmount: 500_000,
+        bankRoutingMode: BankRoutingMode.FIXED,
+        fixedBankAccountId: activeBank.id,
+      });
+      expect(fixedUpdated.fixedBankAccountId).toBe(activeBank.id);
+
+      // Clearing fixedBankAccountId while staying paid + FIXED -> 400
+      await expect(
+        updateClassGroup(db, {
+          tenantId: tenantA.id,
+          classGroupId: defaultClassGroup.id,
+          fixedBankAccountId: null,
+        })
+      ).rejects.toMatchObject({
+        status: 400,
+        code: "FIXED_BANK_ACCOUNT_REQUIRED",
+      });
+
+      // ROTATE_BY_CAP succeeds with null bank
+      const rotateUpdated = await updateClassGroup(db, {
+        tenantId: tenantA.id,
+        classGroupId: defaultClassGroup.id,
+        bankRoutingMode: BankRoutingMode.ROTATE_BY_CAP,
+        fixedBankAccountId: null,
+      });
+      expect(rotateUpdated.bankRoutingMode).toBe(BankRoutingMode.ROTATE_BY_CAP);
+
+      // Safe delete ClassGroup & Course
+      const emptyGroup = await createClassGroup(db, {
+        tenantId: tenantA.id,
+        courseId: course.id,
+        name: "Ca Rỗng",
+      });
+      const student = await createUser({
+        tenantId: tenantA.id,
+        role: UserRole.STUDENT,
+      });
+      await db.enrollment.create({
+        data: {
+          userId: student.id,
+          classGroupId: defaultClassGroup.id,
+          status: EnrollmentStatus.ACTIVE,
+        },
+      });
+
+      // Non-empty defaultClassGroup & course blocked with 409
+      await expect(
+        deleteClassGroup(db, {
+          tenantId: tenantA.id,
+          classGroupId: defaultClassGroup.id,
+        })
+      ).rejects.toMatchObject({
+        status: 409,
+        code: "CLASS_GROUP_NOT_EMPTY",
+      });
+      await expect(
+        deleteCourse(db, {
+          tenantId: tenantA.id,
+          courseId: course.id,
+        })
+      ).rejects.toMatchObject({
+        status: 409,
+        code: "COURSE_NOT_EMPTY",
+      });
+
+      // Empty group deletes cleanly
+      await expect(
+        deleteClassGroup(db, {
+          tenantId: tenantA.id,
+          classGroupId: emptyGroup.id,
+        })
+      ).resolves.toEqual({ id: emptyGroup.id, deleted: true });
+
+      // Course with Term only is also blocked 409
+      const emptyCourse = await createCourse(db, {
+        tenantId: tenantA.id,
+        title: "Khóa Rỗng",
+      });
+      const term = await createTerm(db, {
+        tenantId: tenantA.id,
+        courseId: emptyCourse.course.id,
+        title: "HK1",
+      });
+      await expect(
+        deleteCourse(db, {
+          tenantId: tenantA.id,
+          courseId: emptyCourse.course.id,
+        })
+      ).rejects.toMatchObject({
+        status: 409,
+        code: "COURSE_NOT_EMPTY",
+      });
+
+      // Remove Term -> emptyCourse + its empty defaultClassGroup delete cleanly
+      await db.term.delete({ where: { id: term.id } });
+      await expect(
+        deleteCourse(db, {
+          tenantId: tenantA.id,
+          courseId: emptyCourse.course.id,
+        })
+      ).resolves.toEqual({ id: emptyCourse.course.id, deleted: true });
+
+      // Cross-tenant delete -> 404
+      await expect(
+        deleteCourse(db, {
+          tenantId: tenantB.id,
+          courseId: course.id,
+        })
+      ).rejects.toThrow(CourseNotFoundError);
     });
   });
 });
