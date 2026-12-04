@@ -1,8 +1,8 @@
 # Project Status (`WebDayHoc`)
 
-- **Current Phase:** Toàn bộ Phase 1–6.5, gói **Prod Cleanup, Security/R2 Hardening & Rebrand (`WebDayHoc` / `wdh`)** và **Phase 7 (QA Suite 6 Tầng, Tối ưu Hiệu năng 500 VU & GitHub Actions CI)** đã hoàn tất và sẵn sàng trên `main` để triển khai VPS cho 2 giáo viên thực tế (`loptoancomai` & `loptoancokimnga`)
-- **Status:** Đạt toàn bộ Final Quality Gate (`49/49` Vitest files, `356/356` tests pass; `56/56` Playwright E2E/Security/UI/A11y/Web Vitals pass; `5/5` 500-VU PostgreSQL 16 load SLAs pass; `tsc` 0 errors; `next build --turbopack` exited 0) — chi tiết tại [docs/QA_REPORT.md](./QA_REPORT.md)
-- **Last Updated:** 2026-12-02
+- **Current Phase:** Toàn bộ Phase 1–6.5, gói **Prod Cleanup, Security/R2 Hardening & Rebrand (`WebDayHoc` / `wdh`)**, **Phase 7 (QA Suite 6 Tầng, Tối ưu Hiệu năng 500 VU & GitHub Actions CI)** và **Gói Nâng cấp Toàn diện UX & Logic Nghiệp vụ (`0007_exam_attempt_answers_updated_at`)** đã hoàn tất và tích hợp trên `main`, sẵn sàng triển khai VPS cho 2 giáo viên thực tế (`loptoancomai` & `loptoancokimnga`)
+- **Status:** Đạt toàn bộ Final Quality Gate (`57/57` Vitest files, `470/470` tests pass; `120 passed, 54 skipped, 0 failed` Playwright E2E/Security/UI/A11y/Web Vitals trên `desktop-chrome`, `mobile-iphone`, `zalo-webview`; `5/5` 500-VU PostgreSQL 16 load SLAs pass; `tsc` 0 errors; `next build --turbopack` exited 0 với `32/32` static pages) — chi tiết tại [docs/QA_REPORT.md](./QA_REPORT.md)
+- **Last Updated:** 2026-12-04
 
 ## Lộ trình Tổng quan
 - [x] **Phase 1:** Foundation, Core Schema, Auth (SĐT + Google OAuth, tối đa 2 thiết bị HS), R2 Presigned Storage, Seed và Protected Shells (`/admin`, `/student`)
@@ -16,16 +16,23 @@
 - [x] **Phase 6.5:** Gói chỉnh sửa theo phản hồi thực tế của cô giáo (Nhận xét bài làm tự động + thủ công mọi đề, SĐT phụ huynh & nhắn Zalo cá nhân hóa, Bảng TKB Math House + `/lich-hoc` + TKB & link nhóm Zalo từng lớp, Điều chỉnh hóa đơn học phí lẻ, Bootstrap 2 giáo viên production & tối ưu xem PDF mobile/Zalo) *(Hoàn tất trên `main`)*
 - [x] **Prod Cleanup & Rebrand (`WebDayHoc` / `wdh`):** Đổi thương hiệu sang `Web Dạy Học` (`WebDayHoc` / `wdh_*`), xóa 4 API route dư & toggle chết, khóa Rate Limit cho Auth/Join-Class, dọn session hết hạn & file R2 mồ côi, hoàn thiện `Dockerfile` (bundle seed `.mjs`) + `icon.tsx`, nâng cấp `/admin` & luồng `"Đổi MK"` *(Hoàn tất trên `main`)*
 - [x] **Phase 7:** Bộ kiểm thử toàn diện 6 tầng (Playwright E2E chức năng trên `desktop-chrome`/`mobile-iphone`/`zalo-webview`, OWASP ASVS Multi-Tenant IDOR & RSC Leak/Security Headers, Responsive `360px`–`1440px` + WCAG 2.2 AA + Chaos UX, Load Benchmark 500 HS trên PostgreSQL 16 + Web Vitals/Bundle Budget + Native PG16 DR Drill, tối ưu `0006` + `docker/cluster.mjs` & GitHub Actions CI `.github/workflows/ci.yml`) *(Hoàn tất trên `main`, báo cáo tại [docs/QA_REPORT.md](./QA_REPORT.md))*
+- [x] **UX & Feature Logic Upgrades (`0007`):** Rà soát & nâng cấp toàn diện UX, tính logic liên tính năng và bảo mật trên cả 4 cổng (Công khai & Thi thử, `/student`, `/admin`, `/super-admin`), bổ sung `ExamAttempt.answersUpdatedAt`, liên kết Google OAuth với SĐT sẵn có, bảo vệ bài đang làm qua hạn paywall & cửa sổ `+30s..+60s`, sửa SSR/race Điểm danh, độ chính xác Báo cáo/Ma trận/Excel, dọn R2 mồ côi đệ quy, thêm `cloneExam`, sắp xếp học liệu, quản lý thành viên tenant & mở rộng Playwright E2E lên `120` kịch bản pass *(Hoàn tất trên `main`)*
 
-## Kết quả Kiểm thử hiện tại (Final Quality Gate — Phase 7 QA Suite)
+## Kết quả Kiểm thử hiện tại (Final Quality Gate — Post UX & Logic Upgrades)
 - `npx tsc --noEmit`: **0 errors** (kèm 0 code `any`, `@ts-ignore`, `@ts-expect-error` trên `src/`, `tests/`, `e2e/`, `scripts/`)
-- `npm test`: **49/49 test files, 356/356 tests passed** (`83.45s`, gồm `tests/security/*` 2/2 files, 8/8 tests trên PGlite + R2 mock)
-- `npm run build`: **`next build --turbopack` exited 0** (compiled in `9.6s`; `.next/standalone` generated; `27/27` static pages; `First Load JS shared by all: 131 kB`)
-- `npm run qa:e2e`: **56/56 Playwright specs passed (`6.9m`)** trên `desktop-chrome` (24), `mobile-iphone` (16), `zalo-webview` (16) — 0 failed, 0 skipped (Functional `33/33`, Security RSC/R2/Headers `9/9`, Responsive/Zalo/PNG `6/6`, WCAG 2.2 AA & Chaos UX `4/4`, Web Vitals & Bundle Budgets `4/4`)
+- `npm test`: **57/57 test files, 470/470 tests passed** (gồm `tests/security/*` 2/2 files trên PGlite + R2 mock)
+- `npm run build`: **`next build --turbopack` exited 0** (`.next/standalone` generated; `32/32` static pages; `First Load JS shared by all: 132 kB`; `Middleware: 39.2 kB`)
+- `npm run qa:e2e`: **120 passed, 54 skipped (27 desktop-only specs × 2 mobile/Zalo projects), 0 failed** trên `desktop-chrome` (`64/0/0`), `mobile-iphone` (`28/27/0`), `zalo-webview` (`28/27/0`) — 0 Axe WCAG 2.2 AA violations, `CLS=0`, `LCP <= 288ms`
 - `npm run qa:load`: **5/5 SLAs PASSED** trên `embedded-postgres@16.16` + 4-worker `docker/cluster.mjs` (500 concurrent starts `p95=20.99ms`, 500 draft syncs + 25 admin reads combined `p95=15.5ms`, 500 4-part submits `p95=25ms` / `0` deadlocks, 100 VietQR `ROTATE_BY_CAP` split `30/70` chính xác, ma trận `15,000` cells `p95=321.01ms` + Excel `685.1ms`, RSS delta `+50.75 MB`)
 - `npm run qa:docker`: **`NATIVE PG16 DR PASSED (Docker daemon unavailable on host)`** (`24/24` bảng khớp `COUNT(*)` sau dump/restore + UTC timestamp parity)
 - `npm run qa:smoke:r2`: **`SKIPPED (live R2 credentials not configured)`** (chờ chạy lại trên VPS/CI có bucket Cloudflare R2 thật)
 - **Báo cáo chi tiết & nhật ký Fix-on-Discovery:** [docs/QA_REPORT.md](./QA_REPORT.md)
+
+## Tóm tắt UX & Feature Logic Upgrades (Migration `0007_exam_attempt_answers_updated_at`)
+- **Schema & Shared Guards (`0007`, `src/middleware.ts`, `src/lib/date-validation.ts`, `src/modules/tenant/handoff-url.ts`):** Thêm cột `ExamAttempt.answersUpdatedAt` tách thời điểm lưu đáp án trắc nghiệm khỏi `updatedAt`, thêm `src/middleware.ts` gắn header `x-wdh-pathname` bảo toàn `?next=`, bổ sung `isValidIsoDateString` chặn rollover ngày kiểu V8, thêm `buildZaloExternalHandoffUrl` (`/t/<slug>?next=...`), đối xứng hóa guard chặn `TEACHER` vào `/student*`, chuyển cập nhật phiên `lastActiveAt` sang `updateMany` chống race `P2025`, và chuẩn hóa `Cache-Control: no-store` trên các route GET nhạy cảm.
+- **Công khai, Auth & Đề thi thử (`/api/auth/complete-profile/{link,cancel}`, `/api/public/trial-{exams/[examId],submissions/[submissionId]}`):** Hỗ trợ liên kết Google OAuth với SĐT đã tồn tại trong `$transaction` + dọn hồ sơ mồ côi + rate limit `10/300s`, che `joinCode: null` khi lớp ngừng tuyển sinh, giữ `?joinCode=` trên CTA mobile `<640px`, hướng dẫn Zalo OAuth & nút hiện/ẩn mật khẩu (`PasswordInput`), kiểm tra chặt `isPublicTrial && isPublished` khi mở khóa/xem kết quả thi thử, khôi phục phiên thi thử qua `sessionStorage`/URL hash và trả `answers` đã chọn.
+- **Phòng thi & Cổng Học sinh (`/api/student/attempts/[attemptId]`, `PaywallExamReviewSection`):** Đồng bộ nháp chống race bằng revision + guard UTF-8 `byteLength <= 60_000` cho `keepalive`, xử lý cửa sổ `+30s..+60s` `MCQ_ALREADY_LOCKED`, cho phép tiếp tục hoàn tất lượt thi đang mở khi hết ân hạn học phí giữa giờ, giữ khóa đáp án khi `hardCutoffAtClose: false` chưa hết giờ bù, nâng grace camera mobile `3000ms`, nút khóa sớm Phần I–III, ẩn link thoát Zalo giữa `TIMED_EXAM`, xem lại chi tiết nhiều lượt thi, đồng bộ badge học phí ở `StudentLayout`, dọn R2 biên lai & nâng vùng chạm mobile `>= 44px`.
+- **Cổng Giáo viên & Super-Admin (`/api/admin/curriculum/reorder`, `/api/admin/exams/[examId]/clone`, `/api/admin/exams/assets`, `/api/admin/branding/assets`, `/api/admin/class-groups/[classGroupId]/billing-cycles/[billingCycleId]`, `/api/super-admin/tenants/[id]/users/**`):** Dọn R2 đệ quy học liệu/đề thi/thương hiệu, nhân bản đề `cloneExam`, bảo toàn Phần IV khi `regradeExistingAttempts`, sửa SSR `zaloGroupUrl`/`studentParentPhone` & race điểm danh, sửa lọc `isActive`/`classGroupId`/`WAITING_ESSAY`/`NULLS FIRST`/chống trùng matrix trong Báo cáo & Excel, bổ sung sửa/xóa `BankAccount` & `BillingCycle` khóa `FOR UPDATE`, loại `WAIVED` khỏi `totalAmountExpected`, `409` khi duyệt trùng hóa đơn, và quản lý/tạo tài khoản thành viên tenant tại `/super-admin`.
 
 ## Tóm tắt Phase 7 (QA Suite 6 Tầng, Tối ưu Hiệu năng & CI)
 - **Hạ tầng QA & Tối ưu Production (`0006_perf_exam_attempt_indexes`, `docker/cluster.mjs`, `src/lib/env.ts`, `next.config.ts`):**
@@ -137,7 +144,7 @@
 npm run db:local   # PGlite 127.0.0.1:5433 (tự chạy tuần tự các migration 0001+)
 npx prisma db seed # Tạo Super Admin (nếu cấu hình env) và Tenant mặc định
 npm run dev        # Next.js dev server (--turbopack)
-npm test           # Chạy toàn bộ Vitest suite (49 files / 356 tests)
+npm test           # Chạy toàn bộ Vitest suite (57 files / 470 tests)
 npm run build      # Build production standalone (--turbopack)
 npm run qa:e2e     # Chạy toàn bộ Playwright E2E, Security, UI/UX, WCAG 2.2 AA & Web Vitals
 npm run qa:load    # Benchmark 500 học sinh đồng thời trên PostgreSQL 16
