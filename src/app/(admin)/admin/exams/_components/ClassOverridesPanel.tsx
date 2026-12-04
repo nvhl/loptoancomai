@@ -46,6 +46,7 @@ interface ClassOverridesPanelProps {
   courseClassGroups: CourseClassGroupOptionDto[];
   initialOverrides: ClassExamOverrideDto[];
   hasUnsavedExamChanges: boolean;
+  hasUnsavedSchedule?: boolean;
   onOverridesSaved: (saved: ClassExamOverrideDto[]) => void;
 }
 
@@ -73,6 +74,7 @@ export function ClassOverridesPanel({
   courseClassGroups,
   initialOverrides,
   hasUnsavedExamChanges,
+  hasUnsavedSchedule = false,
   onOverridesSaved,
 }: ClassOverridesPanelProps) {
   const [rowsByGroupId, setRowsByGroupId] = useState<
@@ -81,6 +83,7 @@ export function ClassOverridesPanel({
   const [saving, setSaving] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [feedbackMessage, setFeedbackMessage] = useState<string | null>(null);
+  const isScheduleBlocked = hasUnsavedSchedule || hasUnsavedExamChanges;
 
   const syncKey = useMemo(() => {
     const groupsKey = courseClassGroups.map((g) => g.id).join(",");
@@ -172,6 +175,11 @@ export function ClassOverridesPanel({
     if (saving) return;
     setErrorMessage(null);
     setFeedbackMessage(null);
+
+    if (isScheduleBlocked) {
+      setErrorMessage("Lưu đề thi trước khi lưu lịch riêng theo ca học.");
+      return;
+    }
 
     const payloadOverrides: Array<{
       classGroupId: string;
@@ -276,7 +284,7 @@ export function ClassOverridesPanel({
 
           <button
             type="submit"
-            disabled={saving}
+            disabled={saving || isScheduleBlocked}
             className="inline-flex min-h-[44px] sm:min-h-[36px] cursor-pointer items-center gap-1.5 rounded-lg bg-[#1D4ED8] px-3.5 py-1.5 text-xs font-medium text-white transition-colors duration-150 hover:bg-[#1E40AF] disabled:cursor-not-allowed disabled:opacity-60"
           >
             {saving ? (
@@ -288,14 +296,17 @@ export function ClassOverridesPanel({
           </button>
         </div>
 
-      {hasUnsavedExamChanges && (
-        <div className="flex items-start gap-2 rounded-lg border border-[#FDE68A] bg-[#FFFBEB] px-3.5 py-2.5 text-xs text-[#B45309]">
+      {isScheduleBlocked ? (
+        <div
+          role="alert"
+          className="flex items-start gap-2 rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-3.5 py-2.5 text-xs text-[#B91C1C]"
+        >
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
           <span>
-            Bạn đang có thay đổi chưa lưu ở cấu hình đề phía trên. Hãy bấm &ldquo;Lưu thay đổi&rdquo; đề thi để đồng bộ lịch gốc và quy tắc mở lời giải lên máy chủ.
+            Lưu đề thi trước khi lưu lịch riêng: cấu hình lịch mở/đóng, khóa học hoặc quy tắc mở lời giải của đề vừa thay đổi chưa được lưu lên máy chủ.
           </span>
         </div>
-      )}
+      ) : null}
 
       {examState.solutionRevealRule === "AFTER_ALL_GROUPS_CLOSE" && (
         <div

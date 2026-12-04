@@ -15,7 +15,6 @@ import { courseErrorResponse } from "@/modules/courses/errors";
 import {
   type ResolvedTenant,
   TENANT_COOKIE_NAME,
-  extractSubdomainSlug,
   isNonCustomDomainHost,
   normalizeHostHeader,
   resolveTenantFromRequest,
@@ -60,16 +59,16 @@ export async function requireTenantApiSession(
   const rawHost =
     request.headers.get("x-forwarded-host") ?? request.headers.get("host");
   const normalizedHost = normalizeHostHeader(rawHost);
-  const baseDomain = process.env.BASE_DOMAIN?.trim().toLowerCase();
+  const rawBaseDomain = process.env.BASE_DOMAIN?.trim()
+    .toLowerCase()
+    .replace(/\.+$/, "");
+  const baseDomain = rawBaseDomain || undefined;
   if (isNonCustomDomainHost(normalizedHost, baseDomain)) {
     const cookieHeader = request.headers.get("cookie");
-    const subdomainSlug = normalizedHost
-      ? extractSubdomainSlug(normalizedHost, baseDomain)
-      : null;
     const cookieSlug = readCookieFromHeader(cookieHeader, TENANT_COOKIE_NAME)
       ?.trim()
       .toLowerCase();
-    const expectedSlug = subdomainSlug ?? (cookieSlug || null);
+    const expectedSlug = cookieSlug || null;
 
     if (expectedSlug && cookieHeader) {
       const token = readCookieFromHeader(
@@ -136,10 +135,19 @@ export async function requireTenantApiSession(
           sessionRow.uPhone !== null
         ) {
           if (now.getTime() - sessionRow.lastActiveAt.getTime() >= 60_000) {
-            await db.session.update({
-              where: { id: sessionRow.sessionId },
+            const updated = await db.session.updateMany({
+              where: {
+                id: sessionRow.sessionId,
+                expiresAt: { gt: now },
+              },
               data: { lastActiveAt: now },
             });
+            if (updated.count === 0) {
+              return NextResponse.json(
+                { error: "Chưa đăng nhập.", code: "UNAUTHORIZED" },
+                { status: 401 }
+              );
+            }
           }
 
           return {

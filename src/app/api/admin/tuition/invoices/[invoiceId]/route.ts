@@ -70,6 +70,16 @@ export async function PATCH(
           tenantId: auth.tenant.id,
           invoiceIds: [invoiceId],
         });
+        if (result.approvedCount === 0) {
+          return NextResponse.json(
+            {
+              error:
+                "Hóa đơn này đã được xác nhận hoặc trạng thái đã thay đổi, vui lòng tải lại.",
+              code: "INVOICE_STATUS_CONFLICT",
+            },
+            { status: 409, headers: NO_STORE_HEADERS }
+          );
+        }
         return NextResponse.json(result, { headers: NO_STORE_HEADERS });
       }
       case "REJECT": {

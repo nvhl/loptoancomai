@@ -1,4 +1,5 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
+import { sanitizeNextPath } from "@/modules/auth/guards";
 import {
   extractSubdomainSlug,
   normalizeHostHeader,
@@ -12,6 +13,7 @@ export interface OAuthStatePayload {
   nonce: string;
   tenantId: string;
   returnOrigin: string;
+  nextPath?: string;
   exp: number;
 }
 
@@ -20,6 +22,7 @@ export interface OAuthHandoffPayload {
   tenantId: string;
   googleId: string;
   name: string;
+  nextPath?: string;
   exp: number;
 }
 
@@ -132,6 +135,7 @@ export function signOAuthState(
     nonce: string;
     tenantId: string;
     returnOrigin: string;
+    nextPath?: string | null;
     exp?: number;
   },
   secret: string,
@@ -140,6 +144,7 @@ export function signOAuthState(
   const nowMs = resolveNowMs(options);
   const ttlMs = (options?.ttlSeconds ?? OAUTH_STATE_TTL_SECONDS) * 1000;
   const exp = payload.exp ?? nowMs + ttlMs;
+  const safeNext = sanitizeNextPath(payload.nextPath);
 
   return signToken(
     {
@@ -147,6 +152,7 @@ export function signOAuthState(
       nonce: payload.nonce,
       tenantId: payload.tenantId,
       returnOrigin: payload.returnOrigin,
+      ...(safeNext ? { nextPath: safeNext } : {}),
       exp,
     },
     secret
@@ -179,10 +185,16 @@ export function verifyOAuthState(
     return null;
   }
 
+  const safeNext =
+    typeof record.nextPath === "string"
+      ? sanitizeNextPath(record.nextPath)
+      : null;
+
   return {
     nonce: record.nonce,
     tenantId: record.tenantId,
     returnOrigin: record.returnOrigin,
+    ...(safeNext ? { nextPath: safeNext } : {}),
     exp: record.exp as number,
   };
 }
@@ -193,6 +205,7 @@ export function signOAuthHandoff(
     tenantId: string;
     googleId: string;
     name: string;
+    nextPath?: string | null;
     exp?: number;
   },
   secret: string,
@@ -201,6 +214,7 @@ export function signOAuthHandoff(
   const nowMs = resolveNowMs(options);
   const ttlMs = (options?.ttlSeconds ?? OAUTH_HANDOFF_TTL_SECONDS) * 1000;
   const exp = payload.exp ?? nowMs + ttlMs;
+  const safeNext = sanitizeNextPath(payload.nextPath);
 
   return signToken(
     {
@@ -209,6 +223,7 @@ export function signOAuthHandoff(
       tenantId: payload.tenantId,
       googleId: payload.googleId,
       name: payload.name,
+      ...(safeNext ? { nextPath: safeNext } : {}),
       exp,
     },
     secret
@@ -242,11 +257,17 @@ export function verifyOAuthHandoff(
     return null;
   }
 
+  const safeNext =
+    typeof record.nextPath === "string"
+      ? sanitizeNextPath(record.nextPath)
+      : null;
+
   return {
     nonce: record.nonce,
     tenantId: record.tenantId,
     googleId: record.googleId,
     name: record.name,
+    ...(safeNext ? { nextPath: safeNext } : {}),
     exp: record.exp as number,
   };
 }

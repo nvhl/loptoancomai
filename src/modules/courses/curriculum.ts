@@ -243,6 +243,24 @@ export interface DeleteLessonDocumentInput {
   documentId: string;
 }
 
+export interface UpdateLessonDocumentInput {
+  tenantId: string;
+  documentId: string;
+  title?: string;
+  allowDownload?: boolean;
+  sortOrder?: number;
+}
+
+export interface CleanupOrphanedLessonDocumentKeyInput {
+  tenantId: string;
+  lessonId: string;
+  r2Key: string;
+}
+
+export interface CleanupOrphanedLessonDocumentKeyResult {
+  deleted: boolean;
+}
+
 export interface AddLessonVideoInput {
   tenantId: string;
   lessonId: string;
@@ -251,9 +269,37 @@ export interface AddLessonVideoInput {
   sortOrder?: number;
 }
 
+export interface UpdateLessonVideoInput {
+  tenantId: string;
+  videoId: string;
+  title?: string;
+  youtubeUrl?: string;
+  sortOrder?: number;
+}
+
 export interface DeleteLessonVideoInput {
   tenantId: string;
   videoId: string;
+}
+
+export type CurriculumReorderParentType =
+  | "TERM"
+  | "CHAPTER"
+  | "LESSON"
+  | "DOCUMENT"
+  | "VIDEO";
+
+export interface ReorderCurriculumItemsInput {
+  tenantId: string;
+  parentType: CurriculumReorderParentType;
+  parentId: string;
+  orderedIds: string[];
+}
+
+export interface ReorderCurriculumItemsResult {
+  parentType: CurriculumReorderParentType;
+  parentId: string;
+  orderedIds: string[];
 }
 
 export interface StudentCurriculumDocument {
@@ -486,6 +532,35 @@ function isForeignKeyNotFoundError(error: unknown): boolean {
   );
 }
 
+async function cleanupUnreferencedLessonR2Keys(
+  database: PrismaClient,
+  tenantId: string,
+  candidateKeys: readonly string[]
+): Promise<void> {
+  const uniqueKeys = Array.from(
+    new Set(
+      candidateKeys.filter(
+        (key): key is string => typeof key === "string" && key.trim().length > 0
+      )
+    )
+  );
+  if (uniqueKeys.length === 0) {
+    return;
+  }
+
+  const stillReferenced = await database.lessonDocument.findMany({
+    where: { r2Key: { in: uniqueKeys } },
+    select: { r2Key: true },
+  });
+  const referencedSet = new Set(stillReferenced.map((row) => row.r2Key));
+
+  for (const key of uniqueKeys) {
+    if (!referencedSet.has(key)) {
+      await deleteObjectFromR2BestEffort(tenantId, key);
+    }
+  }
+}
+
 function buildCommonCurriculumUpdates(input: {
   title?: string;
   sortOrder?: number;
@@ -600,7 +675,8 @@ export async function updateTerm(
 }
 
 /**
- * Delete a Term (cascading to chapters and lessons) owned by `tenantId`.
+ * Delete a Term (cascading to chapters and lessons) owned by `tenantId`,
+ * cleaning up any orphaned descendant LessonDocument R2 objects best-effort.
  */
 export async function deleteTerm(
   database: PrismaClient,
@@ -612,14 +688,32 @@ export async function deleteTerm(
     "Không tìm thấy học kỳ trong không gian của bạn."
   );
 
-  const deleted = await database.term.deleteMany({
-    where: { id: termId, course: { tenantId } },
+  const candidateKeys = await database.$transaction(async (tx) => {
+    const docs = await tx.lessonDocument.findMany({
+      where: {
+        lesson: {
+          chapter: {
+            termId,
+            term: { course: { tenantId } },
+          },
+        },
+      },
+      select: { r2Key: true },
+    });
+
+    const deleted = await tx.term.deleteMany({
+      where: { id: termId, course: { tenantId } },
+    });
+    if (deleted.count === 0) {
+      throw new CourseNotFoundError(
+        "Không tìm thấy học kỳ trong không gian của bạn."
+      );
+    }
+
+    return docs.map((doc) => doc.r2Key);
   });
-  if (deleted.count === 0) {
-    throw new CourseNotFoundError(
-      "Không tìm thấy học kỳ trong không gian của bạn."
-    );
-  }
+
+  await cleanupUnreferencedLessonR2Keys(database, tenantId, candidateKeys);
   return { id: termId, deleted: true };
 }
 
@@ -739,7 +833,8 @@ export async function updateChapter(
 }
 
 /**
- * Delete a Chapter owned by `tenantId`.
+ * Delete a Chapter owned by `tenantId`, cleaning up any orphaned descendant
+ * LessonDocument R2 objects best-effort.
  */
 export async function deleteChapter(
   database: PrismaClient,
@@ -751,14 +846,30 @@ export async function deleteChapter(
     "Không tìm thấy chương học trong không gian của bạn."
   );
 
-  const deleted = await database.chapter.deleteMany({
-    where: { id: chapterId, term: { course: { tenantId } } },
+  const candidateKeys = await database.$transaction(async (tx) => {
+    const docs = await tx.lessonDocument.findMany({
+      where: {
+        lesson: {
+          chapterId,
+          chapter: { term: { course: { tenantId } } },
+        },
+      },
+      select: { r2Key: true },
+    });
+
+    const deleted = await tx.chapter.deleteMany({
+      where: { id: chapterId, term: { course: { tenantId } } },
+    });
+    if (deleted.count === 0) {
+      throw new CourseNotFoundError(
+        "Không tìm thấy chương học trong không gian của bạn."
+      );
+    }
+
+    return docs.map((doc) => doc.r2Key);
   });
-  if (deleted.count === 0) {
-    throw new CourseNotFoundError(
-      "Không tìm thấy chương học trong không gian của bạn."
-    );
-  }
+
+  await cleanupUnreferencedLessonR2Keys(database, tenantId, candidateKeys);
   return { id: chapterId, deleted: true };
 }
 
@@ -872,7 +983,8 @@ export async function updateLesson(
 }
 
 /**
- * Delete a Lesson owned by `tenantId`.
+ * Delete a Lesson owned by `tenantId`, cleaning up any orphaned child
+ * LessonDocument R2 objects best-effort.
  */
 export async function deleteLesson(
   database: PrismaClient,
@@ -884,14 +996,28 @@ export async function deleteLesson(
     "Không tìm thấy bài học trong không gian của bạn."
   );
 
-  const deleted = await database.lesson.deleteMany({
-    where: { id: lessonId, chapter: { term: { course: { tenantId } } } },
+  const candidateKeys = await database.$transaction(async (tx) => {
+    const docs = await tx.lessonDocument.findMany({
+      where: {
+        lessonId,
+        lesson: { chapter: { term: { course: { tenantId } } } },
+      },
+      select: { r2Key: true },
+    });
+
+    const deleted = await tx.lesson.deleteMany({
+      where: { id: lessonId, chapter: { term: { course: { tenantId } } } },
+    });
+    if (deleted.count === 0) {
+      throw new CourseNotFoundError(
+        "Không tìm thấy bài học trong không gian của bạn."
+      );
+    }
+
+    return docs.map((doc) => doc.r2Key);
   });
-  if (deleted.count === 0) {
-    throw new CourseNotFoundError(
-      "Không tìm thấy bài học trong không gian của bạn."
-    );
-  }
+
+  await cleanupUnreferencedLessonR2Keys(database, tenantId, candidateKeys);
   return { id: lessonId, deleted: true };
 }
 
@@ -950,6 +1076,103 @@ export async function addLessonDocument(
 }
 
 /**
+ * Update metadata (`title`, `allowDownload`, `sortOrder`) on a LessonDocument
+ * owned by `tenantId` (never mutating `r2Key`).
+ */
+export async function updateLessonDocument(
+  database: PrismaClient,
+  input: UpdateLessonDocumentInput
+): Promise<LessonDocumentRecord> {
+  const tenantId = requireTenantId(input.tenantId);
+  const documentId = requireEntityId(
+    input.documentId,
+    "Không tìm thấy tài liệu bài học trong không gian của bạn."
+  );
+
+  const updates: Prisma.LessonDocumentUpdateManyMutationInput = {};
+  if (input.title !== undefined) {
+    updates.title = validateTitle(input.title, "Tên tài liệu không được để trống.");
+  }
+  if (input.allowDownload !== undefined) {
+    updates.allowDownload = requireBoolean(
+      input.allowDownload,
+      "Quyền tải tài liệu không hợp lệ."
+    );
+  }
+  if (input.sortOrder !== undefined) {
+    updates.sortOrder = validateSortOrder(input.sortOrder);
+  }
+
+  if (Object.keys(updates).length === 0) {
+    const existing = await database.lessonDocument.findFirst({
+      where: {
+        id: documentId,
+        lesson: { chapter: { term: { course: { tenantId } } } },
+      },
+      select: LESSON_DOCUMENT_SELECT,
+    });
+    if (!existing) {
+      throw new CourseNotFoundError(
+        "Không tìm thấy tài liệu bài học trong không gian của bạn."
+      );
+    }
+    return existing;
+  }
+
+  const [updated] = await database.lessonDocument.updateManyAndReturn({
+    where: {
+      id: documentId,
+      lesson: { chapter: { term: { course: { tenantId } } } },
+    },
+    data: updates,
+    select: LESSON_DOCUMENT_SELECT,
+  });
+  if (!updated) {
+    throw new CourseNotFoundError(
+      "Không tìm thấy tài liệu bài học trong không gian của bạn."
+    );
+  }
+  return updated;
+}
+
+/**
+ * Clean up an orphaned lesson-asset R2 object when direct upload succeeded but
+ * metadata creation failed, validating tenant ownership and DB non-reference.
+ */
+export async function cleanupOrphanedLessonDocumentKey(
+  database: PrismaClient,
+  input: CleanupOrphanedLessonDocumentKeyInput
+): Promise<CleanupOrphanedLessonDocumentKeyResult> {
+  const tenantId = requireTenantId(input.tenantId);
+  const lessonId = requireEntityId(
+    input.lessonId,
+    "Không tìm thấy bài học trong không gian của bạn."
+  );
+  const safeKey = validateLessonR2Key(tenantId, input.r2Key);
+
+  const lesson = await database.lesson.findFirst({
+    where: { id: lessonId, chapter: { term: { course: { tenantId } } } },
+    select: { id: true },
+  });
+  if (!lesson) {
+    throw new CourseNotFoundError(
+      "Không tìm thấy bài học trong không gian của bạn."
+    );
+  }
+
+  const referenced = await database.lessonDocument.findFirst({
+    where: { r2Key: safeKey },
+    select: { id: true },
+  });
+  if (referenced) {
+    return { deleted: false };
+  }
+
+  await deleteObjectFromR2BestEffort(tenantId, safeKey);
+  return { deleted: true };
+}
+
+/**
  * Delete a LessonDocument owned by `tenantId`.
  */
 export async function deleteLessonDocument(
@@ -987,7 +1210,7 @@ export async function deleteLessonDocument(
     );
   }
 
-  await deleteObjectFromR2BestEffort(tenantId, existing.r2Key);
+  await cleanupUnreferencedLessonR2Keys(database, tenantId, [existing.r2Key]);
   return { id: documentId, deleted: true };
 }
 
@@ -1047,6 +1270,70 @@ export async function addLessonVideo(
 }
 
 /**
+ * Update metadata (`title`, `youtubeUrl`, `sortOrder`) on a LessonVideo owned by
+ * `tenantId`, validating and normalizing YouTube URLs.
+ */
+export async function updateLessonVideo(
+  database: PrismaClient,
+  input: UpdateLessonVideoInput
+): Promise<LessonVideoRecord> {
+  const tenantId = requireTenantId(input.tenantId);
+  const videoId = requireEntityId(
+    input.videoId,
+    "Không tìm thấy video bài học trong không gian của bạn."
+  );
+
+  const updates: Prisma.LessonVideoUpdateManyMutationInput = {};
+  if (input.title !== undefined) {
+    updates.title = validateTitle(input.title, "Tên video không được để trống.");
+  }
+  if (input.youtubeUrl !== undefined) {
+    const parsedId = extractYoutubeVideoId(input.youtubeUrl);
+    updates.youtubeUrl = buildYoutubeEmbedUrl(parsedId);
+  }
+  if (input.sortOrder !== undefined) {
+    updates.sortOrder = validateSortOrder(input.sortOrder);
+  }
+
+  if (Object.keys(updates).length === 0) {
+    const existing = await database.lessonVideo.findFirst({
+      where: {
+        id: videoId,
+        lesson: { chapter: { term: { course: { tenantId } } } },
+      },
+      select: LESSON_VIDEO_SELECT,
+    });
+    if (!existing) {
+      throw new CourseNotFoundError(
+        "Không tìm thấy video bài học trong không gian của bạn."
+      );
+    }
+    return {
+      ...existing,
+      embedUrl: buildYoutubeEmbedUrl(existing.youtubeUrl),
+    };
+  }
+
+  const [updated] = await database.lessonVideo.updateManyAndReturn({
+    where: {
+      id: videoId,
+      lesson: { chapter: { term: { course: { tenantId } } } },
+    },
+    data: updates,
+    select: LESSON_VIDEO_SELECT,
+  });
+  if (!updated) {
+    throw new CourseNotFoundError(
+      "Không tìm thấy video bài học trong không gian của bạn."
+    );
+  }
+  return {
+    ...updated,
+    embedUrl: buildYoutubeEmbedUrl(updated.youtubeUrl),
+  };
+}
+
+/**
  * Delete a LessonVideo owned by `tenantId`.
  */
 export async function deleteLessonVideo(
@@ -1071,6 +1358,177 @@ export async function deleteLessonVideo(
     );
   }
   return { id: videoId, deleted: true };
+}
+
+/**
+ * Atomically reorder all sibling items (`TERM`, `CHAPTER`, `LESSON`, `DOCUMENT`,
+ * or `VIDEO`) under an owned parent node (`0..n-1`), validating exact ID set match.
+ */
+export async function reorderCurriculumItems(
+  database: PrismaClient,
+  input: ReorderCurriculumItemsInput
+): Promise<ReorderCurriculumItemsResult> {
+  const tenantId = requireTenantId(input.tenantId);
+  const parentId = requireEntityId(
+    input.parentId,
+    "Không tìm thấy mục cha trong không gian của bạn."
+  );
+  if (!Array.isArray(input.orderedIds)) {
+    throw new CourseValidationError(
+      "Danh sách thứ tự mục không hợp lệ.",
+      "INVALID_REORDER_IDS",
+      400
+    );
+  }
+
+  const normalizedIds = input.orderedIds.map((id) =>
+    typeof id === "string" ? id.trim() : ""
+  );
+  if (normalizedIds.some((id) => id.length === 0)) {
+    throw new CourseValidationError(
+      "Danh sách thứ tự mục chứa mã định danh không hợp lệ.",
+      "INVALID_REORDER_IDS",
+      400
+    );
+  }
+
+  const uniqueIds = new Set(normalizedIds);
+  if (uniqueIds.size !== normalizedIds.length) {
+    throw new CourseValidationError(
+      "Danh sách thứ tự mục không được chứa phần tử trùng lặp.",
+      "INVALID_REORDER_IDS",
+      400
+    );
+  }
+
+  return database.$transaction(async (tx) => {
+    let existingIds: string[] = [];
+
+    if (input.parentType === "TERM") {
+      const course = await tx.course.findFirst({
+        where: { id: parentId, tenantId },
+        select: { id: true, terms: { select: { id: true } } },
+      });
+      if (!course) {
+        throw new CourseNotFoundError(
+          "Không tìm thấy khóa học trong không gian của bạn."
+        );
+      }
+      existingIds = course.terms.map((item) => item.id);
+    } else if (input.parentType === "CHAPTER") {
+      const term = await tx.term.findFirst({
+        where: { id: parentId, course: { tenantId } },
+        select: { id: true, chapters: { select: { id: true } } },
+      });
+      if (!term) {
+        throw new CourseNotFoundError(
+          "Không tìm thấy học kỳ trong không gian của bạn."
+        );
+      }
+      existingIds = term.chapters.map((item) => item.id);
+    } else if (input.parentType === "LESSON") {
+      const chapter = await tx.chapter.findFirst({
+        where: { id: parentId, term: { course: { tenantId } } },
+        select: { id: true, lessons: { select: { id: true } } },
+      });
+      if (!chapter) {
+        throw new CourseNotFoundError(
+          "Không tìm thấy chương học trong không gian của bạn."
+        );
+      }
+      existingIds = chapter.lessons.map((item) => item.id);
+    } else if (input.parentType === "DOCUMENT" || input.parentType === "VIDEO") {
+      const lesson = await tx.lesson.findFirst({
+        where: { id: parentId, chapter: { term: { course: { tenantId } } } },
+        select: {
+          id: true,
+          documents:
+            input.parentType === "DOCUMENT" ? { select: { id: true } } : false,
+          videos:
+            input.parentType === "VIDEO" ? { select: { id: true } } : false,
+        },
+      });
+      if (!lesson) {
+        throw new CourseNotFoundError(
+          "Không tìm thấy bài học trong không gian của bạn."
+        );
+      }
+      existingIds =
+        input.parentType === "DOCUMENT"
+          ? (lesson.documents as Array<{ id: string }>).map((item) => item.id)
+          : (lesson.videos as Array<{ id: string }>).map((item) => item.id);
+    } else {
+      throw new CourseValidationError(
+        "Loại mục sắp xếp không hợp lệ.",
+        "INVALID_REORDER_PARENT_TYPE",
+        400
+      );
+    }
+
+    const existingSet = new Set(existingIds);
+    if (
+      existingIds.length !== normalizedIds.length ||
+      normalizedIds.some((id) => !existingSet.has(id))
+    ) {
+      throw new CourseValidationError(
+        "Danh sách thứ tự mục không khớp với dữ liệu hiện tại.",
+        "INVALID_REORDER_IDS",
+        400
+      );
+    }
+
+    for (let index = 0; index < normalizedIds.length; index++) {
+      const childId = normalizedIds[index]!;
+      if (input.parentType === "TERM") {
+        await tx.term.updateMany({
+          where: { id: childId, courseId: parentId, course: { tenantId } },
+          data: { sortOrder: index },
+        });
+      } else if (input.parentType === "CHAPTER") {
+        await tx.chapter.updateMany({
+          where: {
+            id: childId,
+            termId: parentId,
+            term: { course: { tenantId } },
+          },
+          data: { sortOrder: index },
+        });
+      } else if (input.parentType === "LESSON") {
+        await tx.lesson.updateMany({
+          where: {
+            id: childId,
+            chapterId: parentId,
+            chapter: { term: { course: { tenantId } } },
+          },
+          data: { sortOrder: index },
+        });
+      } else if (input.parentType === "DOCUMENT") {
+        await tx.lessonDocument.updateMany({
+          where: {
+            id: childId,
+            lessonId: parentId,
+            lesson: { chapter: { term: { course: { tenantId } } } },
+          },
+          data: { sortOrder: index },
+        });
+      } else {
+        await tx.lessonVideo.updateMany({
+          where: {
+            id: childId,
+            lessonId: parentId,
+            lesson: { chapter: { term: { course: { tenantId } } } },
+          },
+          data: { sortOrder: index },
+        });
+      }
+    }
+
+    return {
+      parentType: input.parentType,
+      parentId,
+      orderedIds: normalizedIds,
+    };
+  });
 }
 
 interface CurriculumExamQueryRow {
@@ -1141,7 +1599,8 @@ function mapStudentCurriculumExams(
     const examPaywallLocked = Boolean(
       options?.lessonPaywallLocked &&
         !exam.isFreePreview &&
-        !exam.isPublicTrial
+        !exam.isPublicTrial &&
+        !hasActiveAttempt
     );
 
     mapped.push({
@@ -1424,7 +1883,11 @@ export async function getStudentCourseCurriculum(
                     (exam) =>
                       exam.isFreePreview ||
                       exam.isPublicTrial ||
-                      exam.attempts.some((a) => FINISHED_STATUS_SET.has(a.status))
+                      exam.attempts.some(
+                        (a) =>
+                          FINISHED_STATUS_SET.has(a.status) ||
+                          OPEN_STATUS_SET.has(a.status)
+                      )
                   )
                 : lesson.exams;
             return {

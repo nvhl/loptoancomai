@@ -1,6 +1,13 @@
 import Link from "next/link";
 import { EnrollmentStatus } from "@prisma/client";
-import { ArrowRight, BookOpen, CalendarClock, Wallet } from "lucide-react";
+import {
+  ArrowRight,
+  BookOpen,
+  CalendarClock,
+  ClipboardList,
+  MessageCircle,
+  Wallet,
+} from "lucide-react";
 import { db } from "@/lib/db";
 import { getStudentAttendanceHistory } from "@/modules/attendance/service";
 import { listStudentEnrollments } from "@/modules/courses/roster";
@@ -10,6 +17,10 @@ import {
   getStudentClassPaywallState,
   type PaywallEvaluationResult,
 } from "@/modules/tuition/paywall";
+import {
+  computeOpenExamSummaryForClasses,
+  isSafeHttpUrl,
+} from "@/app/(student)/student/_lib/portal-helpers";
 import { JoinClassForm } from "@/app/(student)/student/_components/JoinClassForm";
 import { StudentAttendancePanel } from "@/app/(student)/student/_components/StudentAttendancePanel";
 import { StudentProgressPanel } from "@/app/(student)/student/_components/StudentProgressPanel";
@@ -54,11 +65,18 @@ export default async function StudentDashboardPage() {
     }),
   ]);
 
+  const activeEnrollments = enrollments.filter(
+    (e) => e.status === EnrollmentStatus.ACTIVE
+  );
+  const activeClassIds = activeEnrollments.map((e) => e.classGroupId);
+  const activeCourseIds = Array.from(
+    new Set(activeEnrollments.map((e) => e.course.id))
+  );
+
   const paywallByClassId = new Map<string, PaywallEvaluationResult>();
-  await Promise.all(
-    enrollments
-      .filter((e) => e.status === EnrollmentStatus.ACTIVE)
-      .map(async (e) => {
+  const [, classGroupExtras, courseExams] = await Promise.all([
+    Promise.all(
+      activeEnrollments.map(async (e) => {
         try {
           const state = await getStudentClassPaywallState(db, {
             tenantId: tenant.id,
@@ -70,7 +88,97 @@ export default async function StudentDashboardPage() {
           // Ignore if class state unavailable
         }
       })
-  );
+    ),
+    activeClassIds.length > 0
+      ? db.classGroup.findMany({
+          where: {
+            id: { in: activeClassIds },
+            tenantId: tenant.id,
+          },
+          select: {
+            id: true,
+            zaloGroupUrl: true,
+          },
+        })
+      : Promise.resolve([]),
+    activeCourseIds.length > 0 && activeClassIds.length > 0
+      ? db.exam.findMany({
+          where: {
+            tenantId: tenant.id,
+            isPublished: true,
+            courseId: { in: activeCourseIds },
+          },
+          select: {
+            id: true,
+            courseId: true,
+            lessonId: true,
+            openAt: true,
+            closeAt: true,
+            maxAttempts: true,
+            isFreePreview: true,
+            lesson: {
+              select: {
+                isFreePreview: true,
+                chapter: {
+                  select: {
+                    isFreePreview: true,
+                    unlockLocked: true,
+                  },
+                },
+              },
+            },
+            classOverrides: {
+              where: { classGroupId: { in: activeClassIds } },
+              select: {
+                classGroupId: true,
+                openAt: true,
+                closeAt: true,
+                isHidden: true,
+              },
+            },
+            attempts: {
+              where: { userId: session.user.id },
+              select: { status: true },
+            },
+          },
+        })
+      : Promise.resolve([]),
+  ]);
+
+  const zaloUrlByClassId = new Map<string, string | null>();
+  for (const row of classGroupExtras) {
+    zaloUrlByClassId.set(row.id, isSafeHttpUrl(row.zaloGroupUrl));
+  }
+
+  const openExamSummaryByClassId = computeOpenExamSummaryForClasses({
+    classes: activeEnrollments
+      .filter((e) => e.classGroup.isActive && e.course.isPublished)
+      .map((e) => ({
+        classGroupId: e.classGroupId,
+        courseId: e.course.id,
+        paywallUnlocked: paywallByClassId.get(e.classGroupId)?.unlocked ?? true,
+      })),
+    exams: courseExams.flatMap((exam) =>
+      exam.courseId
+        ? [
+            {
+              id: exam.id,
+              courseId: exam.courseId,
+              lessonId: exam.lessonId,
+              openAt: exam.openAt,
+              closeAt: exam.closeAt,
+              maxAttempts: exam.maxAttempts,
+              isFreePreview: exam.isFreePreview,
+              lessonFreePreview: exam.lesson?.isFreePreview ?? false,
+              chapterFreePreview: exam.lesson?.chapter.isFreePreview ?? false,
+              chapterUnlockLocked: exam.lesson?.chapter.unlockLocked ?? false,
+              overrides: exam.classOverrides,
+              attempts: exam.attempts,
+            },
+          ]
+        : []
+    ),
+  });
 
   return (
     <div className="space-y-6">
@@ -143,6 +251,12 @@ export default async function StudentDashboardPage() {
               const paywall = paywallByClassId.get(item.classGroupId);
               const needsTuition = paywall ? !paywall.unlocked : false;
               const inGracePeriod = paywall?.reason === "WITHIN_GRACE";
+              const zaloGroupUrl = canEnterClass
+                ? (zaloUrlByClassId.get(item.classGroupId) ?? null)
+                : null;
+              const openExamSummary = canEnterClass
+                ? openExamSummaryByClassId.get(item.classGroupId)
+                : undefined;
 
               return (
                 <div
@@ -159,6 +273,15 @@ export default async function StudentDashboardPage() {
                       >
                         {statusUi.label}
                       </span>
+                      {openExamSummary && openExamSummary.openExamCount > 0 && openExamSummary.firstOpenExamHref ? (
+                        <Link
+                          href={openExamSummary.firstOpenExamHref}
+                          className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md border border-[#A7F3D0] bg-[#ECFDF5] px-2.5 py-1 text-xs font-semibold text-[#047857] transition-colors hover:bg-[#D1FAE5] tabular-nums sm:min-h-0 sm:gap-1 sm:px-2 sm:py-0.5"
+                        >
+                          <ClipboardList className="h-3 w-3 shrink-0" />
+                          <span>{openExamSummary.openExamCount} đề đang mở</span>
+                        </Link>
+                      ) : null}
                       {needsTuition && (
                         <span className="inline-flex items-center gap-1 rounded-md border border-[#FDE68A] bg-[#FFFBEB] px-2 py-0.5 text-xs font-medium text-[#B45309]">
                           <Wallet className="h-3 w-3" />
@@ -205,6 +328,18 @@ export default async function StudentDashboardPage() {
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
+                    {zaloGroupUrl ? (
+                      <a
+                        href={zaloGroupUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 rounded-lg border border-[#BFDBFE] bg-[#EFF6FF] px-3.5 py-2 text-sm font-medium text-[#1D4ED8] transition-colors hover:bg-[#DBEAFE] sm:min-h-[36px]"
+                      >
+                        <MessageCircle className="h-4 w-4 shrink-0" />
+                        <span>Nhóm Zalo lớp</span>
+                      </a>
+                    ) : null}
+
                     {(needsTuition || inGracePeriod) && (
                       <Link
                         href="/student/tuition"

@@ -133,6 +133,64 @@ describe("Google OAuth HMAC state, handoff tokens & origin validation", () => {
       );
       expect(verifyOAuthHandoff(stateToken, SECRET, { nowMs })).toBeNull();
     });
+
+    it("round-trips sanitized nextPath on state and handoff tokens and drops unsafe nextPath", () => {
+      const nowMs = 1_700_000_000_000;
+      const stateWithNext = signOAuthState(
+        {
+          nonce: "nonce-next-1",
+          tenantId: "tenant-1",
+          returnOrigin: "https://webchambai.vn",
+          nextPath: "/student/exams/ex1?classGroupId=cg1",
+        },
+        SECRET,
+        { nowMs }
+      );
+      expect(verifyOAuthState(stateWithNext, SECRET, { nowMs })).toEqual({
+        nonce: "nonce-next-1",
+        tenantId: "tenant-1",
+        returnOrigin: "https://webchambai.vn",
+        nextPath: "/student/exams/ex1?classGroupId=cg1",
+        exp: nowMs + 600_000,
+      });
+
+      const stateUnsafeNext = signOAuthState(
+        {
+          nonce: "nonce-next-2",
+          tenantId: "tenant-1",
+          returnOrigin: "https://webchambai.vn",
+          nextPath: "https://evil.com/phish",
+        },
+        SECRET,
+        { nowMs }
+      );
+      expect(verifyOAuthState(stateUnsafeNext, SECRET, { nowMs })).toEqual({
+        nonce: "nonce-next-2",
+        tenantId: "tenant-1",
+        returnOrigin: "https://webchambai.vn",
+        exp: nowMs + 600_000,
+      });
+
+      const handoffWithNext = signOAuthHandoff(
+        {
+          nonce: "nonce-next-3",
+          tenantId: "tenant-1",
+          googleId: "g-next",
+          name: "An",
+          nextPath: "/student/tuition",
+        },
+        SECRET,
+        { nowMs }
+      );
+      expect(verifyOAuthHandoff(handoffWithNext, SECRET, { nowMs })).toEqual({
+        nonce: "nonce-next-3",
+        tenantId: "tenant-1",
+        googleId: "g-next",
+        name: "An",
+        nextPath: "/student/tuition",
+        exp: nowMs + 60_000,
+      });
+    });
   });
 
   describe("isAllowedReturnOrigin", () => {

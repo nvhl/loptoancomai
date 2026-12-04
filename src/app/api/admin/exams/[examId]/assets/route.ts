@@ -4,6 +4,8 @@ import { examErrorResponse } from "@/modules/exams/errors";
 import { getTeacherExamAssetUrls } from "@/modules/exams/service";
 import { requireTeacherApiSession } from "@/modules/tenant/api-auth";
 
+const NO_STORE_HEADERS = { "Cache-Control": "no-store" } as const;
+
 export async function GET(
   request: Request,
   context: { params: Promise<{ examId: string }> }
@@ -17,7 +19,7 @@ export async function GET(
       tenantId: auth.tenant.id,
       examId,
     });
-    return NextResponse.json(assets);
+    return NextResponse.json(assets, { headers: NO_STORE_HEADERS });
   } catch (error) {
     return examErrorResponse(error);
   }

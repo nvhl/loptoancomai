@@ -529,6 +529,96 @@ describe("Class exam window resolution & cross-group solution reveal guard", () 
           reason: "ALL_GROUPS_CLOSED",
         });
       });
+
+      it("extends close-window reveal by durationMinutes when TIMED_EXAM has hardCutoffAtClose=false", () => {
+        const snapshots: ClassGroupOverrideSnapshot[] = [
+          {
+            classGroupId: "ca-a",
+            isActive: true,
+            overrideOpenAt: null,
+            overrideCloseAt: utc("2026-12-01T10:00:00Z"),
+            isHidden: false,
+          },
+        ];
+
+        // hardCutoffAtClose=false + durationMinutes=60 + hasPart4=true (5m grace) -> revealAt = 11:05:00
+        expect(
+          evaluateSolutionRevealAccess({
+            exam: {
+              ...baseWindow,
+              isPublished: true,
+              solutionRevealRule: "AFTER_OWN_GROUP_CLOSE",
+              passScore: null,
+              maxAttempts: 1,
+              hardCutoffAtClose: false,
+              durationMinutes: 60,
+            },
+            targetClassGroupId: "ca-a",
+            classGroupSnapshots: snapshots,
+            now: utc("2026-12-01T11:04:59Z"),
+          })
+        ).toEqual({
+          canReveal: false,
+          revealAt: utc("2026-12-01T11:05:00Z"),
+          reason: "BEFORE_CLOSE_WINDOW",
+        });
+
+        expect(
+          evaluateSolutionRevealAccess({
+            exam: {
+              ...allGroupsExam,
+              hardCutoffAtClose: false,
+              durationMinutes: 60,
+            },
+            targetClassGroupId: "ca-a",
+            classGroupSnapshots: snapshots,
+            now: utc("2026-12-01T11:05:00Z"),
+          })
+        ).toEqual({
+          canReveal: true,
+          revealAt: utc("2026-12-01T11:05:00Z"),
+          reason: "ALL_GROUPS_CLOSED",
+        });
+
+        // Objective-only (hasPart4=false) with hardCutoffAtClose=false -> 10:00 + 60m = 11:00:00
+        expect(
+          evaluateSolutionRevealAccess({
+            exam: {
+              ...allGroupsExam,
+              hasPart4: false,
+              hardCutoffAtClose: false,
+              durationMinutes: 60,
+            },
+            targetClassGroupId: "ca-a",
+            classGroupSnapshots: snapshots,
+            now: utc("2026-12-01T10:59:59Z"),
+          })
+        ).toEqual({
+          canReveal: false,
+          revealAt: utc("2026-12-01T11:00:00Z"),
+          reason: "BEFORE_CLOSE_WINDOW",
+        });
+
+        // PRACTICE mode ignores durationMinutes extension even if hardCutoffAtClose=false
+        expect(
+          evaluateSolutionRevealAccess({
+            exam: {
+              ...allGroupsExam,
+              mode: "PRACTICE",
+              hasPart4: false,
+              hardCutoffAtClose: false,
+              durationMinutes: 60,
+            },
+            targetClassGroupId: "ca-a",
+            classGroupSnapshots: snapshots,
+            now: utc("2026-12-01T10:00:00Z"),
+          })
+        ).toEqual({
+          canReveal: true,
+          revealAt: utc("2026-12-01T10:00:00Z"),
+          reason: "ALL_GROUPS_CLOSED",
+        });
+      });
     });
   });
 });

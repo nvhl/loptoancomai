@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { UserRole } from "@prisma/client";
 import { db } from "@/lib/db";
 
 const { mockHeaders, mockCookies } = vi.hoisted(() => ({
@@ -11,6 +12,10 @@ vi.mock("next/headers", () => ({
   cookies: mockCookies,
 }));
 
+import { getTenantSessionCookieName } from "@/modules/auth/cookies";
+import { createSession } from "@/modules/auth/session";
+import { requireTenantApiSession } from "@/modules/tenant/api-auth";
+import { buildZaloExternalHandoffUrl } from "@/modules/tenant/handoff-url";
 import {
   TENANT_COOKIE_NAME,
   extractSubdomainSlug,
@@ -23,6 +28,7 @@ import { GET as tenantEntryGet } from "@/app/t/[slug]/route";
 
 describe("3-tier tenant resolution and /t/[slug] entry route", () => {
   const createdTenantIds: string[] = [];
+  const createdUserIds: string[] = [];
   const originalBaseDomain = process.env.BASE_DOMAIN;
   const originalNodeEnv = process.env.NODE_ENV;
 
@@ -58,6 +64,12 @@ describe("3-tier tenant resolution and /t/[slug] entry route", () => {
     }
     vi.stubEnv("NODE_ENV", originalNodeEnv ?? "test");
 
+    if (createdUserIds.length > 0) {
+      await db.user.deleteMany({
+        where: { id: { in: createdUserIds } },
+      });
+      createdUserIds.length = 0;
+    }
     if (createdTenantIds.length > 0) {
       await db.tenant.deleteMany({
         where: { id: { in: createdTenantIds } },
@@ -371,6 +383,167 @@ describe("3-tier tenant resolution and /t/[slug] entry route", () => {
         expect(setCookie).toContain(`${TENANT_COOKIE_NAME}=`);
         expect(setCookie.toLowerCase()).toContain("max-age=0");
       }
+    });
+  });
+
+  describe("requireTenantApiSession trailing-dot normalization & session eviction safety", () => {
+    it("normalizes trailing dots in BASE_DOMAIN and resolves cookie-mode sessions cleanly", async () => {
+      const tenant = await createTenant({
+        slug: "co-dot",
+        name: "Lớp Trailing Dot",
+        isActive: true,
+      });
+      const student = await db.user.create({
+        data: {
+          tenantId: tenant.id,
+          phone: "0912345611",
+          fullName: "HS Dot",
+          role: UserRole.STUDENT,
+          mustChangePassword: false,
+        },
+      });
+      createdUserIds.push(student.id);
+
+      const s = await createSession(db, {
+        userId: student.id,
+        tenantId: tenant.id,
+        role: UserRole.STUDENT,
+      });
+
+      process.env.BASE_DOMAIN = "WebChamBai.VN.";
+
+      const authRes = await requireTenantApiSession(
+        new Request("https://webchambai.vn/api/student/profile", {
+          headers: {
+            host: "webchambai.vn.",
+            cookie: `${TENANT_COOKIE_NAME}=${tenant.slug}; ${getTenantSessionCookieName(tenant.slug)}=${s.rawToken}`,
+          },
+        })
+      );
+
+      expect("tenant" in authRes).toBe(true);
+      if ("tenant" in authRes) {
+        expect(authRes.tenant.id).toBe(tenant.id);
+        expect(authRes.session.user.id).toBe(student.id);
+      }
+    });
+
+    it("returns 401 UNAUTHORIZED without throwing P2025 when session is concurrently evicted before lastActiveAt touch", async () => {
+      const tenant = await createTenant({
+        slug: "co-race",
+        name: "Lớp Race",
+        isActive: true,
+      });
+      const student = await db.user.create({
+        data: {
+          tenantId: tenant.id,
+          phone: "0912345622",
+          fullName: "HS Race",
+          role: UserRole.STUDENT,
+          mustChangePassword: false,
+        },
+      });
+      createdUserIds.push(student.id);
+
+      const twoMinutesAgo = new Date(Date.now() - 120_000);
+      const s = await createSession(db, {
+        userId: student.id,
+        tenantId: tenant.id,
+        role: UserRole.STUDENT,
+        now: twoMinutesAgo,
+      });
+
+      process.env.BASE_DOMAIN = "webchambai.vn";
+
+      const realQueryRaw = db.$queryRaw.bind(db);
+      const querySpy = vi
+        .spyOn(db, "$queryRaw")
+        .mockImplementationOnce((async (
+          ...args: Parameters<typeof db.$queryRaw>
+        ) => {
+          const rows = await realQueryRaw(...args);
+          await db.session.deleteMany({ where: { userId: student.id } });
+          return rows;
+        }) as typeof db.$queryRaw);
+
+      try {
+        const res = await requireTenantApiSession(
+          new Request("https://webchambai.vn/api/student/profile", {
+            headers: {
+              host: "webchambai.vn",
+              cookie: `${TENANT_COOKIE_NAME}=${tenant.slug}; ${getTenantSessionCookieName(tenant.slug)}=${s.rawToken}`,
+            },
+          })
+        );
+        expect("status" in res).toBe(true);
+        if ("status" in res) {
+          expect(res.status).toBe(401);
+          expect(await res.json()).toMatchObject({ code: "UNAUTHORIZED" });
+        }
+      } finally {
+        querySpy.mockRestore();
+      }
+    });
+  });
+
+  describe("buildZaloExternalHandoffUrl", () => {
+    it("rewrites cookie-mode URLs to /t/<slug>?next=... preserving path, query, and hash", () => {
+      expect(
+        buildZaloExternalHandoffUrl(
+          "https://webchambai.vn/login?next=%2Fstudent%2Fclasses%2Fcg1#top",
+          { tenantSlug: "co-huong", isCookieTenant: true }
+        )
+      ).toBe(
+        "https://webchambai.vn/t/co-huong?next=%2Flogin%3Fnext%3D%252Fstudent%252Fclasses%252Fcg1%23top"
+      );
+
+      expect(
+        buildZaloExternalHandoffUrl(
+          "https://webchambai.vn/student/classes/cg1?lessonId=l2",
+          { tenantSlug: "  CO-HUONG ", isCookieTenant: true }
+        )
+      ).toBe(
+        "https://webchambai.vn/t/co-huong?next=%2Fstudent%2Fclasses%2Fcg1%3FlessonId%3Dl2"
+      );
+    });
+
+    it("does not double-wrap URLs already under /t/<slug>", () => {
+      expect(
+        buildZaloExternalHandoffUrl(
+          "https://webchambai.vn/t/co-huong?next=%2Fstudent",
+          { tenantSlug: "co-huong", isCookieTenant: true }
+        )
+      ).toBe("https://webchambai.vn/t/co-huong?next=%2Fstudent");
+    });
+
+    it("preserves subdomain, custom-domain, and non-cookie URLs as-is", () => {
+      expect(
+        buildZaloExternalHandoffUrl("https://co-huong.webchambai.vn/login", {
+          tenantSlug: "co-huong",
+          isCookieTenant: false,
+        })
+      ).toBe("https://co-huong.webchambai.vn/login");
+
+      expect(
+        buildZaloExternalHandoffUrl("https://luyenthicohuong.vn/student/exams/e1", {
+          tenantSlug: "co-huong",
+          isCookieTenant: false,
+        })
+      ).toBe("https://luyenthicohuong.vn/student/exams/e1");
+
+      expect(
+        buildZaloExternalHandoffUrl("https://webchambai.vn/login", {
+          tenantSlug: null,
+          isCookieTenant: true,
+        })
+      ).toBe("https://webchambai.vn/login");
+
+      expect(
+        buildZaloExternalHandoffUrl("", {
+          tenantSlug: "co-huong",
+          isCookieTenant: true,
+        })
+      ).toBe("");
     });
   });
 });

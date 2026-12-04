@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { NextResponse } from "next/server";
 import { OAUTH_STATE_COOKIE_NAME } from "@/modules/auth/cookies";
+import { sanitizeNextPath } from "@/modules/auth/guards";
 import {
   getOAuthRuntimeConfig,
   isSecureOrigin,
@@ -45,12 +46,15 @@ export async function GET(request: Request) {
     );
   }
 
+  const reqUrl = new URL(request.url);
+  const nextPath = sanitizeNextPath(reqUrl.searchParams.get("next"));
   const nonce = randomBytes(24).toString("hex");
   const signedState = signOAuthState(
     {
       nonce,
       tenantId: tenant.id,
       returnOrigin,
+      ...(nextPath ? { nextPath } : {}),
     },
     sessionSecret
   );

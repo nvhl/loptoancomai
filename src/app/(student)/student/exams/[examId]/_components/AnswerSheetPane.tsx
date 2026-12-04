@@ -391,7 +391,7 @@ export function AnswerSheetPane({
                           )
                         }
                         placeholder="Nhập đáp án..."
-                        className="min-h-[44px] w-full flex-1 rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 font-mono text-base text-[#18181B] placeholder:font-sans placeholder:text-sm placeholder:text-[#52525B]/60 focus:border-[#1D4ED8] focus:outline-none disabled:cursor-not-allowed disabled:bg-[#F4F4F0] disabled:text-[#52525B]"
+                        className="min-h-[44px] w-full flex-1 rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 font-mono text-base text-[#18181B] placeholder:font-sans placeholder:text-sm placeholder:text-[#52525B] focus:border-[#1D4ED8] focus:outline-none disabled:cursor-not-allowed disabled:bg-[#F4F4F0] disabled:text-[#52525B]"
                       />
                     </div>
                   </div>

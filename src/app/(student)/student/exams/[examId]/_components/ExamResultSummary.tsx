@@ -1,18 +1,22 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import type { AttemptStatus } from "@prisma/client";
 import {
   ArrowLeft,
+  Check,
   CheckCircle2,
   Clock,
+  Copy,
   ExternalLink,
   FileText,
   Film,
+  ImageDown,
   Loader2,
   Lock,
   MessageSquareText,
+  RefreshCw,
   RotateCcw,
   XCircle,
   ZoomIn,
@@ -22,6 +26,7 @@ import type {
   ExamAnswerKey,
   StudentAnswersPayload,
 } from "@/modules/exams/schema";
+import { buildZaloExternalHandoffUrl } from "@/modules/tenant/handoff-url";
 import { EssayPhotoLightbox } from "@/app/(student)/student/exams/[examId]/_components/EssayPhotoUploader";
 import {
   type AttemptsListClientDto,
@@ -31,6 +36,9 @@ import {
   formatExamScore,
   formatViDateTime,
   isImageSheetUrl,
+  shouldProactivelyRefreshPresignedUrls,
+  shouldRetryAssetOnError,
+  shouldShowZaloSolutionFallback,
 } from "@/app/(student)/student/exams/[examId]/_components/types";
 
 interface ExamResultSummaryProps {
@@ -38,9 +46,19 @@ interface ExamResultSummaryProps {
   submittedResult: SubmittedAttemptResultClientDto;
   attemptsList: AttemptsListClientDto;
   classGroupId: string | null;
+  tenantSlug?: string | null;
+  isCookieTenant?: boolean;
+  paywallLocked?: boolean;
+  hideAttemptHistorySection?: boolean;
+  hideTopBackLink?: boolean;
+  hideHeaderActions?: boolean;
   isStartingRetry: boolean;
   retryError: string | null;
+  loadingAttemptId?: string | null;
+  attemptSwitchError?: string | null;
+  onSelectAttempt?: (attemptId: string) => void;
   onRetry: () => void;
+  onOpenScoreCard?: () => void;
 }
 
 const PART_LABELS: Record<1 | 2 | 3, string> = {
@@ -162,22 +180,206 @@ export function ExamResultSummary({
   submittedResult,
   attemptsList,
   classGroupId,
+  tenantSlug = null,
+  isCookieTenant = false,
+  paywallLocked = false,
+  hideAttemptHistorySection = false,
+  hideTopBackLink = false,
+  hideHeaderActions = false,
   isStartingRetry,
   retryError,
+  loadingAttemptId = null,
+  attemptSwitchError = null,
+  onSelectAttempt,
   onRetry,
+  onOpenScoreCard,
 }: ExamResultSummaryProps) {
   const [showSolutionPdf, setShowSolutionPdf] = useState(false);
   const [essayLightboxIndex, setEssayLightboxIndex] = useState<number | null>(
     null
   );
+  const [pageHref, setPageHref] = useState("");
+  const [isZaloWebView, setIsZaloWebView] = useState(false);
+  const [copiedPageLink, setCopiedPageLink] = useState(false);
+  const [copyError, setCopyError] = useState<string | null>(null);
+  const [refreshedResult, setRefreshedResult] =
+    useState<SubmittedAttemptResultClientDto | null>(null);
+  const [isRefreshingAssets, setIsRefreshingAssets] = useState(false);
+  const [essayAssetError, setEssayAssetError] = useState(false);
+  const [solutionAssetError, setSolutionAssetError] = useState(false);
 
-  const { attempt, grading, attemptProgress, reveal } = submittedResult;
+  const mountedRef = useRef(true);
+  const lastAssetRefreshAtRef = useRef<number>(Date.now());
+  const lastErrorRetryAtRef = useRef<number | null>(null);
+  const isRefreshingAssetsRef = useRef(false);
+  const copyTimerRef = useRef<number | null>(null);
+
+  const activeResult =
+    refreshedResult && refreshedResult.attempt.id === submittedResult.attempt.id
+      ? refreshedResult
+      : submittedResult;
+  const { attempt, grading, attemptProgress, reveal } = activeResult;
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    setRefreshedResult(null);
+    setEssayAssetError(false);
+    setSolutionAssetError(false);
+    lastAssetRefreshAtRef.current = Date.now();
+  }, [submittedResult]);
+
+  useEffect(() => {
+    setPageHref(window.location.href);
+    setIsZaloWebView(/Zalo/i.test(navigator.userAgent));
+  }, [attempt.id]);
+
+  const externalHandoffUrl = useMemo(() => {
+    if (!pageHref) {
+      return "";
+    }
+    return buildZaloExternalHandoffUrl(pageHref, {
+      tenantSlug,
+      isCookieTenant,
+    });
+  }, [pageHref, tenantSlug, isCookieTenant]);
+
+  const refreshAttemptAssets = useCallback(async () => {
+    if (isRefreshingAssetsRef.current) {
+      return false;
+    }
+    isRefreshingAssetsRef.current = true;
+    if (mountedRef.current) {
+      setIsRefreshingAssets(true);
+    }
+    try {
+      const response = await fetch(`/api/student/attempts/${attempt.id}`, {
+        cache: "no-store",
+      });
+      if (!response.ok) {
+        return false;
+      }
+      const data = (await response.json()) as
+        | { kind: "SUBMITTED"; result: SubmittedAttemptResultClientDto }
+        | { kind: "ACTIVE" };
+      if (!mountedRef.current || data.kind !== "SUBMITTED") {
+        return false;
+      }
+      lastAssetRefreshAtRef.current = Date.now();
+      setRefreshedResult(data.result);
+      setEssayAssetError(false);
+      setSolutionAssetError(false);
+      return true;
+    } catch {
+      return false;
+    } finally {
+      isRefreshingAssetsRef.current = false;
+      if (mountedRef.current) {
+        setIsRefreshingAssets(false);
+      }
+    }
+  }, [attempt.id]);
+
+  const hasSignedAssets =
+    attempt.essayPhotoUrls.length > 0 ||
+    (reveal.canReveal && Boolean(activeResult.solutionPdfUrl));
+
+  useEffect(() => {
+    if (!hasSignedAssets) {
+      return;
+    }
+
+    const maybeRefresh = () => {
+      if (
+        shouldProactivelyRefreshPresignedUrls({
+          lastRefreshedAtMs: lastAssetRefreshAtRef.current,
+          nowMs: Date.now(),
+          visibilityState: document.visibilityState,
+        })
+      ) {
+        void refreshAttemptAssets();
+      }
+    };
+
+    const intervalId = window.setInterval(maybeRefresh, 60_000);
+    document.addEventListener("visibilitychange", maybeRefresh);
+    return () => {
+      window.clearInterval(intervalId);
+      document.removeEventListener("visibilitychange", maybeRefresh);
+    };
+  }, [hasSignedAssets, refreshAttemptAssets]);
+
+  function handleEssayPhotoLoadError() {
+    setEssayAssetError(true);
+    const nowMs = Date.now();
+    if (
+      shouldRetryAssetOnError({
+        lastErrorRetryAtMs: lastErrorRetryAtRef.current,
+        nowMs,
+      })
+    ) {
+      lastErrorRetryAtRef.current = nowMs;
+      void refreshAttemptAssets();
+    }
+  }
+
+  function handleSolutionAssetLoadError() {
+    setSolutionAssetError(true);
+    const nowMs = Date.now();
+    if (
+      shouldRetryAssetOnError({
+        lastErrorRetryAtMs: lastErrorRetryAtRef.current,
+        nowMs,
+      })
+    ) {
+      lastErrorRetryAtRef.current = nowMs;
+      void refreshAttemptAssets();
+    }
+  }
+
+  async function handleCopyPageLink() {
+    const rawTarget = pageHref || window.location.href;
+    const targetUrl = buildZaloExternalHandoffUrl(rawTarget, {
+      tenantSlug,
+      isCookieTenant,
+    });
+    try {
+      if (!navigator.clipboard || typeof navigator.clipboard.writeText !== "function") {
+        throw new Error("Clipboard unavailable");
+      }
+      await navigator.clipboard.writeText(targetUrl);
+      setCopyError(null);
+      setCopiedPageLink(true);
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+      copyTimerRef.current = window.setTimeout(() => setCopiedPageLink(false), 2000);
+    } catch {
+      setCopiedPageLink(false);
+      setCopyError(
+        "Trình duyệt không hỗ trợ sao chép tự động. Vui lòng chọn và sao chép đường dẫn bên dưới:"
+      );
+    }
+  }
+
   const isWaitingEssay = attempt.status === "WAITING_ESSAY";
   const isEssayGraded =
     attempt.status === "GRADED" ||
     (!isWaitingEssay && attempt.essayScore !== null);
+  const remainingAttempts = Math.min(
+    attemptsList.remainingAttempts,
+    attemptProgress.remainingAttempts
+  );
   const canRetry =
-    attemptsList.remainingAttempts > 0 && access.availability === "OPEN";
+    !paywallLocked && remainingAttempts > 0 && access.availability === "OPEN";
   const backHref = classGroupId
     ? `/student/classes/${classGroupId}`
     : "/student";
@@ -197,24 +399,26 @@ export function ExamResultSummary({
     return { part1, part2, part3 };
   }, [grading.itemResults]);
 
-  const revealedKey = reveal.canReveal ? submittedResult.answerKey : null;
+  const revealedKey = reveal.canReveal ? activeResult.answerKey : null;
   const solutionPdfUrl = reveal.canReveal
-    ? submittedResult.solutionPdfUrl
+    ? activeResult.solutionPdfUrl
     : null;
   const solutionYoutubeEmbedUrl = reveal.canReveal
-    ? submittedResult.solutionYoutubeEmbedUrl
+    ? activeResult.solutionYoutubeEmbedUrl
     : null;
   const solutionPdfIsImage = isImageSheetUrl(solutionPdfUrl);
 
   return (
     <div className="space-y-5">
-      <Link
-        href={backHref}
-        className="inline-flex min-h-[44px] items-center gap-2 text-sm font-medium text-[#52525B] transition-colors duration-150 hover:text-[#18181B] sm:min-h-[36px]"
-      >
-        <ArrowLeft className="h-4 w-4" />
-        <span>{backLabel}</span>
-      </Link>
+      {!hideTopBackLink ? (
+        <Link
+          href={backHref}
+          className="inline-flex min-h-[44px] items-center gap-2 text-sm font-medium text-[#52525B] transition-colors duration-150 hover:text-[#18181B] sm:min-h-[36px]"
+        >
+          <ArrowLeft className="h-4 w-4" />
+          <span>{backLabel}</span>
+        </Link>
+      ) : null}
 
       <section className="overflow-hidden rounded-xl border border-[#E4E3DD] bg-white">
         <div className="flex flex-col gap-4 px-5 py-5 sm:flex-row sm:items-start sm:justify-between">
@@ -232,7 +436,7 @@ export function ExamResultSummary({
 
             {isWaitingEssay ? (
               <p className="text-sm font-medium text-[#B45309]">
-                Đang chờ cô chấm Tự luận · Điểm Trắc nghiệm tạm tính đã được ghi nhận.
+                Đang chờ giáo viên chấm Tự luận · Điểm Trắc nghiệm tạm tính đã được ghi nhận.
               </p>
             ) : (
               <p className="tabular-nums text-sm text-[#52525B]">
@@ -309,49 +513,55 @@ export function ExamResultSummary({
           ) : null}
         </div>
 
-        {!grading.hasPart4 && attempt.teacherComment ? (
-          <div className="border-t border-[#E4E3DD] bg-[#F2F0EA]/60 px-5 py-3 text-sm text-[#18181B]">
-            <span className="font-semibold">Lời phê của cô: </span>
-            <span>{attempt.teacherComment}</span>
+        {!hideHeaderActions ? (
+          <div className="flex flex-col gap-3 border-t border-[#E4E3DD] px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="tabular-nums text-xs text-[#52525B]">
+              {isWaitingEssay
+                ? `Nộp lúc ${formatViDateTime(attempt.submittedAt) || "Vừa xong"} · Chuyển tab: ${attempt.tabSwitchCount} lần`
+                : `Còn ${attemptProgress.remainingAttempts}/${attemptProgress.maxAttempts} lượt làm bài`}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {onOpenScoreCard ? (
+                <button
+                  type="button"
+                  onClick={onOpenScoreCard}
+                  className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-[#E4E3DD] bg-[#F8F7F4] px-3.5 py-2 text-sm font-semibold text-[#18181B] transition-colors hover:bg-[#F2F0EA] sm:min-h-[38px]"
+                >
+                  <ImageDown className="h-4 w-4 text-[#1D4ED8]" />
+                  <span>Phiếu điểm</span>
+                </button>
+              ) : null}
+
+              {canRetry ? (
+                <button
+                  type="button"
+                  disabled={isStartingRetry}
+                  onClick={onRetry}
+                  className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-[#1D4ED8] px-4 py-2 text-sm font-medium text-white transition-colors duration-150 hover:bg-[#1E40AF] disabled:opacity-60 sm:min-h-[38px]"
+                >
+                  {isStartingRetry ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <RotateCcw className="h-4 w-4" />
+                  )}
+                  <span>
+                    {isStartingRetry
+                      ? "Đang mở lượt mới..."
+                      : `Làm lại (còn ${remainingAttempts} lượt)`}
+                  </span>
+                </button>
+              ) : null}
+
+              <Link
+                href={backHref}
+                className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg border border-[#E4E3DD] bg-white px-4 py-2 text-sm font-medium text-[#18181B] transition-colors duration-150 hover:bg-[#F2F0EA] sm:min-h-[38px]"
+              >
+                <span>{backLabel}</span>
+              </Link>
+            </div>
           </div>
         ) : null}
-
-        <div className="flex flex-col gap-3 border-t border-[#E4E3DD] px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
-          <div className="tabular-nums text-xs text-[#52525B]">
-            {isWaitingEssay
-              ? `Nộp lúc ${formatViDateTime(attempt.submittedAt) || "Vừa xong"} · Chuyển tab: ${attempt.tabSwitchCount} lần`
-              : `Còn ${attemptProgress.remainingAttempts}/${attemptProgress.maxAttempts} lượt làm bài`}
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            {canRetry ? (
-              <button
-                type="button"
-                disabled={isStartingRetry}
-                onClick={onRetry}
-                className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-[#1D4ED8] px-4 py-2 text-sm font-medium text-white transition-colors duration-150 hover:bg-[#1E40AF] disabled:opacity-60 sm:min-h-[38px]"
-              >
-                {isStartingRetry ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <RotateCcw className="h-4 w-4" />
-                )}
-                <span>
-                  {isStartingRetry
-                    ? "Đang mở lượt mới..."
-                    : `Làm lại (còn ${attemptsList.remainingAttempts} lượt)`}
-                </span>
-              </button>
-            ) : null}
-
-            <Link
-              href={backHref}
-              className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg border border-[#E4E3DD] bg-white px-4 py-2 text-sm font-medium text-[#18181B] transition-colors duration-150 hover:bg-[#F2F0EA] sm:min-h-[38px]"
-            >
-              <span>{backLabel}</span>
-            </Link>
-          </div>
-        </div>
 
         {retryError ? (
           <div
@@ -377,7 +587,7 @@ export function ExamResultSummary({
             {attempt.teacherComment && attempt.teacherComment.trim() ? (
               <div className="rounded-lg border border-[#BFDBFE] bg-[#EFF6FF]/60 p-4">
                 <p className="text-xs font-semibold text-[#1D4ED8]">
-                  Lời phê của cô giáo
+                  Lời phê của giáo viên
                 </p>
                 <p className="mt-1.5 whitespace-pre-line text-sm leading-relaxed text-[#18181B]">
                   {attempt.teacherComment}
@@ -409,7 +619,7 @@ export function ExamResultSummary({
               {isWaitingEssay || !isEssayGraded ? (
                 <span className="inline-flex items-center gap-1 rounded-md border border-[#FDE68A] bg-[#FFFBEB] px-2.5 py-0.5 text-xs font-medium text-[#B45309]">
                   <Clock className="h-3.5 w-3.5" />
-                  <span>Đang chờ cô chấm tự luận</span>
+                  <span>Đang chờ giáo viên chấm tự luận</span>
                 </span>
               ) : (
                 <span className="inline-flex items-center gap-1 rounded-md border border-[#A7F3D0] bg-[#ECFDF5] px-2.5 py-0.5 text-xs font-medium text-[#047857]">
@@ -478,6 +688,30 @@ export function ExamResultSummary({
                 </span>
               </div>
 
+              {essayAssetError && attempt.essayPhotoUrls.length > 0 ? (
+                <div
+                  role="alert"
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#FDE68A] bg-[#FFFBEB] px-3.5 py-2.5 text-xs font-medium text-[#92400E]"
+                >
+                  <span>
+                    Liên kết ảnh bài làm có thể đã hết hạn. Vui lòng làm mới để tải lại ảnh.
+                  </span>
+                  <button
+                    type="button"
+                    disabled={isRefreshingAssets}
+                    onClick={() => void refreshAttemptAssets()}
+                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-[#F59E0B]/40 bg-white px-3 py-1.5 text-xs font-semibold text-[#92400E] transition-colors hover:bg-[#FEF3C7] disabled:opacity-60 sm:min-h-[34px]"
+                  >
+                    {isRefreshingAssets ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <RefreshCw className="h-3.5 w-3.5" />
+                    )}
+                    <span>{isRefreshingAssets ? "Đang làm mới..." : "Làm mới ảnh"}</span>
+                  </button>
+                </div>
+              ) : null}
+
               {attempt.essayPhotoUrls.length === 0 ? (
                 <p className="rounded-lg border border-[#E4E3DD] bg-[#F8F7F4] px-4 py-3 text-sm text-[#52525B]">
                   Bạn chưa tải lên ảnh bài làm tự luận cho lượt thi này.
@@ -498,6 +732,8 @@ export function ExamResultSummary({
                           src={photo.url}
                           alt={`Bài tự luận trang ${index + 1}`}
                           loading="lazy"
+                          onLoad={() => setEssayAssetError(false)}
+                          onError={handleEssayPhotoLoadError}
                           className="h-full w-full object-cover transition-transform duration-150 group-hover:scale-[1.02]"
                         />
                         <span className="pointer-events-none absolute right-2 bottom-2 inline-flex h-7 w-7 items-center justify-center rounded-md bg-[#18181B]/70 text-white opacity-90">
@@ -521,6 +757,7 @@ export function ExamResultSummary({
             activeIndex={essayLightboxIndex}
             onChangeIndex={setEssayLightboxIndex}
             onClose={() => setEssayLightboxIndex(null)}
+            onImageError={handleEssayPhotoLoadError}
             titlePrefix="Ảnh bài tự luận đã nộp"
           />
         </section>
@@ -584,6 +821,20 @@ export function ExamResultSummary({
                           : "Xem trực tiếp"}
                       </span>
                     </button>
+                    <button
+                      type="button"
+                      disabled={isRefreshingAssets}
+                      onClick={() => void refreshAttemptAssets()}
+                      aria-label="Làm mới liên kết lời giải"
+                      className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-xs font-medium text-[#18181B] transition-colors hover:bg-[#F2F0EA] disabled:opacity-60 sm:min-h-[36px]"
+                    >
+                      {isRefreshingAssets ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <RefreshCw className="h-3.5 w-3.5" />
+                      )}
+                      <span>{isRefreshingAssets ? "Đang làm mới..." : "Làm mới"}</span>
+                    </button>
                     <a
                       href={solutionPdfUrl}
                       target="_blank"
@@ -596,18 +847,105 @@ export function ExamResultSummary({
                   </div>
                 </div>
 
+                {shouldShowZaloSolutionFallback(solutionPdfUrl) ? (
+                  <div
+                    className={`space-y-2 rounded-lg border border-[#FDE68A] bg-[#FFFBEB] px-3 py-2 text-xs font-medium text-[#92400E] ${
+                      isZaloWebView ? "" : "lg:hidden"
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span>
+                        Đang xem trong Zalo? Mở bằng Safari / Chrome để hiển thị rõ tài liệu PDF lời giải.
+                      </span>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <a
+                          href={externalHandoffUrl || "#"}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-[#F59E0B]/40 bg-white px-3 py-1.5 text-xs font-semibold text-[#92400E] transition-colors hover:bg-[#FEF3C7] lg:min-h-[34px]"
+                        >
+                          <ExternalLink className="h-3.5 w-3.5 shrink-0" />
+                          <span>Mở bằng Safari / Chrome</span>
+                        </a>
+                        <button
+                          type="button"
+                          onClick={() => void handleCopyPageLink()}
+                          className="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-lg border border-[#F59E0B]/40 bg-white px-3 py-1.5 text-xs font-semibold text-[#92400E] transition-colors hover:bg-[#FEF3C7] lg:min-h-[34px]"
+                        >
+                          {copiedPageLink ? (
+                            <>
+                              <Check className="h-3.5 w-3.5 shrink-0 text-[#047857]" />
+                              <span>Đã sao chép</span>
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="h-3.5 w-3.5 shrink-0" />
+                              <span>Sao chép link</span>
+                            </>
+                          )}
+                        </button>
+                      </div>
+                    </div>
+                    {copyError ? (
+                      <div
+                        role="status"
+                        className="space-y-1.5 rounded-lg border border-[#F59E0B]/30 bg-white p-2.5 text-xs text-[#92400E]"
+                      >
+                        <p>{copyError}</p>
+                        <input
+                          type="text"
+                          readOnly
+                          value={externalHandoffUrl || pageHref}
+                          aria-label="Đường dẫn lời giải để sao chép thủ công"
+                          onFocus={(event) => event.currentTarget.select()}
+                          onClick={(event) => event.currentTarget.select()}
+                          className="w-full select-all rounded-md border border-[#E4E3DD] bg-[#F8F7F4] px-2.5 py-1.5 font-mono text-xs text-[#18181B]"
+                        />
+                      </div>
+                    ) : null}
+                  </div>
+                ) : null}
+
+                {solutionAssetError ? (
+                  <div
+                    role="alert"
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-3 py-2 text-xs font-medium text-[#B91C1C]"
+                  >
+                    <span>
+                      Không thể tải tài liệu lời giải (liên kết có thể đã hết hạn).
+                    </span>
+                    <button
+                      type="button"
+                      disabled={isRefreshingAssets}
+                      onClick={() => void refreshAttemptAssets()}
+                      className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg bg-[#B91C1C] px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#991B1B] disabled:opacity-60 sm:min-h-[34px]"
+                    >
+                      {isRefreshingAssets ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <RefreshCw className="h-3.5 w-3.5" />
+                      )}
+                      <span>Tải lại lời giải</span>
+                    </button>
+                  </div>
+                ) : null}
+
                 {showSolutionPdf ? (
                   solutionPdfIsImage ? (
                     // eslint-disable-next-line @next/next/no-img-element
                     <img
                       src={solutionPdfUrl}
                       alt="Lời giải chi tiết"
+                      onLoad={() => setSolutionAssetError(false)}
+                      onError={handleSolutionAssetLoadError}
                       className="max-h-[70vh] w-full rounded-lg border border-[#E4E3DD] bg-[#F8F7F4] object-contain"
                     />
                   ) : (
                     <iframe
                       src={solutionPdfUrl}
                       title="Lời giải chi tiết"
+                      onLoad={() => setSolutionAssetError(false)}
+                      onError={handleSolutionAssetLoadError}
                       className="h-[65vh] w-full rounded-lg border border-[#E4E3DD] bg-white"
                     />
                   )
@@ -732,7 +1070,7 @@ export function ExamResultSummary({
         </div>
       </section>
 
-      {attemptsList.attempts.length > 0 ? (
+      {!hideAttemptHistorySection && attemptsList.attempts.length > 0 ? (
         <section className="overflow-hidden rounded-xl border border-[#E4E3DD] bg-white">
           <div className="flex items-center justify-between border-b border-[#E4E3DD] px-5 py-3.5">
             <h2 className="text-base font-semibold tracking-[-0.01em] text-[#18181B]">
@@ -743,10 +1081,24 @@ export function ExamResultSummary({
             </span>
           </div>
 
+          {attemptSwitchError ? (
+            <div
+              role="alert"
+              className="border-b border-[#FECACA] bg-[#FEF2F2] px-5 py-3 text-sm text-[#B91C1C]"
+            >
+              {attemptSwitchError}
+            </div>
+          ) : null}
+
           <div className="divide-y divide-[#E4E3DD]">
             {attemptsList.attempts.map((entry, idx) => {
               const statusUi = ATTEMPT_STATUS_UI[entry.status];
               const isCurrent = entry.id === attempt.id;
+              const isFinished =
+                entry.status === "SUBMITTED" ||
+                entry.status === "WAITING_ESSAY" ||
+                entry.status === "GRADED";
+              const isLoadingThis = loadingAttemptId === entry.id;
               const displayScore =
                 entry.totalScore !== null
                   ? `${formatExamScore(entry.totalScore)}/${formatExamScore(attemptsList.totalMaxScore)} điểm`
@@ -754,12 +1106,9 @@ export function ExamResultSummary({
                     ? `Trắc nghiệm ${formatExamScore(entry.autoScore)} điểm`
                     : "Chưa có điểm";
 
-              return (
-                <div
-                  key={entry.id}
-                  className="flex flex-col gap-2 px-5 py-3 sm:flex-row sm:items-center sm:justify-between"
-                >
-                  <div className="min-w-0 space-y-0.5">
+              const content = (
+                <>
+                  <div className="min-w-0 space-y-0.5 text-left">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="tabular-nums text-sm font-semibold text-[#18181B]">
                         Lần #{attemptsList.attempts.length - idx}
@@ -784,9 +1133,51 @@ export function ExamResultSummary({
                     </p>
                   </div>
 
-                  <span className="tabular-nums font-mono text-sm font-semibold text-[#18181B]">
-                    {displayScore}
-                  </span>
+                  <div className="flex shrink-0 items-center gap-3">
+                    <span className="tabular-nums font-mono text-sm font-semibold text-[#18181B]">
+                      {displayScore}
+                    </span>
+                    {isFinished && onSelectAttempt && !isCurrent ? (
+                      <span className="inline-flex items-center gap-1 rounded-md border border-[#E4E3DD] bg-white px-2.5 py-1 text-xs font-medium text-[#1D4ED8]">
+                        {isLoadingThis ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : null}
+                        <span>{isLoadingThis ? "Đang tải..." : "Xem chi tiết"}</span>
+                      </span>
+                    ) : null}
+                  </div>
+                </>
+              );
+
+              if (isFinished && onSelectAttempt) {
+                return (
+                  <button
+                    key={entry.id}
+                    type="button"
+                    disabled={loadingAttemptId !== null}
+                    aria-current={isCurrent ? "true" : undefined}
+                    onClick={() => {
+                      if (!isCurrent) {
+                        onSelectAttempt(entry.id);
+                      }
+                    }}
+                    className={`flex min-h-[44px] w-full flex-col gap-2 px-5 py-3 text-left transition-colors sm:flex-row sm:items-center sm:justify-between ${
+                      isCurrent
+                        ? "bg-[#EFF6FF]/45"
+                        : "cursor-pointer hover:bg-[#F8F7F4]"
+                    } disabled:cursor-not-allowed disabled:opacity-70`}
+                  >
+                    {content}
+                  </button>
+                );
+              }
+
+              return (
+                <div
+                  key={entry.id}
+                  className="flex flex-col gap-2 px-5 py-3 sm:flex-row sm:items-center sm:justify-between"
+                >
+                  {content}
                 </div>
               );
             })}

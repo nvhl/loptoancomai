@@ -1,7 +1,14 @@
+import Link from "next/link";
 import { UserRole } from "@prisma/client";
 import { redirect } from "next/navigation";
+import { ArrowLeft } from "lucide-react";
 import { db } from "@/lib/db";
 import { resolveChangePasswordSession } from "@/modules/auth/cookies";
+import {
+  buildAuthPageHref,
+  resolvePostAuthRedirect,
+  sanitizeNextPath,
+} from "@/modules/auth/guards";
 import { getActiveTenantFromRequest } from "@/modules/tenant/resolve";
 import { AuthShell } from "../_components/AuthShell";
 import { ChangePasswordForm } from "../_components/ChangePasswordForm";
@@ -10,13 +17,14 @@ import { LogoutButton } from "../_components/LogoutButton";
 export const dynamic = "force-dynamic";
 
 interface ChangePasswordPageProps {
-  searchParams?: Promise<{ mode?: string }>;
+  searchParams?: Promise<{ mode?: string; next?: string }>;
 }
 
 export default async function ChangePasswordPage({
   searchParams,
 }: ChangePasswordPageProps) {
   const resolvedParams = searchParams ? await searchParams : undefined;
+  const nextPath = sanitizeNextPath(resolvedParams?.next);
   const { tenant } = await getActiveTenantFromRequest();
   const { session, scope, redirectTo } = await resolveChangePasswordSession({
     mode: resolvedParams?.mode,
@@ -24,6 +32,16 @@ export default async function ChangePasswordPage({
   });
 
   if (redirectTo || !session) {
+    if (nextPath) {
+      if (redirectTo === "/login" || !redirectTo) {
+        redirect(buildAuthPageHref("/login", { next: nextPath }));
+      }
+      if (redirectTo === "/login?mode=super-admin") {
+        redirect(
+          buildAuthPageHref("/login", { mode: "super-admin", next: nextPath })
+        );
+      }
+    }
     redirect(redirectTo ?? "/login");
   }
 
@@ -44,6 +62,9 @@ export default async function ChangePasswordPage({
     select: { passwordHash: true },
   });
   const hasExistingPassword = Boolean(dbUser?.passwordHash);
+  const backHref = !session.user.mustChangePassword
+    ? resolvePostAuthRedirect(session.user, nextPath)
+    : null;
 
   return (
     <AuthShell
@@ -57,7 +78,16 @@ export default async function ChangePasswordPage({
             : "Tạo mật khẩu để có thể đăng nhập bằng SĐT ngoài Google."
       }
       footer={
-        <div className="flex items-center justify-center gap-3">
+        <div className="flex flex-wrap items-center justify-center gap-3">
+          {backHref ? (
+            <Link
+              href={backHref}
+              className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50 hover:text-slate-900 sm:min-h-[36px]"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Quay lại</span>
+            </Link>
+          ) : null}
           <span className="text-xs text-slate-500">
             Đang đăng nhập: <strong>{session.user.fullName}</strong>
           </span>
@@ -69,6 +99,7 @@ export default async function ChangePasswordPage({
         mustChangePassword={session.user.mustChangePassword}
         hasExistingPassword={hasExistingPassword}
         scope={scope}
+        nextPath={nextPath}
       />
     </AuthShell>
   );

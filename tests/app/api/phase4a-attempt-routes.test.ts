@@ -23,6 +23,7 @@ import {
   GET as studentExamAttemptsGet,
   POST as studentExamAttemptsPost,
 } from "@/app/api/student/exams/[examId]/attempts/route";
+import { GET as studentAttemptDetailGet } from "@/app/api/student/attempts/[attemptId]/route";
 import { PATCH as studentAttemptDraftPatch } from "@/app/api/student/attempts/[attemptId]/draft/route";
 import { POST as studentAttemptLockMcqPost } from "@/app/api/student/attempts/[attemptId]/lock-mcq/route";
 import { POST as studentAttemptSubmitPost } from "@/app/api/student/attempts/[attemptId]/submit/route";
@@ -578,24 +579,30 @@ describe("phase 4a student attempt HTTP API routes & curriculum exams", () => {
       tabSwitchCount: 0,
     });
 
-    const invalidDateRes = await studentAttemptTabEventPost(
-      makeTenantRequest(
-        tenant.slug,
-        `/api/student/attempts/${attemptId}/tab-event`,
-        {
-          method: "POST",
-          cookieHeader: student.cookieHeader,
-          jsonBody: {
-            eventType: "VISIBILITY_HIDDEN",
-            isCameraExemption: true,
-            cameraExemptionStartedAt: "not-a-valid-iso-date",
-          },
-        }
-      ),
-      makeContext({ attemptId })
-    );
-    expect(invalidDateRes.status).toBe(400);
-    expect(await invalidDateRes.json()).toMatchObject({ code: "INVALID_DATE" });
+    for (const badCameraDate of [
+      "not-a-valid-iso-date",
+      "2026-02-30T16:59:59.999Z",
+      "2026-04-31",
+    ]) {
+      const invalidDateRes = await studentAttemptTabEventPost(
+        makeTenantRequest(
+          tenant.slug,
+          `/api/student/attempts/${attemptId}/tab-event`,
+          {
+            method: "POST",
+            cookieHeader: student.cookieHeader,
+            jsonBody: {
+              eventType: "VISIBILITY_HIDDEN",
+              isCameraExemption: true,
+              cameraExemptionStartedAt: badCameraDate,
+            },
+          }
+        ),
+        makeContext({ attemptId })
+      );
+      expect(invalidDateRes.status).toBe(400);
+      expect(await invalidDateRes.json()).toMatchObject({ code: "INVALID_DATE" });
+    }
 
     await studentAttemptTabEventPost(
       makeTenantRequest(
@@ -1329,5 +1336,297 @@ describe("phase 4a student attempt HTTP API routes & curriculum exams", () => {
     expect(secondSubmitBody.solutionYoutubeEmbedUrl).toBe(
       "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?rel=0"
     );
+  });
+
+  it("exposes GET /api/student/attempts/[attemptId] with ownership/role/tenant isolation, enforces PRACTICE tab-event exemption, and flushes answers on tab-limit auto-submit", async () => {
+    const tenantA = await createTenant("p4a-m2-a");
+    const tenantB = await createTenant("p4a-m2-b");
+
+    const teacherA = await createUserWithSession({
+      tenantId: tenantA.id,
+      tenantSlug: tenantA.slug,
+      role: UserRole.TEACHER,
+    });
+    const studentA1 = await createUserWithSession({
+      tenantId: tenantA.id,
+      tenantSlug: tenantA.slug,
+      role: UserRole.STUDENT,
+    });
+    const studentA2 = await createUserWithSession({
+      tenantId: tenantA.id,
+      tenantSlug: tenantA.slug,
+      role: UserRole.STUDENT,
+    });
+    const studentB = await createUserWithSession({
+      tenantId: tenantB.id,
+      tenantSlug: tenantB.slug,
+      role: UserRole.STUDENT,
+    });
+
+    const { course } = await createCourse(db, {
+      tenantId: tenantA.id,
+      title: "Sinh 12",
+      defaultJoinCode: "M2HTTP1",
+      autoApproveJoin: true,
+      isPublished: true,
+    });
+    await joinClassByCode(db, {
+      tenantId: tenantA.id,
+      userId: studentA1.user.id,
+      joinCode: "M2HTTP1",
+    });
+
+    const practiceExam = await createExam(db, {
+      tenantId: tenantA.id,
+      courseId: course.id,
+      title: "Luyện tập miễn trừ tab",
+      mode: ExamMode.PRACTICE,
+      maxAttempts: 2,
+      maxTabSwitches: 1,
+      autoSubmitOnMaxTab: true,
+      solutionRevealRule: SolutionRevealRule.IMMEDIATELY,
+      examPdfKey: `tenants/${tenantA.id}/exams/2026/12/m2-prac.pdf`,
+      questionsSchema: objectiveOnlyQuestions,
+      answerKey: objectiveOnlyAnswerKey,
+      isPublished: true,
+    });
+
+    const timedExam = await createExam(db, {
+      tenantId: tenantA.id,
+      courseId: course.id,
+      title: "Kiểm tra flush khi chuyển tab",
+      mode: ExamMode.TIMED_EXAM,
+      durationMinutes: 45,
+      maxAttempts: 2,
+      maxTabSwitches: 1,
+      autoSubmitOnMaxTab: true,
+      solutionRevealRule: SolutionRevealRule.IMMEDIATELY,
+      examPdfKey: `tenants/${tenantA.id}/exams/2026/12/m2-timed.pdf`,
+      questionsSchema: objectiveOnlyQuestions,
+      answerKey: objectiveOnlyAnswerKey,
+      isPublished: true,
+    });
+
+    // 1. Start PRACTICE attempt -> answersUpdatedAt returned -> tab-event exempted
+    const pracStartRes = await studentExamAttemptsPost(
+      makeTenantRequest(
+        tenantA.slug,
+        `/api/student/exams/${practiceExam.id}/attempts`,
+        { method: "POST", cookieHeader: studentA1.cookieHeader }
+      ),
+      makeContext({ examId: practiceExam.id })
+    );
+    expect(pracStartRes.status).toBe(201);
+    const pracSession = (await pracStartRes.json()) as {
+      id: string;
+      answersUpdatedAt: string;
+    };
+    expect(typeof pracSession.answersUpdatedAt).toBe("string");
+
+    for (let i = 0; i < 2; i++) {
+      const tabRes = await studentAttemptTabEventPost(
+        makeTenantRequest(
+          tenantA.slug,
+          `/api/student/attempts/${pracSession.id}/tab-event`,
+          {
+            method: "POST",
+            cookieHeader: studentA1.cookieHeader,
+            jsonBody: { eventType: "VISIBILITY_HIDDEN" },
+          }
+        ),
+        makeContext({ attemptId: pracSession.id })
+      );
+      expect(tabRes.status).toBe(200);
+      const tabBody = (await tabRes.json()) as {
+        exempted: boolean;
+        autoSubmitted: boolean;
+        tabSwitchCount: number;
+      };
+      expect(tabBody.exempted).toBe(true);
+      expect(tabBody.autoSubmitted).toBe(false);
+      expect(tabBody.tabSwitchCount).toBe(0);
+    }
+
+    // 2. GET /api/student/attempts/[attemptId] for ACTIVE, then submit & inspect SUBMITTED
+    const activeDetailRes = await studentAttemptDetailGet(
+      makeTenantRequest(
+        tenantA.slug,
+        `/api/student/attempts/${pracSession.id}`,
+        { cookieHeader: studentA1.cookieHeader }
+      ),
+      makeContext({ attemptId: pracSession.id })
+    );
+    expect(activeDetailRes.status).toBe(200);
+    expect(activeDetailRes.headers.get("cache-control")).toBe("no-store");
+    const activeDetailBody = (await activeDetailRes.json()) as {
+      kind: string;
+      session: { id: string };
+    };
+    expect(activeDetailBody.kind).toBe("ACTIVE");
+    expect(activeDetailBody.session.id).toBe(pracSession.id);
+
+    const submitPracRes = await studentAttemptSubmitPost(
+      makeTenantRequest(
+        tenantA.slug,
+        `/api/student/attempts/${pracSession.id}/submit`,
+        {
+          method: "POST",
+          cookieHeader: studentA1.cookieHeader,
+          jsonBody: { answers: { part1: { "1": "A", "2": "C" } } },
+        }
+      ),
+      makeContext({ attemptId: pracSession.id })
+    );
+    expect(submitPracRes.status).toBe(200);
+
+    const submittedDetailRes = await studentAttemptDetailGet(
+      makeTenantRequest(
+        tenantA.slug,
+        `/api/student/attempts/${pracSession.id}`,
+        { cookieHeader: studentA1.cookieHeader }
+      ),
+      makeContext({ attemptId: pracSession.id })
+    );
+    expect(submittedDetailRes.status).toBe(200);
+    const submittedDetailBody = (await submittedDetailRes.json()) as {
+      kind: string;
+      result: { attempt: { id: string; totalScore: number | null } };
+    };
+    expect(submittedDetailBody.kind).toBe("SUBMITTED");
+    expect(submittedDetailBody.result.attempt.id).toBe(pracSession.id);
+    expect(submittedDetailBody.result.attempt.totalScore).toBe(10);
+
+    // Auth / Role / IDOR checks on GET /api/student/attempts/[attemptId]
+    expect(
+      (
+        await studentAttemptDetailGet(
+          makeTenantRequest(
+            tenantA.slug,
+            `/api/student/attempts/${pracSession.id}`
+          ),
+          makeContext({ attemptId: pracSession.id })
+        )
+      ).status
+    ).toBe(401);
+    expect(
+      (
+        await studentAttemptDetailGet(
+          makeTenantRequest(
+            tenantA.slug,
+            `/api/student/attempts/${pracSession.id}`,
+            { cookieHeader: teacherA.cookieHeader }
+          ),
+          makeContext({ attemptId: pracSession.id })
+        )
+      ).status
+    ).toBe(403);
+    expect(
+      (
+        await studentAttemptDetailGet(
+          makeTenantRequest(
+            tenantA.slug,
+            `/api/student/attempts/${pracSession.id}`,
+            { cookieHeader: studentA2.cookieHeader }
+          ),
+          makeContext({ attemptId: pracSession.id })
+        )
+      ).status
+    ).toBe(404);
+    expect(
+      (
+        await studentAttemptDetailGet(
+          makeTenantRequest(
+            tenantB.slug,
+            `/api/student/attempts/${pracSession.id}`,
+            { cookieHeader: studentB.cookieHeader }
+          ),
+          makeContext({ attemptId: pracSession.id })
+        )
+      ).status
+    ).toBe(404);
+
+    // 3. TIMED_EXAM PATCH /draft returns answersUpdatedAt, and tab-event autoSubmit flushes answers
+    const timedStartRes = await studentExamAttemptsPost(
+      makeTenantRequest(
+        tenantA.slug,
+        `/api/student/exams/${timedExam.id}/attempts`,
+        { method: "POST", cookieHeader: studentA1.cookieHeader }
+      ),
+      makeContext({ examId: timedExam.id })
+    );
+    expect(timedStartRes.status).toBe(201);
+    const timedId = ((await timedStartRes.json()) as { id: string }).id;
+
+    const patchDraftRes = await studentAttemptDraftPatch(
+      makeTenantRequest(
+        tenantA.slug,
+        `/api/student/attempts/${timedId}/draft`,
+        {
+          method: "PATCH",
+          cookieHeader: studentA1.cookieHeader,
+          jsonBody: { answers: { part1: { "1": "A" } } },
+        }
+      ),
+      makeContext({ attemptId: timedId })
+    );
+    expect(patchDraftRes.status).toBe(200);
+    const patchDraftBody = (await patchDraftRes.json()) as {
+      answersUpdatedAt: string | null;
+    };
+    expect(patchDraftBody.answersUpdatedAt).not.toBeNull();
+
+    const tab1 = await studentAttemptTabEventPost(
+      makeTenantRequest(
+        tenantA.slug,
+        `/api/student/attempts/${timedId}/tab-event`,
+        {
+          method: "POST",
+          cookieHeader: studentA1.cookieHeader,
+          jsonBody: {
+            eventType: "VISIBILITY_HIDDEN",
+            answers: { part1: { "1": "A", "2": "C" } },
+          },
+        }
+      ),
+      makeContext({ attemptId: timedId })
+    );
+    expect(tab1.status).toBe(200);
+    expect(((await tab1.json()) as { autoSubmitted: boolean }).autoSubmitted).toBe(
+      false
+    );
+
+    const tab2 = await studentAttemptTabEventPost(
+      makeTenantRequest(
+        tenantA.slug,
+        `/api/student/attempts/${timedId}/tab-event`,
+        {
+          method: "POST",
+          cookieHeader: studentA1.cookieHeader,
+          jsonBody: {
+            eventType: "WINDOW_BLUR",
+            answers: { part1: { "1": "A", "2": "C" } },
+          },
+        }
+      ),
+      makeContext({ attemptId: timedId })
+    );
+    expect(tab2.status).toBe(200);
+    expect(((await tab2.json()) as { autoSubmitted: boolean }).autoSubmitted).toBe(
+      true
+    );
+
+    const timedDetailRes = await studentAttemptDetailGet(
+      makeTenantRequest(tenantA.slug, `/api/student/attempts/${timedId}`, {
+        cookieHeader: studentA1.cookieHeader,
+      }),
+      makeContext({ attemptId: timedId })
+    );
+    expect(timedDetailRes.status).toBe(200);
+    const timedDetailBody = (await timedDetailRes.json()) as {
+      kind: string;
+      result: { attempt: { totalScore: number | null } };
+    };
+    expect(timedDetailBody.kind).toBe("SUBMITTED");
+    expect(timedDetailBody.result.attempt.totalScore).toBe(10);
   });
 });

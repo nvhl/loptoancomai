@@ -22,7 +22,9 @@ export async function GET(
       documentId,
     });
 
-    return NextResponse.json(result);
+    return NextResponse.json(result, {
+      headers: { "Cache-Control": "no-store" },
+    });
   } catch (error) {
     return courseErrorResponse(error);
   }

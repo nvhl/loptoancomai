@@ -4,11 +4,16 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { AttemptStatus } from "@prisma/client";
 import type { StudentAnswersPayload } from "@/modules/exams/schema";
 import {
+  type DraftFlushResult,
+  createDraftSyncCoordinator,
   extractExamApiError,
   getExamDraftStorageKey,
   isLocalDraftNewerThanServer,
+  isWithinKeepaliveByteBudget,
   parseLocalExamDraft,
 } from "@/app/(student)/student/exams/[examId]/_components/types";
+
+export type { DraftFlushResult };
 
 export type DraftSyncState =
   | "idle"
@@ -23,14 +28,9 @@ export interface UseTwoTierExamDraftOptions {
   attemptId: string | null;
   status: AttemptStatus | null;
   serverAnswers: StudentAnswersPayload | null;
-  serverUpdatedAt: string | null;
+  serverAnswersUpdatedAt: string | null;
   onRestoreAnswers: (answers: StudentAnswersPayload) => void;
   onMcqLocked: () => void;
-}
-
-export interface FlushDraftResult {
-  ok: boolean;
-  locked: boolean;
 }
 
 const SERVER_DRAFT_SYNC_INTERVAL_MS = 45_000;
@@ -82,7 +82,7 @@ export function useTwoTierExamDraft({
   attemptId,
   status,
   serverAnswers,
-  serverUpdatedAt,
+  serverAnswersUpdatedAt,
   onRestoreAnswers,
   onMcqLocked,
 }: UseTwoTierExamDraftOptions) {
@@ -90,13 +90,10 @@ export function useTwoTierExamDraft({
     status === "MCQ_LOCKED_UPLOADING_ESSAY" ? "locked" : "idle"
   );
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(
-    serverUpdatedAt
+    serverAnswersUpdatedAt
   );
 
-  const isDirtyRef = useRef(false);
-  const editSeqRef = useRef(0);
-  const latestAnswersRef = useRef<StudentAnswersPayload>(serverAnswers ?? {});
-  const inFlightFlushRef = useRef<Promise<FlushDraftResult> | null>(null);
+  const coordinatorRef = useRef(createDraftSyncCoordinator(serverAnswers ?? {}));
   const initializedAttemptRef = useRef<string | null>(null);
 
   const statusRef = useRef(status);
@@ -115,8 +112,7 @@ export function useTwoTierExamDraft({
   useEffect(() => {
     if (!attemptId) {
       initializedAttemptRef.current = null;
-      isDirtyRef.current = false;
-      latestAnswersRef.current = {};
+      coordinatorRef.current = createDraftSyncCoordinator({});
       setSyncState("idle");
       setLastSyncedAt(null);
       return;
@@ -126,6 +122,7 @@ export function useTwoTierExamDraft({
       return;
     }
     initializedAttemptRef.current = attemptId;
+    coordinatorRef.current = createDraftSyncCoordinator(serverAnswers ?? {});
 
     const storageKey = getExamDraftStorageKey(tenantSlug, attemptId);
     const localDraft = readLocalStorageDraft(storageKey);
@@ -133,13 +130,11 @@ export function useTwoTierExamDraft({
     if (
       status === "IN_PROGRESS" &&
       localDraft &&
-      isLocalDraftNewerThanServer(localDraft, serverUpdatedAt)
+      isLocalDraftNewerThanServer(localDraft, serverAnswersUpdatedAt)
     ) {
-      latestAnswersRef.current = localDraft.answers;
-      isDirtyRef.current = true;
-      editSeqRef.current += 1;
+      coordinatorRef.current.resetFromHydration(localDraft.answers, true);
       onRestoreAnswersRef.current(localDraft.answers);
-      setLastSyncedAt(serverUpdatedAt);
+      setLastSyncedAt(serverAnswersUpdatedAt);
       setSyncState(
         typeof navigator !== "undefined" && navigator.onLine === false
           ? "offline"
@@ -148,9 +143,8 @@ export function useTwoTierExamDraft({
       return;
     }
 
-    latestAnswersRef.current = serverAnswers ?? {};
-    isDirtyRef.current = false;
-    setLastSyncedAt(serverUpdatedAt);
+    coordinatorRef.current.resetFromHydration(serverAnswers ?? {}, false);
+    setLastSyncedAt(serverAnswersUpdatedAt);
     if (status === "MCQ_LOCKED_UPLOADING_ESSAY") {
       setSyncState("locked");
     } else if (typeof navigator !== "undefined" && navigator.onLine === false) {
@@ -158,12 +152,12 @@ export function useTwoTierExamDraft({
     } else {
       setSyncState("saved");
     }
-  }, [tenantSlug, attemptId, status, serverAnswers, serverUpdatedAt]);
+  }, [tenantSlug, attemptId, status, serverAnswers, serverAnswersUpdatedAt]);
 
   // Reflect locked state immediately when Phase 2 starts
   useEffect(() => {
     if (status === "MCQ_LOCKED_UPLOADING_ESSAY") {
-      isDirtyRef.current = false;
+      coordinatorRef.current.markCleared();
       setSyncState("locked");
     }
   }, [status]);
@@ -172,7 +166,7 @@ export function useTwoTierExamDraft({
     async (options?: {
       force?: boolean;
       answers?: StudentAnswersPayload;
-    }): Promise<FlushDraftResult> => {
+    }): Promise<DraftFlushResult> => {
       if (!attemptId || statusRef.current !== "IN_PROGRESS") {
         return {
           ok: false,
@@ -180,61 +174,92 @@ export function useTwoTierExamDraft({
         };
       }
 
-      if (options?.answers) {
-        latestAnswersRef.current = options.answers;
-      }
-
-      if (!options?.force && !isDirtyRef.current) {
-        return { ok: true, locked: false };
-      }
-
-      if (inFlightFlushRef.current) {
-        return inFlightFlushRef.current;
-      }
-
       const targetAttemptId = attemptId;
-      const seqAtStart = editSeqRef.current;
-      const payloadToSync = latestAnswersRef.current;
+      const coordinator = coordinatorRef.current;
 
-      const task = (async (): Promise<FlushDraftResult> => {
-        setSyncState("saving");
-        try {
-          const response = await fetch(
-            `/api/student/attempts/${targetAttemptId}/draft`,
-            {
-              method: "PATCH",
-              headers: { "Content-Type": "application/json" },
-              cache: "no-store",
-              body: JSON.stringify({ answers: payloadToSync }),
-            }
-          );
-
-          if (response.status === 403) {
-            const parsedError = await extractExamApiError(
-              response,
-              "Phần Trắc nghiệm đã được khóa."
+      setSyncState("saving");
+      const result = await coordinator.flush(
+        async (payloadToSync) => {
+          try {
+            const response = await fetch(
+              `/api/student/attempts/${targetAttemptId}/draft`,
+              {
+                method: "PATCH",
+                headers: { "Content-Type": "application/json" },
+                cache: "no-store",
+                body: JSON.stringify({ answers: payloadToSync }),
+              }
             );
-            if (parsedError.code === "MCQ_ALREADY_LOCKED") {
+
+            if (response.status === 403) {
+              const parsedError = await extractExamApiError(
+                response,
+                "Phần Trắc nghiệm đã được khóa."
+              );
+              if (parsedError.code === "MCQ_ALREADY_LOCKED") {
+                if (
+                  statusRef.current === "IN_PROGRESS" &&
+                  attemptIdRef.current === targetAttemptId
+                ) {
+                  setSyncState("locked");
+                  onMcqLockedRef.current();
+                }
+                return { kind: "locked" };
+              }
               if (
                 statusRef.current === "IN_PROGRESS" &&
                 attemptIdRef.current === targetAttemptId
               ) {
-                isDirtyRef.current = false;
-                setSyncState("locked");
-                onMcqLockedRef.current();
+                setSyncState("error");
               }
-              return { ok: false, locked: true };
+              return { kind: "error" };
             }
-            if (
-              statusRef.current === "IN_PROGRESS" &&
-              attemptIdRef.current === targetAttemptId
-            ) {
-              setSyncState("error");
-            }
-            return { ok: false, locked: false };
-          }
 
-          if (!response.ok) {
+            if (!response.ok) {
+              if (
+                statusRef.current === "IN_PROGRESS" &&
+                attemptIdRef.current === targetAttemptId
+              ) {
+                setSyncState(
+                  typeof navigator !== "undefined" && navigator.onLine === false
+                    ? "offline"
+                    : "error"
+                );
+              }
+              return { kind: "error" };
+            }
+
+            const data = (await response.json().catch(() => null)) as {
+              updatedAt?: string;
+              answersUpdatedAt?: string | null;
+            } | null;
+
+            if (
+              attemptIdRef.current !== targetAttemptId ||
+              statusRef.current !== "IN_PROGRESS"
+            ) {
+              if (
+                attemptIdRef.current === targetAttemptId &&
+                statusRef.current === "MCQ_LOCKED_UPLOADING_ESSAY"
+              ) {
+                setSyncState("locked");
+              }
+              return {
+                kind:
+                  attemptIdRef.current === targetAttemptId &&
+                  statusRef.current === "MCQ_LOCKED_UPLOADING_ESSAY"
+                    ? "locked"
+                    : "error",
+              };
+            }
+
+            setLastSyncedAt(
+              data?.answersUpdatedAt ??
+                data?.updatedAt ??
+                new Date().toISOString()
+            );
+            return { kind: "ok" };
+          } catch {
             if (
               statusRef.current === "IN_PROGRESS" &&
               attemptIdRef.current === targetAttemptId
@@ -245,58 +270,30 @@ export function useTwoTierExamDraft({
                   : "error"
               );
             }
-            return { ok: false, locked: false };
+            return { kind: "error" };
           }
-
-          const data = (await response.json().catch(() => null)) as {
-            updatedAt?: string;
-          } | null;
-
-          if (
-            attemptIdRef.current !== targetAttemptId ||
-            statusRef.current !== "IN_PROGRESS"
-          ) {
-            if (attemptIdRef.current === targetAttemptId) {
-              isDirtyRef.current = false;
-              if (statusRef.current === "MCQ_LOCKED_UPLOADING_ESSAY") {
-                setSyncState("locked");
-              }
-            }
-            return {
-              ok: false,
-              locked:
-                attemptIdRef.current === targetAttemptId &&
-                statusRef.current === "MCQ_LOCKED_UPLOADING_ESSAY",
-            };
-          }
-
-          if (editSeqRef.current === seqAtStart) {
-            isDirtyRef.current = false;
-          }
-          setLastSyncedAt(data?.updatedAt ?? new Date().toISOString());
-          setSyncState(
-            editSeqRef.current === seqAtStart ? "saved" : "idle"
-          );
-          return { ok: true, locked: false };
-        } catch {
-          if (
-            statusRef.current === "IN_PROGRESS" &&
-            attemptIdRef.current === targetAttemptId
-          ) {
-            setSyncState(
-              typeof navigator !== "undefined" && navigator.onLine === false
-                ? "offline"
-                : "error"
-            );
-          }
-          return { ok: false, locked: false };
-        } finally {
-          inFlightFlushRef.current = null;
+        },
+        {
+          force: options?.force,
+          answers: options?.answers,
+          canContinue: () =>
+            attemptIdRef.current === targetAttemptId &&
+            statusRef.current === "IN_PROGRESS",
         }
-      })();
+      );
 
-      inFlightFlushRef.current = task;
-      return task;
+      if (
+        attemptIdRef.current === targetAttemptId &&
+        statusRef.current === "IN_PROGRESS"
+      ) {
+        if (result.ok) {
+          setSyncState(coordinator.isDirty() ? "idle" : "saved");
+        } else if (result.locked) {
+          setSyncState("locked");
+        }
+      }
+
+      return result;
     },
     [attemptId]
   );
@@ -304,13 +301,11 @@ export function useTwoTierExamDraft({
   // Instant 0ms localStorage persistence on every edit
   const saveLocalDraft = useCallback(
     (nextAnswers: StudentAnswersPayload) => {
-      latestAnswersRef.current = nextAnswers;
+      coordinatorRef.current.markLocalEdit(nextAnswers);
       if (!attemptId || statusRef.current !== "IN_PROGRESS") {
         return;
       }
 
-      editSeqRef.current += 1;
-      isDirtyRef.current = true;
       writeLocalStorageDraft(
         getExamDraftStorageKey(tenantSlug, attemptId),
         nextAnswers
@@ -331,20 +326,32 @@ export function useTwoTierExamDraft({
       if (!idToClear) {
         return;
       }
-      isDirtyRef.current = false;
+      if (idToClear === attemptIdRef.current) {
+        coordinatorRef.current.markCleared();
+      }
       removeLocalStorageDraft(getExamDraftStorageKey(tenantSlug, idToClear));
     },
     [tenantSlug, attemptId]
   );
 
-  // 45s periodic server sync + online/offline event flush while IN_PROGRESS
+  const getDirtyAnswers = useCallback((): StudentAnswersPayload | undefined => {
+    if (
+      statusRef.current !== "IN_PROGRESS" ||
+      !coordinatorRef.current.isDirty()
+    ) {
+      return undefined;
+    }
+    return coordinatorRef.current.getLatestAnswers();
+  }, []);
+
+  // 45s periodic server sync + online/offline/pagehide event flush while IN_PROGRESS
   useEffect(() => {
     if (!attemptId || status !== "IN_PROGRESS") {
       return;
     }
 
     const intervalId = window.setInterval(() => {
-      if (isDirtyRef.current) {
+      if (coordinatorRef.current.isDirty()) {
         void flushDraftNow();
       }
     }, SERVER_DRAFT_SYNC_INTERVAL_MS);
@@ -353,7 +360,7 @@ export function useTwoTierExamDraft({
       if (statusRef.current !== "IN_PROGRESS") {
         return;
       }
-      if (isDirtyRef.current) {
+      if (coordinatorRef.current.isDirty()) {
         void flushDraftNow();
       } else {
         setSyncState((prev) => (prev === "offline" ? "saved" : prev));
@@ -366,13 +373,40 @@ export function useTwoTierExamDraft({
       }
     };
 
+    const handlePageHide = () => {
+      const currentAttemptId = attemptIdRef.current;
+      if (
+        !currentAttemptId ||
+        statusRef.current !== "IN_PROGRESS" ||
+        !coordinatorRef.current.isDirty()
+      ) {
+        return;
+      }
+      try {
+        const body = JSON.stringify({
+          answers: coordinatorRef.current.getLatestAnswers(),
+        });
+        void fetch(`/api/student/attempts/${currentAttemptId}/draft`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          cache: "no-store",
+          keepalive: isWithinKeepaliveByteBudget(body),
+          body,
+        }).catch(() => undefined);
+      } catch {
+        // Ignore pagehide serialization errors
+      }
+    };
+
     window.addEventListener("online", handleOnline);
     window.addEventListener("offline", handleOffline);
+    window.addEventListener("pagehide", handlePageHide);
 
     return () => {
       window.clearInterval(intervalId);
       window.removeEventListener("online", handleOnline);
       window.removeEventListener("offline", handleOffline);
+      window.removeEventListener("pagehide", handlePageHide);
     };
   }, [attemptId, status, flushDraftNow]);
 
@@ -382,5 +416,6 @@ export function useTwoTierExamDraft({
     saveLocalDraft,
     flushDraftNow,
     clearLocalDraft,
+    getDirtyAnswers,
   };
 }

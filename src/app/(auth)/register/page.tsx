@@ -3,14 +3,27 @@ import { redirect } from "next/navigation";
 import { AlertCircle, Globe } from "lucide-react";
 import { db } from "@/lib/db";
 import { getCurrentTenantSession } from "@/modules/auth/cookies";
-import { resolveAccessRedirect } from "@/modules/auth/guards";
+import {
+  buildAuthPageHref,
+  resolveAccessRedirect,
+  resolvePostAuthRedirect,
+  sanitizeJoinCode,
+  sanitizeNextPath,
+} from "@/modules/auth/guards";
 import { getActiveTenantFromRequest } from "@/modules/tenant/resolve";
 import { AuthShell } from "../_components/AuthShell";
 import { RegisterForm } from "../_components/RegisterForm";
 
 export const dynamic = "force-dynamic";
 
-export default async function RegisterPage() {
+interface RegisterPageProps {
+  searchParams?: Promise<{ joinCode?: string; next?: string }>;
+}
+
+export default async function RegisterPage({ searchParams }: RegisterPageProps) {
+  const resolvedParams = searchParams ? await searchParams : undefined;
+  const initialJoinCode = sanitizeJoinCode(resolvedParams?.joinCode);
+  const nextPath = sanitizeNextPath(resolvedParams?.next);
   const { tenant } = await getActiveTenantFromRequest();
 
   if (!tenant) {
@@ -30,7 +43,7 @@ export default async function RegisterPage() {
         <div className="flex items-start gap-3 rounded-xl border border-blue-100 bg-blue-50/70 px-4 py-3.5 text-sm text-slate-700">
           <Globe className="mt-0.5 h-5 w-5 shrink-0 text-blue-600" />
           <p className="leading-relaxed">
-            Bạn cần mở liên kết lớp học riêng của cô giáo (tên miền riêng,
+            Bạn cần mở liên kết lớp học riêng của giáo viên (tên miền riêng,
             tên miền phụ, hoặc{" "}
             <code className="rounded bg-white px-1.5 py-0.5 text-xs font-semibold text-blue-700">
               /t/ten-giao-vien
@@ -76,6 +89,16 @@ export default async function RegisterPage() {
     user: session?.user ?? null,
     pathname: "/register",
   });
+  if (redirectTo && session?.user) {
+    const joinFallback = initialJoinCode
+      ? `/student?joinCode=${encodeURIComponent(initialJoinCode)}`
+      : null;
+    const targetNext =
+      nextPath && nextPath !== "/student"
+        ? nextPath
+        : joinFallback ?? nextPath;
+    redirect(resolvePostAuthRedirect(session.user, targetNext));
+  }
   if (redirectTo) {
     redirect(redirectTo);
   }
@@ -85,6 +108,11 @@ export default async function RegisterPage() {
     select: { brandName: true },
   });
   const brandName = siteSetting?.brandName ?? tenant.name;
+  const loginNext =
+    nextPath ??
+    (initialJoinCode
+      ? `/student?joinCode=${encodeURIComponent(initialJoinCode)}`
+      : null);
 
   return (
     <AuthShell
@@ -95,7 +123,7 @@ export default async function RegisterPage() {
         <>
           Đã có tài khoản?{" "}
           <Link
-            href="/login"
+            href={buildAuthPageHref("/login", { next: loginNext })}
             className="inline-flex min-h-[44px] items-center px-1 font-semibold text-blue-700 hover:text-blue-800 hover:underline"
           >
             Đăng nhập ngay
@@ -103,7 +131,7 @@ export default async function RegisterPage() {
         </>
       }
     >
-      <RegisterForm />
+      <RegisterForm initialJoinCode={initialJoinCode} nextPath={nextPath} />
     </AuthShell>
   );
 }

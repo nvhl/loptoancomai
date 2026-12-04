@@ -113,6 +113,8 @@ export default async function EditAdminExamPage({
       isActive: group.isActive,
       createdAt: group.createdAt.toISOString(),
     })),
+    attemptCount: detail.attemptCount,
+    finishedAttemptCount: detail.finishedAttemptCount,
     waitingEssayCount: detail.waitingEssayCount,
   };
 

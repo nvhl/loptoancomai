@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
   Camera,
@@ -12,6 +12,8 @@ import {
   X,
 } from "lucide-react";
 import { compressEssayImageToWebP } from "@/lib/image-compress";
+import { isHeicImageFile } from "@/app/(student)/student/exams/[examId]/_components/types";
+import { shouldDismissPaymentModalOnEscape } from "@/app/(student)/student/_lib/portal-helpers";
 import {
   type StudentInvoiceDto,
   type StudentInvoiceQrDto,
@@ -27,7 +29,7 @@ interface VietQrPaymentModalProps {
 }
 
 const RECEIPT_MAX_DIMENSION = 1400;
-const RECEIPT_MAX_BYTES = 250 * 1024;
+const RECEIPT_MAX_BYTES = 1024 * 1024;
 
 export function VietQrPaymentModal({
   invoice,
@@ -45,7 +47,36 @@ export function VietQrPaymentModal({
   const [uploadError, setUploadError] = useState<string | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const closeBtnRef = useRef<HTMLButtonElement | null>(null);
   const submittingRef = useRef(false);
+
+  useEffect(() => {
+    closeBtnRef.current?.focus();
+  }, []);
+
+  const handleSafeClose = useCallback(() => {
+    if (uploadStep !== null || submittingRef.current) {
+      return;
+    }
+    onClose();
+  }, [uploadStep, onClose]);
+
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (
+        shouldDismissPaymentModalOnEscape({
+          key: event.key,
+          uploadStep,
+          isSubmitting: submittingRef.current,
+        })
+      ) {
+        event.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [uploadStep, onClose]);
 
   useEffect(() => {
     let active = true;
@@ -124,16 +155,44 @@ export function VietQrPaymentModal({
       URL.revokeObjectURL(previewUrl);
       setPreviewUrl(null);
     }
+    if (file && isHeicImageFile(file)) {
+      event.target.value = "";
+      setSelectedFile(null);
+      setUploadError(
+        "Ảnh định dạng HEIC/HEIF từ iPhone chưa được hỗ trợ trực tiếp trên trình duyệt này. Vui lòng chụp ảnh màn hình biên lai hoặc chọn ảnh JPG/PNG."
+      );
+      return;
+    }
     setSelectedFile(file);
     if (file) {
       setPreviewUrl(URL.createObjectURL(file));
     }
   }
 
+  async function cleanupOrphanReceipt(receiptImageKey: string) {
+    try {
+      await fetch(`/api/student/tuition/invoices/${invoice.id}/receipt`, {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        keepalive: true,
+        body: JSON.stringify({ receiptImageKey }),
+      });
+    } catch {
+      // Best-effort orphan cleanup only
+    }
+  }
+
   async function handleSubmitReceipt() {
     if (!selectedFile || uploadStep !== null || submittingRef.current) return;
+    if (isHeicImageFile(selectedFile)) {
+      setUploadError(
+        "Ảnh định dạng HEIC/HEIF từ iPhone chưa được hỗ trợ trực tiếp trên trình duyệt này. Vui lòng chụp ảnh màn hình biên lai hoặc chọn ảnh JPG/PNG."
+      );
+      return;
+    }
     submittingRef.current = true;
     setUploadError(null);
+    let uploadedR2Key: string | null = null;
 
     try {
       setUploadStep("Đang nén ảnh hóa đơn...");
@@ -176,6 +235,7 @@ export function VietQrPaymentModal({
         );
         return;
       }
+      uploadedR2Key = key;
 
       setUploadStep("Đang gửi xác nhận đã đóng học phí...");
       const submitRes = await fetch(
@@ -187,6 +247,8 @@ export function VietQrPaymentModal({
         }
       );
       if (!submitRes.ok) {
+        await cleanupOrphanReceipt(key);
+        uploadedR2Key = null;
         setUploadError(
           await extractApiError(
             submitRes,
@@ -196,9 +258,13 @@ export function VietQrPaymentModal({
         return;
       }
 
+      uploadedR2Key = null;
       await onReceiptSubmitted();
       onClose();
     } catch (err) {
+      if (uploadedR2Key) {
+        await cleanupOrphanReceipt(uploadedR2Key);
+      }
       setUploadError(
         err instanceof Error
           ? err.message
@@ -216,7 +282,7 @@ export function VietQrPaymentModal({
       aria-modal="true"
       aria-labelledby="vietqr-modal-title"
       className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 sm:items-center sm:p-4"
-      onClick={onClose}
+      onClick={handleSafeClose}
     >
       <div
         className="flex max-h-[94vh] w-full max-w-2xl flex-col overflow-hidden rounded-t-2xl border border-[#E4E3DD] bg-[#F8F7F4] shadow-2xl sm:rounded-2xl"
@@ -239,10 +305,12 @@ export function VietQrPaymentModal({
           </div>
 
           <button
+            ref={closeBtnRef}
             type="button"
-            onClick={onClose}
+            disabled={uploadStep !== null}
+            onClick={handleSafeClose}
             aria-label="Đóng cửa sổ thanh toán"
-            className="inline-flex min-h-[44px] min-w-[44px] shrink-0 cursor-pointer items-center justify-center rounded-lg border border-[#E4E3DD] bg-white text-[#52525B] hover:bg-[#F2F0EA]"
+            className="inline-flex min-h-[44px] min-w-[44px] shrink-0 cursor-pointer items-center justify-center rounded-lg border border-[#E4E3DD] bg-white text-[#52525B] hover:bg-[#F2F0EA] disabled:cursor-not-allowed disabled:opacity-50"
           >
             <X className="h-5 w-5" />
           </button>
@@ -420,6 +488,7 @@ export function VietQrPaymentModal({
               onChange={handleFileChange}
               className="sr-only"
               id="tuition-receipt-file-input"
+              aria-label="Chọn ảnh chụp màn hình chuyển khoản"
             />
 
             <div className="mt-3 space-y-3">
@@ -465,7 +534,7 @@ export function VietQrPaymentModal({
           <button
             type="button"
             disabled={uploadStep !== null}
-            onClick={onClose}
+            onClick={handleSafeClose}
             className="inline-flex min-h-[44px] cursor-pointer items-center rounded-lg border border-[#E4E3DD] bg-white px-4 py-2 text-sm font-medium text-[#18181B] hover:bg-[#F2F0EA] disabled:opacity-50"
           >
             Để sau

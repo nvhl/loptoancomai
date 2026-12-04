@@ -1,12 +1,17 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { AlertCircle, Globe, ShieldCheck } from "lucide-react";
+import { AlertCircle, Globe } from "lucide-react";
 import { db } from "@/lib/db";
 import {
   getCurrentSuperSession,
   getCurrentTenantSession,
 } from "@/modules/auth/cookies";
-import { resolveAccessRedirect } from "@/modules/auth/guards";
+import {
+  buildAuthPageHref,
+  resolveAccessRedirect,
+  resolvePostAuthRedirect,
+  sanitizeNextPath,
+} from "@/modules/auth/guards";
 import { getActiveTenantFromRequest } from "@/modules/tenant/resolve";
 import { AuthShell } from "../_components/AuthShell";
 import { LoginForm } from "../_components/LoginForm";
@@ -19,6 +24,8 @@ const LOGIN_ERROR_MESSAGES: Record<string, string> = {
   google_not_configured:
     "Đăng nhập bằng Google hiện chưa được cấu hình trên hệ thống.",
   google_denied: "Bạn đã hủy đăng nhập bằng Google.",
+  disallowed_useragent:
+    "Google không hỗ trợ đăng nhập bên trong trình duyệt Zalo/ứng dụng. Vui lòng đăng nhập bằng số điện thoại hoặc mở trang bằng Safari / Chrome.",
   google_invalid_state:
     "Phiên xác thực Google đã hết hạn. Vui lòng thử lại.",
   account_disabled:
@@ -30,7 +37,7 @@ const LOGIN_ERROR_MESSAGES: Record<string, string> = {
 };
 
 interface LoginPageProps {
-  searchParams?: Promise<{ error?: string; mode?: string }>;
+  searchParams?: Promise<{ error?: string; mode?: string; next?: string }>;
 }
 
 export default async function LoginPage({ searchParams }: LoginPageProps) {
@@ -41,6 +48,7 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
       "Đăng nhập không thành công. Vui lòng thử lại.")
     : null;
   const isSuperAdminMode = resolvedParams?.mode === "super-admin";
+  const nextPath = sanitizeNextPath(resolvedParams?.next);
 
   if (isSuperAdminMode) {
     const superSession = await getCurrentSuperSession();
@@ -48,6 +56,9 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
       user: superSession?.user ?? null,
       pathname: "/login",
     });
+    if (redirectTo && superSession?.user) {
+      redirect(resolvePostAuthRedirect(superSession.user, nextPath));
+    }
     if (redirectTo) {
       redirect(redirectTo);
     }
@@ -66,27 +77,22 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
           </Link>
         }
       >
-        <LoginForm initialError={initialError} mode="super_admin" />
+        <LoginForm
+          initialError={initialError}
+          mode="super_admin"
+          nextPath={nextPath}
+        />
       </AuthShell>
     );
   }
 
-  const { tenant } = await getActiveTenantFromRequest();
+  const { tenant, source: tenantSource } = await getActiveTenantFromRequest();
 
   if (!tenant) {
     return (
       <AuthShell
         title="Chọn không gian lớp học"
         subtitle="Mỗi giáo viên có một đường dẫn lớp học riêng biệt."
-        footer={
-          <Link
-            href="/login?mode=super-admin"
-            className="inline-flex min-h-[44px] items-center gap-1.5 px-1 font-semibold text-slate-700 hover:text-blue-700 hover:underline"
-          >
-            <ShieldCheck className="h-4 w-4" />
-            <span>Đăng nhập Super Admin</span>
-          </Link>
-        }
       >
         <div className="space-y-4">
           {initialError ? (
@@ -115,14 +121,6 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
               </p>
             </div>
           </div>
-
-          <Link
-            href="/login?mode=super-admin"
-            className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
-          >
-            <ShieldCheck className="h-4 w-4 text-blue-600" />
-            <span>Đăng nhập dành cho Super Admin</span>
-          </Link>
         </div>
       </AuthShell>
     );
@@ -136,10 +134,10 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
         subtitle="Lớp học này hiện tạm thời ngừng truy cập."
         footer={
           <Link
-            href="/login?mode=super-admin"
-            className="inline-flex min-h-[44px] items-center px-1 font-semibold text-slate-700 hover:text-blue-700 hover:underline"
+            href="/"
+            className="inline-flex min-h-[44px] items-center px-1 font-semibold text-blue-700 hover:text-blue-800 hover:underline"
           >
-            Đăng nhập Super Admin
+            Quay lại trang chủ
           </Link>
         }
       >
@@ -163,6 +161,9 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
     user: session?.user ?? null,
     pathname: "/login",
   });
+  if (redirectTo && session?.user) {
+    redirect(resolvePostAuthRedirect(session.user, nextPath));
+  }
   if (redirectTo) {
     redirect(redirectTo);
   }
@@ -179,28 +180,24 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
       title={`Đăng nhập — ${brandName}`}
       subtitle="Vào lớp học, làm bài kiểm tra và xem kết quả chấm bài."
       footer={
-        <div className="space-y-1">
-          <div>
-            Chưa có tài khoản?{" "}
-            <Link
-              href="/register"
-              className="inline-flex min-h-[44px] items-center px-1 font-semibold text-blue-700 hover:text-blue-800 hover:underline"
-            >
-              Đăng ký học sinh mới
-            </Link>
-          </div>
-          <div>
-            <Link
-              href="/login?mode=super-admin"
-              className="inline-flex min-h-[44px] items-center px-2 text-xs font-medium text-[#52525B] hover:text-slate-800 hover:underline"
-            >
-              Quản trị nền tảng (Super Admin)
-            </Link>
-          </div>
+        <div>
+          Chưa có tài khoản?{" "}
+          <Link
+            href={buildAuthPageHref("/register", { next: nextPath })}
+            className="inline-flex min-h-[44px] items-center px-1 font-semibold text-blue-700 hover:text-blue-800 hover:underline"
+          >
+            Đăng ký học sinh mới
+          </Link>
         </div>
       }
     >
-      <LoginForm initialError={initialError} mode="tenant" />
+      <LoginForm
+        initialError={initialError}
+        mode="tenant"
+        nextPath={nextPath}
+        tenantSlug={tenant.slug}
+        isCookieTenant={tenantSource === "cookie"}
+      />
     </AuthShell>
   );
 }

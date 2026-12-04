@@ -1,16 +1,28 @@
 "use client";
 
 import { useState } from "react";
-import { Award, ImageDown, MessageSquareText, TrendingUp } from "lucide-react";
+import Link from "next/link";
+import {
+  ArrowRight,
+  Award,
+  ImageDown,
+  MessageSquareText,
+  TrendingUp,
+} from "lucide-react";
 import {
   BrandedScoreCardModal,
   type ScoreCardPayload,
 } from "@/components/reports/BrandedScoreCardModal";
+import {
+  buildStudentProgressExamHref,
+  getProgressChartLabelVisibility,
+} from "@/app/(student)/student/_lib/portal-helpers";
 
 export interface StudentProgressItemClientDto {
   attemptId: string;
   examId: string;
   examTitle: string;
+  classGroupId?: string | null;
   classGroupName: string | null;
   status: string;
   autoScore: number | null;
@@ -184,37 +196,50 @@ export function StudentProgressPanel({
                   />
                 )}
 
-                {svgCoords.map((c, idx) => (
-                  <g key={c.pt.attemptId}>
-                    <circle
-                      cx={c.x}
-                      cy={c.y}
-                      r="5"
-                      fill="#FFFFFF"
-                      stroke={report.brand.primaryColor || "#1D4ED8"}
-                      strokeWidth="2.5"
-                    />
-                    <text
-                      x={c.x}
-                      y={c.y - 10}
-                      textAnchor="middle"
-                      fontSize="10"
-                      fontWeight="700"
-                      fill="#18181B"
-                    >
-                      {c.pt.normalizedScore10}
-                    </text>
-                    <text
-                      x={c.x}
-                      y={height - 4}
-                      textAnchor="middle"
-                      fontSize="9"
-                      fill="#52525B"
-                    >
-                      #{idx + 1}
-                    </text>
-                  </g>
-                ))}
+                {svgCoords.map((c, idx) => {
+                  const visibility = getProgressChartLabelVisibility({
+                    index: idx,
+                    totalCount: svgCoords.length,
+                  });
+                  return (
+                    <g key={c.pt.attemptId}>
+                      <title>
+                        {`#${idx + 1}: ${c.pt.examTitle} (${c.pt.normalizedScore10}/10)`}
+                      </title>
+                      <circle
+                        cx={c.x}
+                        cy={c.y}
+                        r={svgCoords.length > 12 ? "4" : "5"}
+                        fill="#FFFFFF"
+                        stroke={report.brand.primaryColor || "#1D4ED8"}
+                        strokeWidth="2.5"
+                      />
+                      {visibility.showScoreLabel && (
+                        <text
+                          x={c.x}
+                          y={c.y - 10}
+                          textAnchor="middle"
+                          fontSize="10"
+                          fontWeight="700"
+                          fill="#18181B"
+                        >
+                          {c.pt.normalizedScore10}
+                        </text>
+                      )}
+                      {visibility.showIndexLabel && (
+                        <text
+                          x={c.x}
+                          y={height - 4}
+                          textAnchor="middle"
+                          fontSize="9"
+                          fill="#52525B"
+                        >
+                          #{idx + 1}
+                        </text>
+                      )}
+                    </g>
+                  );
+                })}
               </svg>
             </div>
           )}
@@ -223,6 +248,11 @@ export function StudentProgressPanel({
           <div className="divide-y divide-[#E4E3DD] rounded-xl border border-[#E4E3DD]">
             {[...report.attempts].reverse().map((attempt) => {
               const scoreVal = attempt.totalScore ?? attempt.autoScore;
+              const examHref = buildStudentProgressExamHref({
+                examId: attempt.examId,
+                attemptId: attempt.attemptId,
+                classGroupId: attempt.classGroupId,
+              });
               const dateLabel = new Intl.DateTimeFormat("vi-VN", {
                 day: "2-digit",
                 month: "2-digit",
@@ -237,8 +267,13 @@ export function StudentProgressPanel({
                 >
                   <div className="min-w-0 flex-1 space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      <h3 className="text-sm font-semibold text-[#18181B]">
-                        {attempt.examTitle}
+                      <h3 className="max-w-full text-sm font-semibold text-[#18181B]">
+                        <Link
+                          href={examHref}
+                          className="inline-flex min-h-[44px] max-w-full items-center underline-offset-2 transition-colors hover:text-[#1D4ED8] hover:underline sm:min-h-0"
+                        >
+                          {attempt.examTitle}
+                        </Link>
                       </h3>
                       <span className="text-xs text-[#52525B] tabular-nums">
                         · {dateLabel}
@@ -249,7 +284,7 @@ export function StudentProgressPanel({
                         <MessageSquareText className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#1D4ED8]" />
                         <p className="whitespace-pre-line">
                           <span className="font-semibold text-[#1D4ED8]">
-                            Lời phê cô giáo:{" "}
+                            Lời phê giáo viên:{" "}
                           </span>
                           {attempt.teacherComment}
                         </p>
@@ -268,7 +303,7 @@ export function StudentProgressPanel({
                     )}
                   </div>
 
-                  <div className="flex items-center gap-3">
+                  <div className="flex flex-wrap items-center gap-2 sm:gap-3">
                     <div className="text-right">
                       <span className="text-lg font-bold text-[#1D4ED8] tabular-nums">
                         {scoreVal !== null ? scoreVal : "—"}
@@ -277,6 +312,13 @@ export function StudentProgressPanel({
                         /{attempt.totalMaxScore}
                       </span>
                     </div>
+                    <Link
+                      href={examHref}
+                      className="inline-flex min-h-[44px] items-center gap-1 rounded-xl border border-[#E4E3DD] bg-white px-3 text-xs font-medium text-[#1D4ED8] transition-colors hover:bg-[#EFF6FF] sm:min-h-[38px]"
+                    >
+                      <span>Xem bài</span>
+                      <ArrowRight className="h-3.5 w-3.5" />
+                    </Link>
                     <button
                       type="button"
                       onClick={() =>

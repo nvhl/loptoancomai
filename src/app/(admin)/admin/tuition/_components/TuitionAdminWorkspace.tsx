@@ -2,19 +2,20 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { InvoiceStatus } from "@prisma/client";
-import { Building2, CalendarDays, ClipboardCheck } from "lucide-react";
+import { Building2, CalendarDays, ClipboardCheck, RotateCw } from "lucide-react";
 import { BankAccountsPanel } from "./BankAccountsPanel";
 import { BillingCyclesPanel } from "./BillingCyclesPanel";
 import {
   TuitionReviewTable,
   type TuitionFilterState,
 } from "./TuitionReviewTable";
-import type {
-  AdminTuitionInvoiceDto,
-  AdminTuitionSummaryDto,
-  BankAccountDto,
-  BillingCycleDto,
-  TuitionClassOptionDto,
+import {
+  type AdminTuitionInvoiceDto,
+  type AdminTuitionSummaryDto,
+  type BankAccountDto,
+  type BillingCycleDto,
+  type TuitionClassOptionDto,
+  extractApiError,
 } from "./types";
 
 interface TuitionAdminWorkspaceProps {
@@ -53,6 +54,9 @@ export function TuitionAdminWorkspace({
   });
 
   const [loadingInvoices, setLoadingInvoices] = useState(false);
+  const [invoicesError, setInvoicesError] = useState<string | null>(null);
+  const [banksError, setBanksError] = useState<string | null>(null);
+  const [cyclesError, setCyclesError] = useState<string | null>(null);
   const invoiceSeqRef = useRef(0);
   const invoiceAbortRef = useRef<AbortController | null>(null);
   const bankSeqRef = useRef(0);
@@ -68,6 +72,7 @@ export function TuitionAdminWorkspace({
     invoiceAbortRef.current = controller;
 
     setLoadingInvoices(true);
+    setInvoicesError(null);
     try {
       const params = new URLSearchParams();
       if (activeFilters.classGroupId) {
@@ -91,7 +96,13 @@ export function TuitionAdminWorkspace({
         `/api/admin/tuition/invoices${query ? `?${query}` : ""}`,
         { cache: "no-store", signal: controller.signal }
       );
-      if (seq !== invoiceSeqRef.current || !res.ok) return;
+      if (seq !== invoiceSeqRef.current) return;
+      if (!res.ok) {
+        setInvoicesError(
+          await extractApiError(res, "Không thể tải danh sách hóa đơn học phí.")
+        );
+        return;
+      }
 
       const data = (await res.json()) as {
         invoices: AdminTuitionInvoiceDto[];
@@ -101,9 +112,17 @@ export function TuitionAdminWorkspace({
 
       setInvoices(data.invoices);
       setSummary(data.summary);
+      setInvoicesError(null);
     } catch (err) {
       if (err instanceof Error && err.name === "AbortError") {
         return;
+      }
+      if (seq === invoiceSeqRef.current) {
+        setInvoicesError(
+          err instanceof Error
+            ? err.message
+            : "Không thể kết nối máy chủ để tải danh sách học phí."
+        );
       }
     } finally {
       if (invoiceAbortRef.current === controller) {
@@ -121,18 +140,33 @@ export function TuitionAdminWorkspace({
     const controller = new AbortController();
     bankAbortRef.current = controller;
 
+    setBanksError(null);
     try {
       const res = await fetch("/api/admin/bank-accounts", {
         cache: "no-store",
         signal: controller.signal,
       });
-      if (seq !== bankSeqRef.current || !res.ok) return;
+      if (seq !== bankSeqRef.current) return;
+      if (!res.ok) {
+        setBanksError(
+          await extractApiError(res, "Không thể tải danh sách tài khoản ngân hàng.")
+        );
+        return;
+      }
       const data = (await res.json()) as { bankAccounts: BankAccountDto[] };
       if (seq !== bankSeqRef.current) return;
       setBankAccounts(data.bankAccounts ?? []);
+      setBanksError(null);
     } catch (err) {
       if (err instanceof Error && err.name === "AbortError") {
         return;
+      }
+      if (seq === bankSeqRef.current) {
+        setBanksError(
+          err instanceof Error
+            ? err.message
+            : "Không thể kết nối máy chủ để tải tài khoản ngân hàng."
+        );
       }
     } finally {
       if (bankAbortRef.current === controller) {
@@ -147,6 +181,7 @@ export function TuitionAdminWorkspace({
     const controller = new AbortController();
     cycleAbortRef.current = controller;
 
+    setCyclesError(null);
     try {
       const monthlyClasses = initialClassGroups.filter(
         (g) => g.billingMode === "MONTHLY"
@@ -157,7 +192,14 @@ export function TuitionAdminWorkspace({
             `/api/admin/class-groups/${group.id}/billing-cycles`,
             { cache: "no-store", signal: controller.signal }
           );
-          if (!res.ok) return [] as BillingCycleDto[];
+          if (!res.ok) {
+            throw new Error(
+              await extractApiError(
+                res,
+                `Không thể tải danh sách đợt thu của lớp ${group.name}.`
+              )
+            );
+          }
           const data = (await res.json()) as {
             billingCycles: BillingCycleDto[];
           };
@@ -169,9 +211,17 @@ export function TuitionAdminWorkspace({
         .flat()
         .sort((a, b) => b.periodMonth.localeCompare(a.periodMonth));
       setBillingCycles(merged);
+      setCyclesError(null);
     } catch (err) {
       if (err instanceof Error && err.name === "AbortError") {
         return;
+      }
+      if (seq === cycleSeqRef.current) {
+        setCyclesError(
+          err instanceof Error
+            ? err.message
+            : "Không thể kết nối máy chủ để tải danh sách đợt thu."
+        );
       }
     } finally {
       if (cycleAbortRef.current === controller) {
@@ -213,12 +263,13 @@ export function TuitionAdminWorkspace({
     classGroupId: string,
     billingCycleId: string
   ) {
-    setFilters((prev) => ({
-      ...prev,
+    setFilters({
       classGroupId,
       billingCycleId,
+      billingMode: "",
       status: "ALL",
-    }));
+      search: "",
+    });
     setActiveTab("review");
   }
 
@@ -297,6 +348,57 @@ export function TuitionAdminWorkspace({
           <span>Tài khoản ngân hàng ({bankAccounts.length})</span>
         </button>
       </div>
+
+      {activeTab === "review" && invoicesError && (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-4 py-3 text-sm text-[#B91C1C]"
+        >
+          <span>{invoicesError}</span>
+          <button
+            type="button"
+            onClick={() => void fetchInvoices(filters)}
+            className="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-lg border border-[#FECACA] bg-white px-3 py-1.5 text-xs font-semibold text-[#B91C1C] hover:bg-[#FEF2F2] sm:min-h-[36px]"
+          >
+            <RotateCw className="h-3.5 w-3.5" />
+            <span>Thử lại</span>
+          </button>
+        </div>
+      )}
+
+      {activeTab === "cycles" && cyclesError && (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-4 py-3 text-sm text-[#B91C1C]"
+        >
+          <span>{cyclesError}</span>
+          <button
+            type="button"
+            onClick={() => void refreshBillingCycles()}
+            className="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-lg border border-[#FECACA] bg-white px-3 py-1.5 text-xs font-semibold text-[#B91C1C] hover:bg-[#FEF2F2] sm:min-h-[36px]"
+          >
+            <RotateCw className="h-3.5 w-3.5" />
+            <span>Thử lại</span>
+          </button>
+        </div>
+      )}
+
+      {activeTab === "banks" && banksError && (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-4 py-3 text-sm text-[#B91C1C]"
+        >
+          <span>{banksError}</span>
+          <button
+            type="button"
+            onClick={() => void refreshBankAccounts()}
+            className="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-lg border border-[#FECACA] bg-white px-3 py-1.5 text-xs font-semibold text-[#B91C1C] hover:bg-[#FEF2F2] sm:min-h-[36px]"
+          >
+            <RotateCw className="h-3.5 w-3.5" />
+            <span>Thử lại</span>
+          </button>
+        </div>
+      )}
 
       {activeTab === "review" && (
         <TuitionReviewTable

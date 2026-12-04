@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   BankRoutingMode,
   BillingMode,
@@ -18,10 +18,13 @@ import { getStudentClassPaywallState } from "@/modules/tuition/paywall";
 import {
   adjustTuitionInvoice,
   approveTuitionInvoices,
+  cleanupOrphanedTuitionReceiptKey,
   createBillingCycleAndInvoices,
+  deleteBillingCycle,
   deriveTuitionStatusBreakdown,
   ensureStudentTuitionInvoices,
   getStudentInvoiceQr,
+  getStudentTuitionReceiptUrl,
   grantManualAccessUntil,
   listBillingCycles,
   listStudentTuitionInvoices,
@@ -30,7 +33,9 @@ import {
   reopenTuitionInvoice,
   settleTuitionInvoiceManually,
   submitTuitionReceipt,
+  updateBillingCycle,
 } from "@/modules/tuition/service";
+import * as r2Module from "@/modules/storage/r2";
 
 describe("tuition/service (billing cycles, invoices, VietQR, receipts, approval & history)", () => {
   const createdTenantIds: string[] = [];
@@ -755,5 +760,463 @@ describe("tuition/service (billing cycles, invoices, VietQR, receipts, approval 
         adjustmentNote: "Thử sửa sau khi duyệt",
       })
     ).rejects.toThrow(TuitionValidationError);
+  });
+
+  it("cleans up prior REJECTED receipt R2 key on resubmit, serves fresh receipt URLs, and safely deletes unreferenced orphan keys only", async () => {
+    const deleteSpy = vi
+      .spyOn(r2Module, "deleteObjectFromR2BestEffort")
+      .mockResolvedValue(undefined);
+
+    try {
+      const tenant = await createTenant("tuition-r2-cleanup");
+      const otherTenant = await createTenant("tuition-r2-other");
+      const student1 = await createStudent(tenant.id, "Học sinh 1");
+      const student2 = await createStudent(tenant.id, "Học sinh 2");
+
+      const { course, defaultClassGroup } = await createCourse(db, {
+        tenantId: tenant.id,
+        title: "Lý 12",
+      });
+      await db.enrollment.create({
+        data: {
+          userId: student1.id,
+          classGroupId: defaultClassGroup.id,
+          status: EnrollmentStatus.ACTIVE,
+        },
+      });
+      await updateClassGroup(db, {
+        tenantId: tenant.id,
+        classGroupId: defaultClassGroup.id,
+        billingMode: BillingMode.ONE_TIME,
+        tuitionAmount: 800_000,
+        bankRoutingMode: BankRoutingMode.ROTATE_BY_CAP,
+      });
+      await ensureStudentTuitionInvoices(db, {
+        tenantId: tenant.id,
+        userId: student1.id,
+      });
+
+      const list = await listStudentTuitionInvoices(db, {
+        tenantId: tenant.id,
+        userId: student1.id,
+      });
+      const invId = list.invoices[0]!.id;
+
+      // Missing receipt -> 404 on getStudentTuitionReceiptUrl
+      await expect(
+        getStudentTuitionReceiptUrl(db, {
+          tenantId: tenant.id,
+          userId: student1.id,
+          invoiceId: invId,
+        })
+      ).rejects.toThrow(TuitionNotFoundError);
+
+      const firstKey = `tenants/${tenant.id}/receipts/2026/12/bill-1.webp`;
+      await submitTuitionReceipt(db, {
+        tenantId: tenant.id,
+        userId: student1.id,
+        invoiceId: invId,
+        receiptImageKey: firstKey,
+      });
+      expect(deleteSpy).not.toHaveBeenCalled();
+
+      // Owner gets presigned URL; peer gets TuitionAccessError
+      const signed = await getStudentTuitionReceiptUrl(db, {
+        tenantId: tenant.id,
+        userId: student1.id,
+        invoiceId: invId,
+      });
+      expect(signed.receiptImageUrl).toContain("X-Amz-Signature");
+
+      await expect(
+        getStudentTuitionReceiptUrl(db, {
+          tenantId: tenant.id,
+          userId: student2.id,
+          invoiceId: invId,
+        })
+      ).rejects.toThrow(TuitionAccessError);
+
+      // cleanupOrphanedTuitionReceiptKey refuses to delete committed key
+      const committedCleanup = await cleanupOrphanedTuitionReceiptKey(db, {
+        tenantId: tenant.id,
+        userId: student1.id,
+        invoiceId: invId,
+        receiptImageKey: firstKey,
+      });
+      expect(committedCleanup).toEqual({ deleted: false });
+      expect(deleteSpy).not.toHaveBeenCalled();
+
+      // Reject then resubmit -> deletes firstKey from R2 best-effort
+      await rejectTuitionInvoice(db, {
+        tenantId: tenant.id,
+        invoiceId: invId,
+        rejectReason: "Ảnh mờ",
+      });
+      const secondKey = `tenants/${tenant.id}/receipts/2026/12/bill-2.webp`;
+      await submitTuitionReceipt(db, {
+        tenantId: tenant.id,
+        userId: student1.id,
+        invoiceId: invId,
+        receiptImageKey: secondKey,
+      });
+      expect(deleteSpy).toHaveBeenCalledTimes(1);
+      expect(deleteSpy).toHaveBeenCalledWith(tenant.id, firstKey);
+
+      // Unreferenced orphan cleanup deletes R2 key, while cross-tenant / invalid prefix fail
+      const orphanKey = `tenants/${tenant.id}/receipts/2026/12/orphan.webp`;
+      const orphanRes = await cleanupOrphanedTuitionReceiptKey(db, {
+        tenantId: tenant.id,
+        userId: student1.id,
+        invoiceId: invId,
+        receiptImageKey: orphanKey,
+      });
+      expect(orphanRes).toEqual({ deleted: true });
+      expect(deleteSpy).toHaveBeenCalledWith(tenant.id, orphanKey);
+
+      await expect(
+        cleanupOrphanedTuitionReceiptKey(db, {
+          tenantId: tenant.id,
+          userId: student1.id,
+          invoiceId: invId,
+          receiptImageKey: `tenants/${otherTenant.id}/receipts/2026/12/x.webp`,
+        })
+      ).rejects.toThrow(TuitionAccessError);
+
+      await expect(
+        cleanupOrphanedTuitionReceiptKey(db, {
+          tenantId: tenant.id,
+          userId: student1.id,
+          invoiceId: invId,
+          receiptImageKey: `tenants/${tenant.id}/exams/2026/12/x.pdf`,
+        })
+      ).rejects.toThrow(TuitionValidationError);
+      void course;
+    } finally {
+      deleteSpy.mockRestore();
+    }
+  });
+
+  it("validates dueDate >= periodMonth-01, updates BillingCycle & syncs untouched UNPAID invoices, and safely deletes UNPAID-only cycles without orphans", async () => {
+    const tenant = await createTenant("cycle-crud");
+    const otherTenant = await createTenant("cycle-crud-other");
+    const { defaultClassGroup } = await createCourse(db, {
+      tenantId: tenant.id,
+      title: "Toán 12 Cycle CRUD",
+      isPublished: true,
+    });
+
+    await updateClassGroup(db, {
+      tenantId: tenant.id,
+      classGroupId: defaultClassGroup.id,
+      billingMode: BillingMode.MONTHLY,
+      tuitionAmount: 600_000,
+      bankRoutingMode: BankRoutingMode.ROTATE_BY_CAP,
+    });
+
+    const bank = await createBankAccount(db, {
+      tenantId: tenant.id,
+      bankBin: "970422",
+      bankShortName: "MB",
+      accountNumber: "7766554433",
+      accountHolder: "CO MAI CYCLE",
+    });
+
+    const s1 = await createStudent(tenant.id, "HS Cycle 1");
+    const s2 = await createStudent(tenant.id, "HS Cycle 2");
+    await db.enrollment.createMany({
+      data: [
+        { userId: s1.id, classGroupId: defaultClassGroup.id, status: EnrollmentStatus.ACTIVE },
+        { userId: s2.id, classGroupId: defaultClassGroup.id, status: EnrollmentStatus.ACTIVE },
+      ],
+    });
+
+    // Rejects dueDate before periodMonth-01
+    await expect(
+      createBillingCycleAndInvoices(db, {
+        tenantId: tenant.id,
+        classGroupId: defaultClassGroup.id,
+        title: "Học phí Tháng 12/2026",
+        amount: 600_000,
+        dueDate: new Date("2025-01-01T23:59:59+07:00"),
+        graceDays: 5,
+        periodMonth: "2026-12",
+      })
+    ).rejects.toMatchObject({ code: "INVALID_DUE_DATE", status: 400 });
+
+    const created = await createBillingCycleAndInvoices(db, {
+      tenantId: tenant.id,
+      classGroupId: defaultClassGroup.id,
+      title: "Học phí Tháng 12/2026",
+      amount: 600_000,
+      dueDate: new Date("2026-12-15T23:59:59+07:00"),
+      graceDays: 5,
+      periodMonth: "2026-12",
+    });
+
+    const inv1 = created.invoices.find((i) => i.userId === s1.id)!;
+    const inv2 = created.invoices.find((i) => i.userId === s2.id)!;
+
+    // Pin QR on inv1 (still UNPAID untouched), adjust inv2 (adjusted note -> should NOT sync amount)
+    await db.tuitionInvoice.update({
+      where: { id: inv1.id },
+      data: { bankAccountId: bank.id, qrPinnedAt: new Date() },
+    });
+    await adjustTuitionInvoice(db, {
+      tenantId: tenant.id,
+      invoiceId: inv2.id,
+      amount: 450_000,
+      adjustmentNote: "Giảm học phí riêng",
+    });
+
+    // Update cycle amount -> inv1 updates to 700_000 & clears stale QR pin; inv2 keeps 450_000
+    const updatedCycle = await updateBillingCycle(db, {
+      tenantId: tenant.id,
+      classGroupId: defaultClassGroup.id,
+      billingCycleId: created.billingCycle.id,
+      title: "Học phí Tháng 12 (Điều chỉnh)",
+      amount: 700_000,
+      dueDate: new Date("2026-12-20T23:59:59+07:00"),
+      graceDays: 7,
+    });
+    expect(updatedCycle.title).toBe("Học phí Tháng 12 (Điều chỉnh)");
+    expect(updatedCycle.amount).toBe(700_000);
+    expect(updatedCycle.graceDays).toBe(7);
+
+    const inv1After = await db.tuitionInvoice.findUniqueOrThrow({ where: { id: inv1.id } });
+    const inv2After = await db.tuitionInvoice.findUniqueOrThrow({ where: { id: inv2.id } });
+    expect(inv1After.amount).toBe(700_000);
+    expect(inv1After.bankAccountId).toBeNull();
+    expect(inv1After.qrPinnedAt).toBeNull();
+    expect(inv2After.amount).toBe(450_000);
+
+    // Cross-tenant update/delete fails with 404
+    await expect(
+      updateBillingCycle(db, {
+        tenantId: otherTenant.id,
+        classGroupId: defaultClassGroup.id,
+        billingCycleId: created.billingCycle.id,
+        title: "Hack",
+      })
+    ).rejects.toThrow(TuitionNotFoundError);
+
+    await expect(
+      deleteBillingCycle(db, {
+        tenantId: otherTenant.id,
+        classGroupId: defaultClassGroup.id,
+        billingCycleId: created.billingCycle.id,
+      })
+    ).rejects.toThrow(TuitionNotFoundError);
+
+    // Deleting a cycle that has a settled/submitted invoice is blocked with 409
+    await settleTuitionInvoiceManually(db, {
+      tenantId: tenant.id,
+      invoiceId: inv2.id,
+      status: InvoiceStatus.PAID_OFFLINE,
+    });
+
+    await expect(
+      deleteBillingCycle(db, {
+        tenantId: tenant.id,
+        classGroupId: defaultClassGroup.id,
+        billingCycleId: created.billingCycle.id,
+      })
+    ).rejects.toMatchObject({ code: "BILLING_CYCLE_IN_USE", status: 409 });
+
+    // A cycle with ONLY untouched UNPAID invoices deletes cleanly AND deletes its UNPAID invoices (no orphan billingCycleId: null)
+    const cleanCycle = await createBillingCycleAndInvoices(db, {
+      tenantId: tenant.id,
+      classGroupId: defaultClassGroup.id,
+      title: "Học phí Tháng 01/2027",
+      amount: 650_000,
+      dueDate: new Date("2027-01-10T23:59:59+07:00"),
+      graceDays: 5,
+      periodMonth: "2027-01",
+    });
+    expect(cleanCycle.createdInvoiceCount).toBe(2);
+
+    const delRes = await deleteBillingCycle(db, {
+      tenantId: tenant.id,
+      classGroupId: defaultClassGroup.id,
+      billingCycleId: cleanCycle.billingCycle.id,
+    });
+    expect(delRes.deleted).toBe(true);
+
+    const remainingCleanInvoices = await db.tuitionInvoice.findMany({
+      where: {
+        id: { in: cleanCycle.invoices.map((i) => i.id) },
+      },
+    });
+    expect(remainingCleanInvoices).toHaveLength(0);
+  });
+
+  it("never orphans a TuitionInvoice with billingCycleId: null under concurrent deleteBillingCycle vs submitTuitionReceipt or ensureStudentTuitionInvoices", async () => {
+    const tenant = await createTenant("cycle-race");
+    const student = await createStudent(tenant.id, "HS Race");
+    const student2 = await createStudent(tenant.id, "HS Race 2");
+
+    const { defaultClassGroup: cls } = await createCourse(db, {
+      tenantId: tenant.id,
+      title: "Toán Race",
+      isPublished: true,
+    });
+    await updateClassGroup(db, {
+      tenantId: tenant.id,
+      classGroupId: cls.id,
+      billingMode: BillingMode.MONTHLY,
+      tuitionAmount: 500_000,
+      bankRoutingMode: BankRoutingMode.ROTATE_BY_CAP,
+    });
+    await db.enrollment.create({
+      data: {
+        userId: student.id,
+        classGroupId: cls.id,
+        status: EnrollmentStatus.ACTIVE,
+      },
+    });
+
+    const { billingCycle: cycle, invoices } = await createBillingCycleAndInvoices(
+      db,
+      {
+        tenantId: tenant.id,
+        classGroupId: cls.id,
+        title: "Học phí Race 12/2026",
+        amount: 500_000,
+        dueDate: new Date("2026-12-20T23:59:59+07:00"),
+        graceDays: 5,
+        periodMonth: "2026-12",
+      }
+    );
+    const invoice = invoices[0]!;
+
+    const [deleteRes, submitRes] = await Promise.allSettled([
+      deleteBillingCycle(db, {
+        tenantId: tenant.id,
+        classGroupId: cls.id,
+        billingCycleId: cycle.id,
+      }),
+      submitTuitionReceipt(db, {
+        tenantId: tenant.id,
+        userId: student.id,
+        invoiceId: invoice.id,
+        receiptImageKey: `tenants/${tenant.id}/receipts/2026/12/race.jpg`,
+      }),
+    ]);
+
+    const orphanCount = await db.tuitionInvoice.count({
+      where: {
+        tenantId: tenant.id,
+        classGroupId: cls.id,
+        billingCycleId: null,
+      },
+    });
+    expect(orphanCount).toBe(0);
+    expect(
+      deleteRes.status === "fulfilled" && submitRes.status === "fulfilled"
+    ).toBe(false);
+
+    // Also verify concurrent deleteBillingCycle vs ensureStudentTuitionInvoices for a newly active student
+    await db.enrollment.create({
+      data: {
+        userId: student2.id,
+        classGroupId: cls.id,
+        status: EnrollmentStatus.ACTIVE,
+        joinedAt: new Date("2026-12-01T00:00:00.000Z"),
+      },
+    });
+    const cycle2 = await createBillingCycleAndInvoices(db, {
+      tenantId: tenant.id,
+      classGroupId: cls.id,
+      title: "Học phí Race 01/2027",
+      amount: 500_000,
+      dueDate: new Date("2027-01-20T23:59:59+07:00"),
+      graceDays: 5,
+      periodMonth: "2027-01",
+    });
+
+    await Promise.allSettled([
+      deleteBillingCycle(db, {
+        tenantId: tenant.id,
+        classGroupId: cls.id,
+        billingCycleId: cycle2.billingCycle.id,
+      }),
+      ensureStudentTuitionInvoices(db, {
+        tenantId: tenant.id,
+        userId: student2.id,
+      }),
+    ]);
+
+    const orphanCountAfterEnsure = await db.tuitionInvoice.count({
+      where: {
+        tenantId: tenant.id,
+        classGroupId: cls.id,
+        billingCycleId: null,
+      },
+    });
+    expect(orphanCountAfterEnsure).toBe(0);
+  });
+
+  it("excludes WAIVED invoices from totalAmountExpected and totalAmountConfirmed in listTeacherTuitionInvoices summary", async () => {
+    const tenant = await createTenant("waived-summary");
+    const sPaid = await createStudent(tenant.id, "HS Đã Đóng");
+    const sWaived = await createStudent(tenant.id, "HS Miễn Học Phí");
+    const sUnpaid = await createStudent(tenant.id, "HS Chưa Đóng");
+
+    const { defaultClassGroup } = await createCourse(db, {
+      tenantId: tenant.id,
+      title: "Toán 10 Waived",
+      isPublished: true,
+    });
+    await updateClassGroup(db, {
+      tenantId: tenant.id,
+      classGroupId: defaultClassGroup.id,
+      billingMode: BillingMode.ONE_TIME,
+      tuitionAmount: 1_000_000,
+      bankRoutingMode: BankRoutingMode.ROTATE_BY_CAP,
+    });
+    await db.enrollment.createMany({
+      data: [
+        { userId: sPaid.id, classGroupId: defaultClassGroup.id, status: EnrollmentStatus.ACTIVE },
+        { userId: sWaived.id, classGroupId: defaultClassGroup.id, status: EnrollmentStatus.ACTIVE },
+        { userId: sUnpaid.id, classGroupId: defaultClassGroup.id, status: EnrollmentStatus.ACTIVE },
+      ],
+    });
+
+    await Promise.all([
+      ensureStudentTuitionInvoices(db, { tenantId: tenant.id, userId: sPaid.id }),
+      ensureStudentTuitionInvoices(db, { tenantId: tenant.id, userId: sWaived.id }),
+      ensureStudentTuitionInvoices(db, { tenantId: tenant.id, userId: sUnpaid.id }),
+    ]);
+
+    const [invPaid, invWaived] = await Promise.all([
+      db.tuitionInvoice.findFirstOrThrow({
+        where: { tenantId: tenant.id, userId: sPaid.id },
+      }),
+      db.tuitionInvoice.findFirstOrThrow({
+        where: { tenantId: tenant.id, userId: sWaived.id },
+      }),
+    ]);
+
+    await settleTuitionInvoiceManually(db, {
+      tenantId: tenant.id,
+      invoiceId: invPaid.id,
+      status: InvoiceStatus.PAID_OFFLINE,
+    });
+    await settleTuitionInvoiceManually(db, {
+      tenantId: tenant.id,
+      invoiceId: invWaived.id,
+      status: InvoiceStatus.WAIVED,
+    });
+
+    const listed = await listTeacherTuitionInvoices(db, {
+      tenantId: tenant.id,
+      classGroupId: defaultClassGroup.id,
+    });
+
+    expect(listed.summary.total).toBe(3);
+    expect(listed.summary.approved).toBe(2);
+    expect(listed.summary.unpaid).toBe(1);
+    // Expected excludes WAIVED (1_000_000 paid + 1_000_000 unpaid = 2_000_000, NOT 3_000_000)
+    expect(listed.summary.totalAmountExpected).toBe(2_000_000);
+    expect(listed.summary.totalAmountConfirmed).toBe(1_000_000);
   });
 });

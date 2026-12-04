@@ -5,7 +5,7 @@ import {
   buildSessionCookieOptions,
   getTenantSessionCookieName,
 } from "@/modules/auth/cookies";
-import { getDefaultHome, resolveAccessRedirect } from "@/modules/auth/guards";
+import { resolvePostAuthRedirect } from "@/modules/auth/guards";
 import {
   extractRequestMeta,
   getOAuthRuntimeConfig,
@@ -90,9 +90,7 @@ export async function GET(request: Request) {
       ipAddress: meta.ipAddress,
     });
 
-    const redirectTo =
-      resolveAccessRedirect({ user: result.user, pathname: "/login" }) ??
-      getDefaultHome(result.user.role);
+    const redirectTo = resolvePostAuthRedirect(result.user, payload.nextPath);
 
     const isSecure = isSecureOrigin(origin);
     const response = NextResponse.redirect(new URL(redirectTo, origin));

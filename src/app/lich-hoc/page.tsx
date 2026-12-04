@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { UserRole } from "@prisma/client";
 import {
   ArrowLeft,
   ArrowRight,
@@ -14,7 +15,8 @@ import { LogoutButton } from "@/app/(auth)/_components/LogoutButton";
 import { WeeklyScheduleTable } from "@/components/schedule/WeeklyScheduleTable";
 import { db } from "@/lib/db";
 import { getCurrentTenantSession } from "@/modules/auth/cookies";
-import { getDefaultHome } from "@/modules/auth/guards";
+import { getDefaultHome, resolveAccessRedirect } from "@/modules/auth/guards";
+import { getAccessibleForegroundColor } from "@/modules/branding/sanitize";
 import { getPublicTenantSchedulePageData } from "@/modules/branding/service";
 import { getActiveTenantFromRequest } from "@/modules/tenant/resolve";
 
@@ -81,8 +83,33 @@ export default async function PublicWeeklySchedulePage() {
   ]);
 
   const { branding, classes } = scheduleData;
-  const accentColor = branding.primaryColor || "#1d4ed8";
-  const dashboardHref = session ? getDefaultHome(session.user.role) : null;
+  const accentColor = /^#[0-9A-Fa-f]{6}$/.test(branding.primaryColor?.trim() ?? "")
+    ? branding.primaryColor.trim()
+    : "#1d4ed8";
+  const accentForeground = getAccessibleForegroundColor(accentColor);
+  const isTeacherView = session?.user?.role === UserRole.TEACHER;
+
+  let dashboardHref: string | null = null;
+  let dashboardLabel = "Vào lớp học";
+
+  if (session?.user) {
+    const onboardingRedirect = resolveAccessRedirect({
+      user: session.user,
+      pathname: "/lich-hoc",
+    });
+    if (onboardingRedirect) {
+      dashboardHref = onboardingRedirect;
+      dashboardLabel = session.user.mustChangePassword
+        ? "Đổi mật khẩu"
+        : "Hoàn tất hồ sơ";
+    } else {
+      dashboardHref = getDefaultHome(session.user.role);
+      dashboardLabel =
+        session.user.role === UserRole.TEACHER
+          ? "Trang quản trị"
+          : "Vào lớp học";
+    }
+  }
 
   return (
     <div className="min-h-screen bg-[#F8F7F4] text-[#18181B]">
@@ -101,8 +128,8 @@ export default async function PublicWeeklySchedulePage() {
               />
             ) : (
               <div
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-white"
-                style={{ backgroundColor: accentColor }}
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg"
+                style={{ backgroundColor: accentColor, color: accentForeground }}
               >
                 <GraduationCap className="h-5 w-5" />
               </div>
@@ -117,12 +144,12 @@ export default async function PublicWeeklySchedulePage() {
             </div>
           </Link>
 
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
             <Link
               href="/"
-              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-xs font-medium text-[#18181B] hover:bg-[#F2F0EA] sm:min-h-[40px] sm:text-sm"
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-[#E4E3DD] bg-white px-2.5 py-2 text-xs font-medium text-[#18181B] hover:bg-[#F2F0EA] sm:min-h-[40px] sm:px-3 sm:text-sm"
             >
-              <ArrowLeft className="h-4 w-4" />
+              <ArrowLeft className="hidden h-4 w-4 sm:inline-block" aria-hidden="true" />
               <span>Trang chủ</span>
             </Link>
 
@@ -130,11 +157,11 @@ export default async function PublicWeeklySchedulePage() {
               <>
                 <Link
                   href={dashboardHref}
-                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold text-white transition-opacity hover:opacity-90 sm:min-h-[40px] sm:text-sm"
-                  style={{ backgroundColor: accentColor }}
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition-opacity hover:opacity-90 sm:min-h-[40px] sm:px-3.5 sm:text-sm"
+                  style={{ backgroundColor: accentColor, color: accentForeground }}
                 >
-                  <span>Vào lớp học</span>
-                  <ArrowRight className="h-4 w-4" />
+                  <span>{dashboardLabel}</span>
+                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
                 </Link>
                 <LogoutButton scope="tenant" />
               </>
@@ -142,17 +169,17 @@ export default async function PublicWeeklySchedulePage() {
               <>
                 <Link
                   href="/login"
-                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold text-white transition-opacity hover:opacity-90 sm:min-h-[40px] sm:text-sm"
-                  style={{ backgroundColor: accentColor }}
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg px-2.5 py-2 text-xs font-semibold transition-opacity hover:opacity-90 sm:min-h-[40px] sm:px-3.5 sm:text-sm"
+                  style={{ backgroundColor: accentColor, color: accentForeground }}
                 >
-                  <LogIn className="h-4 w-4" />
+                  <LogIn className="hidden h-4 w-4 sm:inline-block" aria-hidden="true" />
                   <span>Đăng nhập</span>
                 </Link>
                 <Link
                   href="/register"
-                  className="hidden min-h-[44px] items-center gap-1.5 rounded-lg border border-[#E4E3DD] bg-white px-3.5 py-2 text-sm font-medium text-[#18181B] hover:bg-[#F2F0EA] sm:inline-flex sm:min-h-[40px]"
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-[#E4E3DD] bg-white px-2.5 py-2 text-xs font-medium text-[#18181B] hover:bg-[#F2F0EA] sm:min-h-[40px] sm:px-3.5 sm:text-sm"
                 >
-                  <UserPlus className="h-4 w-4" />
+                  <UserPlus className="hidden h-4 w-4 sm:inline-block" aria-hidden="true" />
                   <span>Đăng ký</span>
                 </Link>
               </>
@@ -170,6 +197,7 @@ export default async function PublicWeeklySchedulePage() {
             accentColor={accentColor}
             registerHref={dashboardHref ?? "/register"}
             showJoinCodes={true}
+            isTeacherView={isTeacherView}
           />
         ) : (
           <section className="rounded-2xl border border-[#E4E3DD] bg-white p-8 text-center">

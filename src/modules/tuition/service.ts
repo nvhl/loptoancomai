@@ -7,7 +7,10 @@ import {
   type PrismaClient,
   UserRole,
 } from "@prisma/client";
-import { createPresignedDownloadUrlForTenant } from "@/modules/storage/r2";
+import {
+  createPresignedDownloadUrlForTenant,
+  deleteObjectFromR2BestEffort,
+} from "@/modules/storage/r2";
 import {
   type BankAccountRecord,
   type PinnedBankHistoryEntry,
@@ -39,6 +42,35 @@ const MAX_R2_KEY_BYTES = 1024;
 const MAX_AMOUNT_VND = 2_000_000_000;
 const MAX_GRACE_DAYS = 60;
 const MAX_BULK_APPROVE_COUNT = 200;
+const VN_UTC_OFFSET_MS = 7 * 60 * 60 * 1000;
+
+export function getVnDateString(date: Date): string {
+  const vn = new Date(date.getTime() + VN_UTC_OFFSET_MS);
+  const y = vn.getUTCFullYear();
+  const m = String(vn.getUTCMonth() + 1).padStart(2, "0");
+  const d = String(vn.getUTCDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+export function validateBillingDueDateForPeriod(
+  dueDate: Date,
+  periodMonth: string
+): void {
+  if (!(dueDate instanceof Date) || Number.isNaN(dueDate.getTime())) {
+    throw new TuitionValidationError(
+      "Hạn thanh toán không hợp lệ.",
+      "INVALID_DUE_DATE"
+    );
+  }
+  const dueDateVn = getVnDateString(dueDate);
+  const periodStart = `${periodMonth}-01`;
+  if (dueDateVn < periodStart) {
+    throw new TuitionValidationError(
+      `Hạn thanh toán (${dueDateVn}) không được trước ngày bắt đầu của kỳ ${periodMonth} (${periodStart}).`,
+      "INVALID_DUE_DATE"
+    );
+  }
+}
 
 export type TuitionPaymentStatus = "UNPAID" | "PAID";
 export type TuitionReviewStatus =
@@ -574,6 +606,8 @@ export async function createBillingCycleAndInvoices(
     );
   }
 
+  validateBillingDueDateForPeriod(input.dueDate, periodMonth);
+
   return database.$transaction(async (tx) => {
     const classGroup = await tx.classGroup.findFirst({
       where: { id: classGroupId, tenantId },
@@ -649,6 +683,267 @@ export async function createBillingCycleAndInvoices(
       createdInvoiceCount: createdInvoices.length,
       invoices: createdInvoices,
     };
+  });
+}
+
+/**
+ * Update a MONTHLY BillingCycle's title, amount, dueDate, or graceDays strictly
+ * scoped by `tenantId` & `classGroupId`. When `amount` changes, syncs untouched
+ * UNPAID invoices (`adjustmentNote: null`, `receiptImageKey: null`) and clears
+ * stale QR pins so students generate accurate VietQR codes.
+ */
+export async function updateBillingCycle(
+  database: PrismaClient,
+  input: {
+    tenantId: string;
+    classGroupId: string;
+    billingCycleId: string;
+    title?: string;
+    amount?: number;
+    dueDate?: Date;
+    graceDays?: number;
+  }
+): Promise<BillingCycleSummaryDto> {
+  const tenantId = requireTenantId(input.tenantId);
+  const classGroupId = requireEntityId(
+    input.classGroupId,
+    "Không tìm thấy lớp học trong không gian của bạn."
+  );
+  const billingCycleId = requireEntityId(
+    input.billingCycleId,
+    "Không tìm thấy đợt thu học phí trong không gian của bạn."
+  );
+
+  const updates: Prisma.BillingCycleUpdateInput = {};
+
+  if (input.title !== undefined) {
+    const title = typeof input.title === "string" ? input.title.trim() : "";
+    if (title.length < 2 || title.length > 150) {
+      throw new TuitionValidationError(
+        "Tên đợt thu học phí phải từ 2 đến 150 ký tự.",
+        "INVALID_CYCLE_TITLE"
+      );
+    }
+    updates.title = title;
+  }
+
+  if (input.amount !== undefined) {
+    if (
+      typeof input.amount !== "number" ||
+      !Number.isInteger(input.amount) ||
+      input.amount <= 0 ||
+      input.amount > MAX_AMOUNT_VND
+    ) {
+      throw new TuitionValidationError(
+        "Số tiền học phí phải là số nguyên dương (VND).",
+        "INVALID_AMOUNT"
+      );
+    }
+    updates.amount = input.amount;
+  }
+
+  if (input.graceDays !== undefined) {
+    if (
+      typeof input.graceDays !== "number" ||
+      !Number.isInteger(input.graceDays) ||
+      input.graceDays < 0 ||
+      input.graceDays > MAX_GRACE_DAYS
+    ) {
+      throw new TuitionValidationError(
+        `Số ngày ân hạn phải là số nguyên từ 0 đến ${MAX_GRACE_DAYS}.`,
+        "INVALID_GRACE_DAYS"
+      );
+    }
+    updates.graceDays = input.graceDays;
+  }
+
+  return database.$transaction(async (tx) => {
+    const existing = await tx.billingCycle.findFirst({
+      where: {
+        id: billingCycleId,
+        classGroupId,
+        classGroup: { tenantId },
+      },
+      select: {
+        id: true,
+        amount: true,
+        periodMonth: true,
+      },
+    });
+
+    if (!existing) {
+      throw new TuitionNotFoundError(
+        "Không tìm thấy đợt thu học phí trong không gian của bạn."
+      );
+    }
+
+    if (input.dueDate !== undefined) {
+      validateBillingDueDateForPeriod(input.dueDate, existing.periodMonth);
+      updates.dueDate = input.dueDate;
+    }
+
+    if (Object.keys(updates).length === 0) {
+      throw new TuitionValidationError(
+        "Vui lòng gửi ít nhất một thông tin cần cập nhật.",
+        "EMPTY_CYCLE_UPDATE"
+      );
+    }
+
+    await tx.billingCycle.update({
+      where: { id: existing.id },
+      data: updates,
+    });
+
+    if (input.amount !== undefined && input.amount !== existing.amount) {
+      await tx.tuitionInvoice.updateMany({
+        where: {
+          tenantId,
+          billingCycleId: existing.id,
+          status: InvoiceStatus.UNPAID,
+          adjustmentNote: null,
+          receiptImageKey: null,
+        },
+        data: {
+          amount: input.amount,
+          bankAccountId: null,
+          qrPinnedAt: null,
+        },
+      });
+    }
+
+    const refreshed = await tx.billingCycle.findUniqueOrThrow({
+      where: { id: existing.id },
+      select: {
+        id: true,
+        classGroupId: true,
+        title: true,
+        amount: true,
+        dueDate: true,
+        graceDays: true,
+        periodMonth: true,
+        createdAt: true,
+        classGroup: {
+          select: {
+            name: true,
+            course: { select: { title: true } },
+          },
+        },
+        invoices: {
+          where: { tenantId },
+          select: { status: true },
+        },
+      },
+    });
+
+    let unpaid = 0;
+    let pendingReview = 0;
+    let approved = 0;
+    let rejected = 0;
+
+    for (const inv of refreshed.invoices) {
+      if (inv.status === InvoiceStatus.UNPAID) unpaid += 1;
+      else if (inv.status === InvoiceStatus.PENDING_REVIEW) pendingReview += 1;
+      else if (inv.status === InvoiceStatus.REJECTED) rejected += 1;
+      else if (SETTLED_INVOICE_STATUSES.has(inv.status)) approved += 1;
+    }
+
+    return {
+      id: refreshed.id,
+      classGroupId: refreshed.classGroupId,
+      classGroupName: refreshed.classGroup.name,
+      courseTitle: refreshed.classGroup.course.title,
+      title: refreshed.title,
+      amount: refreshed.amount,
+      dueDate: refreshed.dueDate,
+      graceDays: refreshed.graceDays,
+      periodMonth: refreshed.periodMonth,
+      createdAt: refreshed.createdAt,
+      stats: {
+        total: refreshed.invoices.length,
+        unpaid,
+        pendingReview,
+        approved,
+        rejected,
+      },
+    };
+  });
+}
+
+/**
+ * Delete a MONTHLY BillingCycle ONLY if no student has submitted a receipt or
+ * been settled/rejected on any invoice in that cycle. Transactionally deletes
+ * untouched UNPAID invoices first so `onDelete: SetNull` never leaves orphan
+ * `billingCycleId: null` invoices behind.
+ */
+export async function deleteBillingCycle(
+  database: PrismaClient,
+  input: {
+    tenantId: string;
+    classGroupId: string;
+    billingCycleId: string;
+  }
+): Promise<{ id: string; deleted: true }> {
+  const tenantId = requireTenantId(input.tenantId);
+  const classGroupId = requireEntityId(
+    input.classGroupId,
+    "Không tìm thấy lớp học trong không gian của bạn."
+  );
+  const billingCycleId = requireEntityId(
+    input.billingCycleId,
+    "Không tìm thấy đợt thu học phí trong không gian của bạn."
+  );
+
+  return database.$transaction(async (tx) => {
+    const lockedCycles = await tx.$queryRaw<Array<{ id: string }>>`
+      SELECT bc.id
+      FROM "BillingCycle" bc
+      INNER JOIN "ClassGroup" cg ON cg.id = bc."classGroupId"
+      WHERE bc.id = ${billingCycleId}
+        AND bc."classGroupId" = ${classGroupId}
+        AND cg."tenantId" = ${tenantId}
+      FOR UPDATE OF bc
+    `;
+
+    const existingId = lockedCycles[0]?.id;
+    if (!existingId) {
+      throw new TuitionNotFoundError(
+        "Không tìm thấy đợt thu học phí trong không gian của bạn."
+      );
+    }
+
+    const blockingCount = await tx.tuitionInvoice.count({
+      where: {
+        tenantId,
+        billingCycleId: existingId,
+        OR: [
+          { status: { not: InvoiceStatus.UNPAID } },
+          { receiptImageKey: { not: null } },
+        ],
+      },
+    });
+
+    if (blockingCount > 0) {
+      throw new TuitionValidationError(
+        "Không thể xóa đợt thu đã có học sinh gửi minh chứng hoặc đã xác nhận thanh toán.",
+        "BILLING_CYCLE_IN_USE",
+        409
+      );
+    }
+
+    await tx.tuitionInvoice.deleteMany({
+      where: {
+        tenantId,
+        billingCycleId: existingId,
+        status: InvoiceStatus.UNPAID,
+        receiptImageKey: null,
+      },
+    });
+
+    await tx.billingCycle.delete({
+      where: { id: existingId },
+    });
+
+    return { id: existingId, deleted: true as const };
   });
 }
 
@@ -770,6 +1065,12 @@ export async function ensureStudentTuitionInvoices(
           latestCycle.dueDate.getTime() >= enrollment.joinedAt.getTime();
 
         if (cycleIsRelevantToStudent) {
+          const lockedCycles = await tx.$queryRaw<Array<{ id: string }>>`
+            SELECT id FROM "BillingCycle" WHERE id = ${latestCycle.id} FOR SHARE
+          `;
+          if (lockedCycles.length === 0) {
+            continue;
+          }
           await createInvoiceWithUniqueTransferCode(tx, {
             tenantId,
             userId: student.id,
@@ -1023,7 +1324,7 @@ export async function submitTuitionReceipt(
   const safeKey = validateReceiptR2Key(tenantId, input.receiptImageKey);
   const lockKey = `tuition-receipt:${tenantId}:${safeKey}`;
 
-  const updated = await database.$transaction(async (tx) => {
+  const result = await database.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey})::bigint)`;
 
     const invoice = await tx.tuitionInvoice.findFirst({
@@ -1032,11 +1333,22 @@ export async function submitTuitionReceipt(
         id: true,
         userId: true,
         status: true,
+        receiptImageKey: true,
+        billingCycleId: true,
       },
     });
 
     if (!invoice) {
       throw new TuitionNotFoundError("Không tìm thấy hóa đơn học phí.");
+    }
+
+    if (invoice.billingCycleId) {
+      const lockedCycles = await tx.$queryRaw<Array<{ id: string }>>`
+        SELECT id FROM "BillingCycle" WHERE id = ${invoice.billingCycleId} FOR SHARE
+      `;
+      if (lockedCycles.length === 0) {
+        throw new TuitionNotFoundError("Không tìm thấy hóa đơn học phí.");
+      }
     }
 
     if (invoice.userId !== student.id) {
@@ -1103,13 +1415,138 @@ export async function submitTuitionReceipt(
       );
     }
 
-    return row;
+    return {
+      row,
+      previousReceiptKey: invoice.receiptImageKey,
+    };
   });
 
+  if (
+    result.previousReceiptKey &&
+    result.previousReceiptKey !== result.row.receiptImageKey
+  ) {
+    const stillReferenced = await database.tuitionInvoice.findFirst({
+      where: {
+        tenantId,
+        receiptImageKey: result.previousReceiptKey,
+      },
+      select: { id: true },
+    });
+    if (!stillReferenced) {
+      await deleteObjectFromR2BestEffort(tenantId, result.previousReceiptKey);
+    }
+  }
+
   return {
-    ...updated,
-    ...deriveTuitionStatusBreakdown(updated.status),
+    ...result.row,
+    ...deriveTuitionStatusBreakdown(result.row.status),
   };
+}
+
+/**
+ * Return a fresh short-lived presigned download URL for a student's own
+ * invoice receipt image.
+ */
+export async function getStudentTuitionReceiptUrl(
+  database: PrismaClient,
+  input: {
+    tenantId: string;
+    userId: string;
+    invoiceId: string;
+  }
+): Promise<{ receiptImageUrl: string }> {
+  const tenantId = requireTenantId(input.tenantId);
+  const student = await verifyActiveStudent(database, tenantId, input.userId);
+  const invoiceId = requireEntityId(
+    input.invoiceId,
+    "Không tìm thấy hóa đơn học phí."
+  );
+
+  const invoice = await database.tuitionInvoice.findFirst({
+    where: { id: invoiceId, tenantId },
+    select: {
+      id: true,
+      userId: true,
+      receiptImageKey: true,
+    },
+  });
+
+  if (!invoice) {
+    throw new TuitionNotFoundError("Không tìm thấy hóa đơn học phí.");
+  }
+
+  if (invoice.userId !== student.id) {
+    throw new TuitionAccessError(
+      "Bạn chỉ được xem ảnh minh chứng cho hóa đơn của chính mình."
+    );
+  }
+
+  if (!invoice.receiptImageKey) {
+    throw new TuitionNotFoundError("Hóa đơn này chưa có ảnh minh chứng.");
+  }
+
+  const safeKey = validateReceiptR2Key(tenantId, invoice.receiptImageKey);
+  const receiptImageUrl = await createPresignedDownloadUrlForTenant(
+    tenantId,
+    safeKey
+  );
+
+  return { receiptImageUrl };
+}
+
+/**
+ * Clean up an orphaned R2 receipt object uploaded by a student if POST .../receipt
+ * failed or was aborted before committing. Never deletes keys referenced in DB.
+ */
+export async function cleanupOrphanedTuitionReceiptKey(
+  database: PrismaClient,
+  input: {
+    tenantId: string;
+    userId: string;
+    invoiceId: string;
+    receiptImageKey: string;
+  }
+): Promise<{ deleted: boolean }> {
+  const tenantId = requireTenantId(input.tenantId);
+  const student = await verifyActiveStudent(database, tenantId, input.userId);
+  const invoiceId = requireEntityId(
+    input.invoiceId,
+    "Không tìm thấy hóa đơn học phí."
+  );
+  const safeKey = validateReceiptR2Key(tenantId, input.receiptImageKey);
+
+  const invoice = await database.tuitionInvoice.findFirst({
+    where: { id: invoiceId, tenantId },
+    select: {
+      id: true,
+      userId: true,
+    },
+  });
+
+  if (!invoice) {
+    throw new TuitionNotFoundError("Không tìm thấy hóa đơn học phí.");
+  }
+
+  if (invoice.userId !== student.id) {
+    throw new TuitionAccessError(
+      "Bạn không có quyền xóa ảnh minh chứng của học sinh khác."
+    );
+  }
+
+  const referenced = await database.tuitionInvoice.findFirst({
+    where: {
+      tenantId,
+      receiptImageKey: safeKey,
+    },
+    select: { id: true },
+  });
+
+  if (referenced) {
+    return { deleted: false };
+  }
+
+  await deleteObjectFromR2BestEffort(tenantId, safeKey);
+  return { deleted: true };
 }
 
 /**
@@ -1248,7 +1685,9 @@ export async function listTeacherTuitionInvoices(
   };
 
   for (const row of scopeSummaryRows) {
-    summary.totalAmountExpected += row.amount;
+    if (row.status !== InvoiceStatus.WAIVED) {
+      summary.totalAmountExpected += row.amount;
+    }
     if (row.status === InvoiceStatus.UNPAID) {
       summary.unpaid += 1;
     } else if (row.status === InvoiceStatus.PENDING_REVIEW) {
@@ -1349,6 +1788,7 @@ export async function approveTuitionInvoices(
         id: true,
         status: true,
         bankAccountId: true,
+        billingCycleId: true,
         classGroup: {
           select: {
             bankRoutingMode: true,
@@ -1362,6 +1802,23 @@ export async function approveTuitionInvoices(
       throw new TuitionNotFoundError(
         "Không tìm thấy hóa đơn học phí trong không gian của bạn."
       );
+    }
+
+    const cycleIdsToLock = Array.from(
+      new Set(
+        invoices
+          .map((inv) => inv.billingCycleId)
+          .filter((id): id is string => id !== null)
+      )
+    ).sort();
+    const activeLockedCycleIds = new Set<string>();
+    for (const cycleId of cycleIdsToLock) {
+      const lockedCycles = await tx.$queryRaw<Array<{ id: string }>>`
+        SELECT id FROM "BillingCycle" WHERE id = ${cycleId} FOR SHARE
+      `;
+      if (lockedCycles.length > 0) {
+        activeLockedCycleIds.add(cycleId);
+      }
     }
 
     const fixedBankIds = Array.from(
@@ -1399,6 +1856,10 @@ export async function approveTuitionInvoices(
     const skippedIds: string[] = [];
 
     for (const inv of invoices) {
+      if (inv.billingCycleId && !activeLockedCycleIds.has(inv.billingCycleId)) {
+        skippedIds.push(inv.id);
+        continue;
+      }
       if (!approvableStatuses.has(inv.status)) {
         skippedIds.push(inv.id);
         continue;
@@ -1557,29 +2018,53 @@ export async function settleTuitionInvoiceManually(
     );
   }
 
-  const [updated] = await database.tuitionInvoice.updateManyAndReturn({
-    where: { id: invoiceId, tenantId },
-    data: {
-      status: input.status,
-      approvedAt: now,
-      rejectReason: null,
-    },
-    select: {
-      id: true,
-      transferCode: true,
-      amount: true,
-      status: true,
-      rejectReason: true,
-      approvedAt: true,
-      updatedAt: true,
-    },
-  });
+  const updated = await database.$transaction(async (tx) => {
+    const existing = await tx.tuitionInvoice.findFirst({
+      where: { id: invoiceId, tenantId },
+      select: { id: true, billingCycleId: true },
+    });
+    if (!existing) {
+      throw new TuitionNotFoundError(
+        "Không tìm thấy hóa đơn học phí trong không gian của bạn."
+      );
+    }
+    if (existing.billingCycleId) {
+      const lockedCycles = await tx.$queryRaw<Array<{ id: string }>>`
+        SELECT id FROM "BillingCycle" WHERE id = ${existing.billingCycleId} FOR SHARE
+      `;
+      if (lockedCycles.length === 0) {
+        throw new TuitionNotFoundError(
+          "Không tìm thấy hóa đơn học phí trong không gian của bạn."
+        );
+      }
+    }
 
-  if (!updated) {
-    throw new TuitionNotFoundError(
-      "Không tìm thấy hóa đơn học phí trong không gian của bạn."
-    );
-  }
+    const [row] = await tx.tuitionInvoice.updateManyAndReturn({
+      where: { id: invoiceId, tenantId },
+      data: {
+        status: input.status,
+        approvedAt: now,
+        rejectReason: null,
+      },
+      select: {
+        id: true,
+        transferCode: true,
+        amount: true,
+        status: true,
+        rejectReason: true,
+        approvedAt: true,
+        updatedAt: true,
+      },
+    });
+
+    if (!row) {
+      throw new TuitionNotFoundError(
+        "Không tìm thấy hóa đơn học phí trong không gian của bạn."
+      );
+    }
+
+    return row;
+  });
 
   return {
     ...updated,

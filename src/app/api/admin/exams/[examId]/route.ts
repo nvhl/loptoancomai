@@ -10,6 +10,8 @@ import {
 } from "@/modules/exams/service";
 import { requireTeacherApiSession } from "@/modules/tenant/api-auth";
 
+const NO_STORE_HEADERS = { "Cache-Control": "no-store" } as const;
+
 export async function GET(
   request: Request,
   context: { params: Promise<{ examId: string }> }
@@ -23,7 +25,7 @@ export async function GET(
       tenantId: auth.tenant.id,
       examId,
     });
-    return NextResponse.json({ exam });
+    return NextResponse.json({ exam }, { headers: NO_STORE_HEADERS });
   } catch (error) {
     return examErrorResponse(error);
   }
@@ -39,12 +41,15 @@ export async function PATCH(
   try {
     const { examId } = await context.params;
     const body = await parseRequiredJson(request, updateExamBodySchema);
-    const exam = await updateExam(db, {
+    const { regradedAttemptCount, ...exam } = await updateExam(db, {
       ...body,
       tenantId: auth.tenant.id,
       examId,
     });
-    return NextResponse.json({ exam });
+    return NextResponse.json(
+      { exam, regradedAttemptCount },
+      { headers: NO_STORE_HEADERS }
+    );
   } catch (error) {
     return examErrorResponse(error);
   }
@@ -63,7 +68,7 @@ export async function DELETE(
       tenantId: auth.tenant.id,
       examId,
     });
-    return NextResponse.json(result);
+    return NextResponse.json(result, { headers: NO_STORE_HEADERS });
   } catch (error) {
     return examErrorResponse(error);
   }

@@ -1043,6 +1043,52 @@ export async function updateClassSessionMeta(
 }
 
 /**
+ * Delete a tenant-scoped ClassSession and all its AttendanceRecords inside a
+ * transaction protected by the session advisory lock.
+ */
+export async function deleteClassSession(
+  database: PrismaClient,
+  input: { tenantId: string; sessionId: string }
+): Promise<{ id: string; classGroupId: string; deleted: true }> {
+  const tenantId = requireTenantId(input.tenantId);
+  const sessionId = requireEntityId(
+    input.sessionId,
+    "Không tìm thấy buổi điểm danh trong không gian của bạn."
+  );
+
+  const lockKey = `attendance-session-update:${tenantId}:${sessionId}`;
+
+  return database.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey})::bigint)`;
+
+    const session = await tx.classSession.findFirst({
+      where: { id: sessionId, tenantId },
+      select: { id: true, classGroupId: true },
+    });
+
+    if (!session) {
+      throw new AttendanceNotFoundError(
+        "Không tìm thấy buổi điểm danh trong không gian của bạn."
+      );
+    }
+
+    await tx.attendanceRecord.deleteMany({
+      where: { sessionId: session.id, tenantId },
+    });
+
+    await tx.classSession.deleteMany({
+      where: { id: session.id, tenantId },
+    });
+
+    return {
+      id: session.id,
+      classGroupId: session.classGroupId,
+      deleted: true as const,
+    };
+  });
+}
+
+/**
  * Read-only monthly attendance summary for a ClassGroup (for monthly tuition
  * reconciliation & consecutive absence warnings).
  */
@@ -1110,7 +1156,7 @@ export async function getClassMonthlyAttendanceSummary(
       select: {
         id: true,
         records: {
-          where: { tenantId },
+          where: { tenantId, student: { isActive: true } },
           select: {
             studentId: true,
             status: true,
@@ -1339,7 +1385,7 @@ export async function getStudentAttendanceHistory(
               },
             },
           },
-          orderBy: [{ session: { sessionDate: "desc" } }],
+          orderBy: [{ session: { sessionDate: "desc" } }, { markedAt: "desc" }],
           take: 50,
           select: {
             status: true,
@@ -1441,6 +1487,7 @@ export async function getStudentAttendanceHistory(
   );
 
   const pendingMakeupLessons: StudentMakeupLessonDto[] = [];
+  const seenMakeupLessonIds = new Set<string>();
   for (const row of recentMissedRows) {
     if (pendingMakeupLessons.length >= 10) {
       break;
@@ -1448,6 +1495,10 @@ export async function getStudentAttendanceHistory(
     if (!canAccessMakeupLesson(row.session) || !row.session.lesson) {
       continue;
     }
+    if (seenMakeupLessonIds.has(row.session.lesson.id)) {
+      continue;
+    }
+    seenMakeupLessonIds.add(row.session.lesson.id);
     pendingMakeupLessons.push({
       lessonId: row.session.lesson.id,
       lessonTitle: row.session.lesson.title,

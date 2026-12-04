@@ -16,6 +16,7 @@ const updateHonorSchema = z.object({
   classLabel: z.string().trim().max(60).nullable().optional(),
   achievement: z.string().trim().min(1).max(160).optional(),
   scoreLabel: z.string().trim().min(1).max(40).optional(),
+  avatarKey: z.string().trim().max(500).nullable().optional(),
   showFullName: z.boolean().nullable().optional(),
   sortOrder: z.number().int().min(0).optional(),
   isPublished: z.boolean().optional(),

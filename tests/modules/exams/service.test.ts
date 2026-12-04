@@ -1,13 +1,16 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   AttemptStatus,
+  BillingMode,
   EnrollmentStatus,
   ExamMode,
+  InvoiceStatus,
   SolutionRevealRule,
   TrueFalseScoringMode,
   UserRole,
 } from "@prisma/client";
 import { db } from "@/lib/db";
+import * as r2Module from "@/modules/storage/r2";
 import { CourseValidationError } from "@/modules/courses/errors";
 import {
   createChapter,
@@ -25,6 +28,13 @@ import {
 } from "@/modules/exams/errors";
 import type { ExamAnswerKey, ExamQuestionsSchema } from "@/modules/exams/schema";
 import {
+  extractSyncedFormFieldsFromExamDetail,
+  isExamBuilderFormDirty,
+  type ExamDetailDto,
+} from "@/app/(admin)/admin/exams/_components/types";
+import {
+  cleanupOrphanedExamAssetKey,
+  cloneExam,
   createExam,
   deleteExam,
   getStudentExamSafeAccess,
@@ -36,6 +46,7 @@ import {
   upsertClassExamOverrides,
   validateExamR2Key,
 } from "@/modules/exams/service";
+import { TuitionPaymentRequiredError } from "@/modules/tuition/domain-errors";
 
 async function expectError<T extends Error>(
   promise: Promise<unknown>,
@@ -1470,6 +1481,720 @@ describe("exams service, cross-tenant isolation & safe student access", () => {
       expect(afterSubmit.solutionYoutubeEmbedUrl).toBe(
         "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?rel=0"
       );
+    });
+
+    it("exposes attemptCount/finishedAttemptCount and performs opt-in objective re-grading while preserving Part IV and answersUpdatedAt", async () => {
+      const tenant = await createTenant("regrade-ten");
+      const student1 = await createUser({ tenantId: tenant.id, fullName: "HS 1" });
+      const student2 = await createUser({ tenantId: tenant.id, fullName: "HS 2" });
+      const student3 = await createUser({ tenantId: tenant.id, fullName: "HS 3" });
+      const student4 = await createUser({ tenantId: tenant.id, fullName: "HS 4" });
+
+      const initialSchema: ExamQuestionsSchema = {
+        part1: [
+          { questionNumber: 1, maxScore: 2 },
+          { questionNumber: 2, maxScore: 2 },
+        ],
+        part2: [{ questionNumber: 1, maxScore: 2 }],
+        part3: [{ questionNumber: 1, maxScore: 1 }],
+        part4: [{ questionNumber: 1, maxScore: 3, title: "Tự luận" }],
+      };
+      const initialKey: ExamAnswerKey = {
+        part1: { "1": "A", "2": "B" },
+        part2: { "1": [true, true, false, false] },
+        part3: { "1": ["5"] },
+      };
+
+      const exam = await createExam(db, {
+        tenantId: tenant.id,
+        title: "Đề chấm lại",
+        mode: ExamMode.TIMED_EXAM,
+        examPdfKey: `tenants/${tenant.id}/exams/2026/12/regrade.pdf`,
+        trueFalseScoringMode: TrueFalseScoringMode.PROGRESSIVE_2018,
+        questionsSchema: initialSchema,
+        answerKey: initialKey,
+        isPublished: true,
+      });
+
+      const preservedUpdatedAt = new Date("2026-12-01T10:00:00.000Z");
+      const answersPayload = {
+        part1: { "1": "B", "2": "B" },
+        part2: { "1": [true, false, false, false] }, // 3/4 correct (0.5 * 2 = 1 in PROGRESSIVE_2018; 0.75 * 2 = 1.5 in EQUAL_SPLIT)
+        part3: { "1": "5" },
+      };
+
+      // Graded Part IV attempt (essayScore: 2.5 preserved)
+      const gradedAttempt = await db.examAttempt.create({
+        data: {
+          examId: exam.id,
+          userId: student1.id,
+          status: AttemptStatus.GRADED,
+          answersJson: answersPayload,
+          answersUpdatedAt: preservedUpdatedAt,
+          essayScoresJson: { "1": 2.5 },
+          essayScore: 2.5,
+          teacherComment: "Bài làm cẩn thận",
+          autoScore: 4,
+          totalScore: 6.5,
+          submittedAt: new Date("2026-12-01T10:05:00Z"),
+        },
+      });
+      // WAITING_ESSAY attempt
+      const waitingAttempt = await db.examAttempt.create({
+        data: {
+          examId: exam.id,
+          userId: student2.id,
+          status: AttemptStatus.WAITING_ESSAY,
+          answersJson: answersPayload,
+          answersUpdatedAt: preservedUpdatedAt,
+          autoScore: 4,
+          totalScore: null,
+          submittedAt: new Date("2026-12-01T10:05:00Z"),
+        },
+      });
+      // MCQ_LOCKED_UPLOADING_ESSAY attempt
+      const lockedAttempt = await db.examAttempt.create({
+        data: {
+          examId: exam.id,
+          userId: student3.id,
+          status: AttemptStatus.MCQ_LOCKED_UPLOADING_ESSAY,
+          answersJson: answersPayload,
+          answersUpdatedAt: preservedUpdatedAt,
+          autoScore: 4,
+          totalScore: null,
+        },
+      });
+      // IN_PROGRESS attempt (untouched)
+      const openAttempt = await db.examAttempt.create({
+        data: {
+          examId: exam.id,
+          userId: student4.id,
+          status: AttemptStatus.IN_PROGRESS,
+          answersJson: answersPayload,
+          answersUpdatedAt: preservedUpdatedAt,
+          autoScore: null,
+          totalScore: null,
+        },
+      });
+
+      const detail = await getTeacherExamDetail(db, {
+        tenantId: tenant.id,
+        examId: exam.id,
+      });
+      expect(detail.attemptCount).toBe(4);
+      expect(detail.finishedAttemptCount).toBe(2);
+
+      // Update key & scoring mode WITHOUT regradeExistingAttempts -> scores untouched
+      const nextKey: ExamAnswerKey = {
+        part1: { "1": "B", "2": "B" },
+        part2: { "1": [true, true, false, false] },
+        part3: { "1": ["5"] },
+      };
+      const noRegrade = await updateExam(db, {
+        tenantId: tenant.id,
+        examId: exam.id,
+        trueFalseScoringMode: TrueFalseScoringMode.EQUAL_SPLIT,
+        answerKey: nextKey,
+      });
+      expect(noRegrade.regradedAttemptCount).toBe(0);
+      expect(
+        (await db.examAttempt.findUniqueOrThrow({ where: { id: gradedAttempt.id } }))
+          .totalScore
+      ).toBe(6.5);
+
+      // Opt-in regradeExistingAttempts: true -> Part1: 2+2=4, Part2: 1.5 (EQUAL_SPLIT 3/4*2), Part3: 1 => autoScore = 6.5
+      const regraded = await updateExam(db, {
+        tenantId: tenant.id,
+        examId: exam.id,
+        regradeExistingAttempts: true,
+      });
+      expect(regraded.regradedAttemptCount).toBe(3);
+
+      const gradedAfter = await db.examAttempt.findUniqueOrThrow({
+        where: { id: gradedAttempt.id },
+      });
+      expect(gradedAfter.autoScore).toBe(6.5);
+      expect(gradedAfter.essayScore).toBe(2.5);
+      expect(gradedAfter.essayScoresJson).toEqual({ "1": 2.5 });
+      expect(gradedAfter.teacherComment).toBe("Bài làm cẩn thận");
+      expect(gradedAfter.totalScore).toBe(9);
+      expect(gradedAfter.status).toBe(AttemptStatus.GRADED);
+      expect(gradedAfter.answersJson).toEqual(answersPayload);
+      expect(gradedAfter.answersUpdatedAt?.toISOString()).toBe(
+        preservedUpdatedAt.toISOString()
+      );
+      expect(gradedAfter.autoComment).toBeTruthy();
+
+      const waitingAfter = await db.examAttempt.findUniqueOrThrow({
+        where: { id: waitingAttempt.id },
+      });
+      expect(waitingAfter.autoScore).toBe(6.5);
+      expect(waitingAfter.totalScore).toBeNull();
+      expect(waitingAfter.status).toBe(AttemptStatus.WAITING_ESSAY);
+      expect(waitingAfter.answersUpdatedAt?.toISOString()).toBe(
+        preservedUpdatedAt.toISOString()
+      );
+
+      const lockedAfter = await db.examAttempt.findUniqueOrThrow({
+        where: { id: lockedAttempt.id },
+      });
+      expect(lockedAfter.autoScore).toBe(6.5);
+      expect(lockedAfter.totalScore).toBeNull();
+      expect(lockedAfter.status).toBe(AttemptStatus.MCQ_LOCKED_UPLOADING_ESSAY);
+      expect(lockedAfter.answersUpdatedAt?.toISOString()).toBe(
+        preservedUpdatedAt.toISOString()
+      );
+
+      const openAfter = await db.examAttempt.findUniqueOrThrow({
+        where: { id: openAttempt.id },
+      });
+      expect(openAfter.autoScore).toBeNull();
+      expect(openAfter.totalScore).toBeNull();
+
+      // Removing Part IV transitions WAITING_ESSAY -> GRADED cleanly
+      await updateExam(db, {
+        tenantId: tenant.id,
+        examId: exam.id,
+        questionsSchema: {
+          part1: initialSchema.part1,
+          part2: initialSchema.part2,
+          part3: initialSchema.part3,
+          part4: [],
+        },
+        regradeExistingAttempts: true,
+      });
+      const waitingPromoted = await db.examAttempt.findUniqueOrThrow({
+        where: { id: waitingAttempt.id },
+      });
+      expect(waitingPromoted.status).toBe(AttemptStatus.GRADED);
+      expect(waitingPromoted.totalScore).toBe(6.5);
+    });
+
+    it("clones an exam safely as an unpublished 0-attempt copy and guards shared R2 keys on delete/update", async () => {
+      const deleteSpy = vi
+        .spyOn(r2Module, "deleteObjectFromR2BestEffort")
+        .mockResolvedValue(undefined);
+
+      try {
+        const tenantA = await createTenant("clone-a");
+        const tenantB = await createTenant("clone-b");
+        const treeA = await seedCourseTree(tenantA.id);
+        const studentA = await createUser({ tenantId: tenantA.id });
+
+        const longTitle = "Đề ".repeat(65).trim(); // 195 chars -> forces truncation with " (Bản sao)"
+        const examPdfKey = `tenants/${tenantA.id}/exams/2026/12/source.pdf`;
+        const solutionPdfKey = `tenants/${tenantA.id}/solutions/2026/12/source-sol.pdf`;
+
+        const source = await createExam(db, {
+          tenantId: tenantA.id,
+          courseId: treeA.course.id,
+          lessonId: treeA.lesson.id,
+          title: longTitle,
+          mode: ExamMode.TIMED_EXAM,
+          examPdfKey,
+          solutionPdfKey,
+          questionsSchema: sampleObjectiveOnlyQuestions,
+          answerKey: sampleAnswerKey,
+          isPublished: true,
+        });
+        await db.examAttempt.create({
+          data: {
+            examId: source.id,
+            userId: studentA.id,
+            status: AttemptStatus.SUBMITTED,
+            autoScore: 8,
+            totalScore: 8,
+          },
+        });
+        await upsertClassExamOverrides(db, {
+          tenantId: tenantA.id,
+          examId: source.id,
+          overrides: [
+            {
+              classGroupId: treeA.defaultClassGroup.id,
+              isHidden: true,
+            },
+          ],
+        });
+
+        await expectError(
+          cloneExam(db, { tenantId: tenantB.id, examId: source.id }),
+          ExamNotFoundError,
+          404
+        );
+
+        const cloned = await cloneExam(db, {
+          tenantId: tenantA.id,
+          examId: source.id,
+        });
+        expect(cloned.id).not.toBe(source.id);
+        expect(cloned.title.endsWith(" (Bản sao)")).toBe(true);
+        expect(cloned.title.length).toBeLessThanOrEqual(200);
+        expect(cloned.isPublished).toBe(false);
+        expect(cloned.attemptCount).toBe(0);
+        expect(cloned.overrideCount).toBe(0);
+        expect(cloned.courseId).toBe(treeA.course.id);
+
+        // Deleting source while clone still references the R2 keys must NOT delete R2 objects
+        await deleteExam(db, { tenantId: tenantA.id, examId: source.id });
+        expect(deleteSpy).not.toHaveBeenCalled();
+
+        // Replacing solutionPdfKey on clone deletes old solutionPdfKey (now unreferenced)
+        await updateExam(db, {
+          tenantId: tenantA.id,
+          examId: cloned.id,
+          solutionPdfKey: null,
+        });
+        expect(deleteSpy).toHaveBeenCalledTimes(1);
+        expect(deleteSpy).toHaveBeenCalledWith(tenantA.id, solutionPdfKey);
+
+        // Deleting clone removes final reference to examPdfKey -> R2 deleted
+        deleteSpy.mockClear();
+        await deleteExam(db, { tenantId: tenantA.id, examId: cloned.id });
+        expect(deleteSpy).toHaveBeenCalledTimes(1);
+        expect(deleteSpy).toHaveBeenCalledWith(tenantA.id, examPdfKey);
+      } finally {
+        deleteSpy.mockRestore();
+      }
+    });
+
+    it("normalizes short youtu.be URL on updateExam and clears ExamBuilderWorkspace dirty state after re-sync", async () => {
+      const tenant = await createTenant("exam-yt-sync");
+      const tree = await seedCourseTree(tenant.id);
+      const exam = await createExam(db, {
+        tenantId: tenant.id,
+        courseId: tree.course.id,
+        lessonId: tree.lesson.id,
+        title: "Đề YouTube Sync",
+        examPdfKey: `tenants/${tenant.id}/exams/2026/12/yt.pdf`,
+        questionsSchema: sampleObjectiveOnlyQuestions,
+        answerKey: sampleAnswerKey,
+      });
+
+      const updated = await updateExam(db, {
+        tenantId: tenant.id,
+        examId: exam.id,
+        solutionYoutubeUrl: "https://youtu.be/dQw4w9WgXcQ",
+      });
+      expect(updated.solutionYoutubeUrl).toBe(
+        "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+      );
+
+      const detail = await getTeacherExamDetail(db, {
+        tenantId: tenant.id,
+        examId: exam.id,
+      });
+      const detailDto: ExamDetailDto = {
+        ...detail,
+        openAt: detail.openAt ? detail.openAt.toISOString() : null,
+        closeAt: detail.closeAt ? detail.closeAt.toISOString() : null,
+        createdAt: detail.createdAt.toISOString(),
+        updatedAt: detail.updatedAt.toISOString(),
+        classOverrides: detail.classOverrides.map((ov) => ({
+          ...ov,
+          openAt: ov.openAt ? ov.openAt.toISOString() : null,
+          closeAt: ov.closeAt ? ov.closeAt.toISOString() : null,
+          createdAt: ov.createdAt.toISOString(),
+          updatedAt: ov.updatedAt.toISOString(),
+        })),
+        courseClassGroups: detail.courseClassGroups.map((cg) => ({
+          ...cg,
+          createdAt: cg.createdAt.toISOString(),
+        })),
+      };
+
+      const staleClientFields = {
+        ...extractSyncedFormFieldsFromExamDetail(detailDto),
+        solutionYoutubeUrl: "https://youtu.be/dQw4w9WgXcQ",
+      };
+      expect(
+        isExamBuilderFormDirty({
+          mode: "edit",
+          savedExam: detailDto,
+          initialBinding: {
+            courseId: detailDto.courseId ?? "",
+            lessonId: detailDto.lessonId ?? "",
+          },
+          current: staleClientFields,
+        })
+      ).toBe(true);
+
+      const resyncedClientFields = extractSyncedFormFieldsFromExamDetail(detailDto);
+      expect(
+        isExamBuilderFormDirty({
+          mode: "edit",
+          savedExam: detailDto,
+          initialBinding: {
+            courseId: detailDto.courseId ?? "",
+            lessonId: detailDto.lessonId ?? "",
+          },
+          current: resyncedClientFields,
+        })
+      ).toBe(false);
+    });
+
+    it("rejects V8 calendar rollover and invalid ISO date strings on createExam, updateExam, and upsertClassExamOverrides", async () => {
+      const tenant = await createTenant("rollover-dates");
+      const tree = await seedCourseTree(tenant.id);
+      const validExam = await createExam(db, {
+        tenantId: tenant.id,
+        courseId: tree.course.id,
+        lessonId: tree.lesson.id,
+        title: "Đề hợp lệ kiểm tra ngày",
+        examPdfKey: `tenants/${tenant.id}/exams/2026/12/valid-dates.pdf`,
+        questionsSchema: sampleObjectiveOnlyQuestions,
+        answerKey: sampleAnswerKey,
+      });
+
+      const invalidDateStrings = [
+        "2026-02-30",
+        "2026-02-30T16:59:59.999Z",
+        "2026-04-31",
+        "2025-02-29T10:00:00Z",
+        "not-a-date",
+      ];
+
+      for (const badDate of invalidDateStrings) {
+        await expectError(
+          createExam(db, {
+            tenantId: tenant.id,
+            title: "Đề ngày lỗi",
+            examPdfKey: `tenants/${tenant.id}/exams/2026/12/bad-open.pdf`,
+            questionsSchema: sampleObjectiveOnlyQuestions,
+            answerKey: sampleAnswerKey,
+            openAt: badDate,
+          }),
+          ExamValidationError,
+          400,
+          "INVALID_DATE"
+        );
+
+        await expectError(
+          updateExam(db, {
+            tenantId: tenant.id,
+            examId: validExam.id,
+            closeAt: badDate,
+          }),
+          ExamValidationError,
+          400,
+          "INVALID_DATE"
+        );
+
+        await expectError(
+          upsertClassExamOverrides(db, {
+            tenantId: tenant.id,
+            examId: validExam.id,
+            overrides: [
+              {
+                classGroupId: tree.defaultClassGroup.id,
+                openAt: badDate,
+              },
+            ],
+          }),
+          ExamValidationError,
+          400,
+          "INVALID_DATE"
+        );
+      }
+    });
+
+    it("bypasses paywall in getStudentExamSafeAccess only while a non-expired open attempt exists, and gates reveal when hardCutoffAtClose=false", async () => {
+      const tenant = await createTenant("svc-paywall-nhc");
+      const tree = await seedCourseTree(tenant.id);
+      const student = await createUser({ tenantId: tenant.id });
+      await joinClassByCode(db, {
+        tenantId: tenant.id,
+        userId: student.id,
+        joinCode: tree.defaultClassGroup.joinCode,
+      });
+
+      await db.classGroup.update({
+        where: { id: tree.defaultClassGroup.id },
+        data: { billingMode: BillingMode.ONE_TIME, tuitionAmount: 500_000 },
+      });
+
+      const exam = await createExam(db, {
+        tenantId: tenant.id,
+        courseId: tree.course.id,
+        lessonId: tree.lesson.id,
+        title: "Đề kiểm tra paywall & không cắt cứng",
+        mode: ExamMode.TIMED_EXAM,
+        examPdfKey: `tenants/${tenant.id}/exams/2026/12/pw-nhc.pdf`,
+        solutionPdfKey: `tenants/${tenant.id}/solutions/2026/12/pw-nhc-sol.pdf`,
+        solutionRevealRule: SolutionRevealRule.AFTER_OWN_GROUP_CLOSE,
+        openAt: new Date("2026-12-01T08:00:00Z"),
+        closeAt: new Date("2026-12-01T10:00:00Z"),
+        durationMinutes: 60,
+        hardCutoffAtClose: false,
+        essayUploadGraceMinutes: 5,
+        questionsSchema: sampleQuestionsWithPart4,
+        answerKey: sampleAnswerKey,
+        isPublished: true,
+      });
+
+      // No open attempt + unpaid ONE_TIME -> 403
+      await expectError(
+        getStudentExamSafeAccess(db, {
+          tenantId: tenant.id,
+          userId: student.id,
+          examId: exam.id,
+          now: new Date("2026-12-01T09:00:00Z"),
+        }),
+        TuitionPaymentRequiredError,
+        403
+      );
+
+      // Non-expired IN_PROGRESS attempt -> allowed, and reveal stays locked at closeAt + 5m until closeAt + 60m + 5m
+      const openAttempt = await db.examAttempt.create({
+        data: {
+          examId: exam.id,
+          userId: student.id,
+          classGroupId: tree.defaultClassGroup.id,
+          status: AttemptStatus.IN_PROGRESS,
+          startedAt: new Date("2026-12-01T09:50:00Z"),
+          mcqDeadlineAt: new Date("2026-12-01T10:50:00Z"),
+          essayDeadlineAt: new Date("2026-12-01T10:55:00Z"),
+        },
+      });
+
+      const accessWhileOpen = await getStudentExamSafeAccess(db, {
+        tenantId: tenant.id,
+        userId: student.id,
+        examId: exam.id,
+        now: new Date("2026-12-01T10:10:00Z"),
+      });
+      expect(accessWhileOpen.id).toBe(exam.id);
+      expect(accessWhileOpen.reveal.canReveal).toBe(false);
+      expect(accessWhileOpen.reveal.revealAt).toEqual(
+        new Date("2026-12-01T11:05:00Z")
+      );
+      expect(accessWhileOpen.answerKey).toBeNull();
+
+      // Finish attempt -> paywall blocks access again!
+      await db.examAttempt.update({
+        where: { id: openAttempt.id },
+        data: { status: AttemptStatus.WAITING_ESSAY, submittedAt: new Date("2026-12-01T10:15:00Z") },
+      });
+
+      await expectError(
+        getStudentExamSafeAccess(db, {
+          tenantId: tenant.id,
+          userId: student.id,
+          examId: exam.id,
+          now: new Date("2026-12-01T10:16:00Z"),
+        }),
+        TuitionPaymentRequiredError,
+        403
+      );
+
+      // Settle tuition -> reveal unlocks only at 11:05:00
+      await db.tuitionInvoice.create({
+        data: {
+          tenantId: tenant.id,
+          userId: student.id,
+          classGroupId: tree.defaultClassGroup.id,
+          transferCode: `WDH-${tenant.id.slice(-6)}-1`,
+          amount: 500_000,
+          status: InvoiceStatus.PAID_OFFLINE,
+        },
+      });
+
+      const unlockedAccess = await getStudentExamSafeAccess(db, {
+        tenantId: tenant.id,
+        userId: student.id,
+        examId: exam.id,
+        now: new Date("2026-12-01T11:05:00Z"),
+      });
+      expect(unlockedAccess.reveal.canReveal).toBe(true);
+      expect(unlockedAccess.answerKey).toEqual(sampleAnswerKey);
+      expect(unlockedAccess.solutionPdfUrl).toContain("r2.cloudflarestorage.com");
+    });
+
+    it("recomputes/clamps Part IV scores, preserves 0-photo SUBMITTED attempts, and clears essay fields when Part IV is removed during regrade", async () => {
+      const tenant = await createTenant("regrade-p4-edge");
+      const gradedStudent = await createUser({ tenantId: tenant.id, fullName: "Graded HS" });
+      const submittedStudent = await createUser({ tenantId: tenant.id, fullName: "Submitted HS" });
+
+      const initialSchema: ExamQuestionsSchema = {
+        part1: [{ questionNumber: 1, maxScore: 4 }],
+        part2: [],
+        part3: [],
+        part4: [
+          { questionNumber: 1, maxScore: 4, title: "Bài 1" },
+          { questionNumber: 2, maxScore: 2, title: "Bài 2" },
+        ],
+      };
+      const initialKey: ExamAnswerKey = {
+        part1: { "1": "A" },
+        part2: {},
+        part3: {},
+      };
+
+      const exam = await createExam(db, {
+        tenantId: tenant.id,
+        title: "Đề regrade Part IV edge",
+        mode: ExamMode.PRACTICE,
+        examPdfKey: `tenants/${tenant.id}/exams/2026/12/regrade-p4.pdf`,
+        questionsSchema: initialSchema,
+        answerKey: initialKey,
+        isPublished: true,
+      });
+
+      const gradedAttempt = await db.examAttempt.create({
+        data: {
+          examId: exam.id,
+          userId: gradedStudent.id,
+          status: AttemptStatus.GRADED,
+          answersJson: { part1: { "1": "A" } },
+          essayScoresJson: { "1": 3.5, "2": 1.5 },
+          essayScore: 5.0,
+          autoScore: 4,
+          totalScore: 9,
+          submittedAt: new Date("2026-12-01T10:00:00Z"),
+        },
+      });
+
+      // Lower Q1 maxScore to 3 and drop Q2 -> essayScore clamps Q1 to 3 and removes Q2
+      await updateExam(db, {
+        tenantId: tenant.id,
+        examId: exam.id,
+        questionsSchema: {
+          part1: [{ questionNumber: 1, maxScore: 4 }],
+          part2: [],
+          part3: [],
+          part4: [{ questionNumber: 1, maxScore: 3, title: "Bài 1" }],
+        },
+        regradeExistingAttempts: true,
+      });
+
+      const afterClamp = await db.examAttempt.findUniqueOrThrow({
+        where: { id: gradedAttempt.id },
+      });
+      expect(afterClamp.status).toBe(AttemptStatus.GRADED);
+      expect(afterClamp.essayScore).toBe(3);
+      expect(afterClamp.essayScoresJson).toEqual({ "1": 3 });
+      expect(afterClamp.totalScore).toBe(7);
+
+      // Remove Part IV completely -> clears essayScore & essayScoresJson
+      await updateExam(db, {
+        tenantId: tenant.id,
+        examId: exam.id,
+        questionsSchema: {
+          part1: [{ questionNumber: 1, maxScore: 4 }],
+          part2: [],
+          part3: [],
+          part4: [],
+        },
+        regradeExistingAttempts: true,
+      });
+
+      const afterRemovePart4 = await db.examAttempt.findUniqueOrThrow({
+        where: { id: gradedAttempt.id },
+      });
+      expect(afterRemovePart4.status).toBe(AttemptStatus.GRADED);
+      expect(afterRemovePart4.essayScore).toBeNull();
+      expect(afterRemovePart4.essayScoresJson).toBeNull();
+      expect(afterRemovePart4.totalScore).toBe(4);
+
+      // Create a 0-photo SUBMITTED attempt, then add Part IV -> must preserve SUBMITTED
+      const submittedAttempt = await db.examAttempt.create({
+        data: {
+          examId: exam.id,
+          userId: submittedStudent.id,
+          status: AttemptStatus.SUBMITTED,
+          answersJson: { part1: { "1": "A" } },
+          autoScore: 4,
+          totalScore: 4,
+          submittedAt: new Date("2026-12-01T10:05:00Z"),
+        },
+      });
+
+      await updateExam(db, {
+        tenantId: tenant.id,
+        examId: exam.id,
+        questionsSchema: initialSchema,
+        regradeExistingAttempts: true,
+      });
+
+      const afterAddPart4 = await db.examAttempt.findUniqueOrThrow({
+        where: { id: submittedAttempt.id },
+      });
+      expect(afterAddPart4.status).toBe(AttemptStatus.SUBMITTED);
+      expect(afterAddPart4.totalScore).toBe(4);
+    });
+
+    it("cleans up unreferenced exam/solution R2 keys via cleanupOrphanedExamAssetKey with tenant & reference guards", async () => {
+      const deleteSpy = vi
+        .spyOn(r2Module, "deleteObjectFromR2BestEffort")
+        .mockResolvedValue(undefined);
+
+      try {
+        const tenantA = await createTenant("clean-ex-a");
+        const tenantB = await createTenant("clean-ex-b");
+
+        const committedExamKey = `tenants/${tenantA.id}/exams/2026/12/committed.pdf`;
+        const committedSolKey = `tenants/${tenantA.id}/solutions/2026/12/committed-sol.pdf`;
+        const orphanExamKey = `tenants/${tenantA.id}/exams/2026/12/orphan.pdf`;
+        const orphanSolKey = `tenants/${tenantA.id}/solutions/2026/12/orphan-sol.pdf`;
+
+        await createExam(db, {
+          tenantId: tenantA.id,
+          title: "Đề tham chiếu R2",
+          examPdfKey: committedExamKey,
+          solutionPdfKey: committedSolKey,
+          questionsSchema: sampleObjectiveOnlyQuestions,
+          answerKey: sampleAnswerKey,
+        });
+
+        expect(
+          await cleanupOrphanedExamAssetKey(db, {
+            tenantId: tenantA.id,
+            assetKey: committedExamKey,
+          })
+        ).toEqual({ deleted: false });
+        expect(
+          await cleanupOrphanedExamAssetKey(db, {
+            tenantId: tenantA.id,
+            assetKey: committedSolKey,
+          })
+        ).toEqual({ deleted: false });
+        expect(deleteSpy).not.toHaveBeenCalled();
+
+        await expectError(
+          cleanupOrphanedExamAssetKey(db, {
+            tenantId: tenantA.id,
+            assetKey: `tenants/${tenantB.id}/exams/2026/12/b.pdf`,
+          }),
+          ExamAccessError,
+          403
+        );
+        await expectError(
+          cleanupOrphanedExamAssetKey(db, {
+            tenantId: tenantA.id,
+            assetKey: `tenants/${tenantA.id}/lessons/2026/12/wrong.pdf`,
+          }),
+          ExamValidationError,
+          400
+        );
+
+        expect(
+          await cleanupOrphanedExamAssetKey(db, {
+            tenantId: tenantA.id,
+            assetKey: orphanExamKey,
+          })
+        ).toEqual({ deleted: true });
+        expect(
+          await cleanupOrphanedExamAssetKey(db, {
+            tenantId: tenantA.id,
+            assetKey: orphanSolKey,
+          })
+        ).toEqual({ deleted: true });
+        expect(deleteSpy).toHaveBeenCalledTimes(2);
+        expect(deleteSpy).toHaveBeenCalledWith(tenantA.id, orphanExamKey);
+        expect(deleteSpy).toHaveBeenCalledWith(tenantA.id, orphanSolKey);
+      } finally {
+        deleteSpy.mockRestore();
+      }
     });
   });
 });

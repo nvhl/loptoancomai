@@ -8,7 +8,7 @@ import {
 
 const PART1_CHOICE_SET = new Set<string>(["A", "B", "C", "D"]);
 const PART1_ENTRY_REGEX =
-  /^(?:(?:câu|cau)\s*)?(\d+)\s*(?:[.):\-]\s*)?([A-Za-z])(?=$|[\s,;])/i;
+  /^(?:(?:câu|cau)\s*)?(\d+)\s*(?:[.):\-]\s*)?([A-Za-z])(?=$|[\s,;]|\.(?:$|[\s,;]))/i;
 
 const PART2_SEGMENT_PREFIX_REGEX =
   /^(?:(?:câu|cau)\s*)?(\d+)\s*(?:[.):\-]\s*|\s+)(.*)$/i;
@@ -60,7 +60,9 @@ export function parsePart1AnswerText(
   let cursor = 0;
 
   while (cursor < rawText.length) {
-    const sepMatch = /^[\s,;]+/.exec(rawText.slice(cursor));
+    const sepMatch = /^(?:[\s,;]+|\.(?=$|[\s,;]))+/.exec(
+      rawText.slice(cursor)
+    );
     if (sepMatch) {
       cursor += sepMatch[0].length;
     }

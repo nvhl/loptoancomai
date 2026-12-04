@@ -1,3 +1,5 @@
+import { sanitizeJoinCode } from "@/modules/auth/guards";
+
 export interface ParsedScheduleSlots {
   session1: string | null;
   session2: string | null;
@@ -10,8 +12,53 @@ export interface ScheduleTableClassItem {
   courseTitle: string;
   gradeLevel: string | null;
   scheduleText: string | null;
-  joinCode: string;
+  joinCode: string | null;
   isEnrolling?: boolean;
+}
+
+/**
+ * Build class CTA href propagating `?joinCode=` ONLY when `isEnrolling === true`
+ * and `joinCode` is valid. Preserves `?next=/student?joinCode=...` if `baseHref`
+ * points to an onboarding step (`/complete-profile`, `/change-password`, `/login`).
+ */
+export function buildScheduleClassCtaHref(
+  baseHref: string,
+  item: Pick<ScheduleTableClassItem, "isEnrolling" | "joinCode">
+): string {
+  if (!item.isEnrolling) {
+    return baseHref;
+  }
+  const safeCode = sanitizeJoinCode(item.joinCode);
+  if (!safeCode) {
+    return baseHref;
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(baseHref, "http://placeholder.local");
+  } catch {
+    return baseHref;
+  }
+
+  if (parsed.origin !== "http://placeholder.local") {
+    return baseHref;
+  }
+
+  if (
+    parsed.pathname === "/complete-profile" ||
+    parsed.pathname === "/change-password" ||
+    parsed.pathname === "/login"
+  ) {
+    parsed.searchParams.set("next", `/student?joinCode=${safeCode}`);
+    return `${parsed.pathname}${parsed.search}${parsed.hash}`;
+  }
+
+  if (parsed.pathname === "/register" || parsed.pathname === "/student") {
+    parsed.searchParams.set("joinCode", safeCode);
+    return `${parsed.pathname}${parsed.search}${parsed.hash}`;
+  }
+
+  return baseHref;
 }
 
 export interface GroupedScheduleSection {

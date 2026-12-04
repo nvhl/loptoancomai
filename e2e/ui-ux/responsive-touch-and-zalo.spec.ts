@@ -15,9 +15,14 @@ import {
   parseVnDateStringToDbDate,
 } from "@/modules/attendance/dates";
 import {
+  authenticateOrphanGoogleStudentContext,
+  buildSyntheticPngBuffer,
   clearQaRateLimits,
+  createSessionCookieForUser,
+  createStudentWithPassword,
   getQaRuntime,
   loginTenantUserViaUi,
+  putObjectInR2Mock,
   readDownloadBuffer,
   visitTenantEntry,
   withQaDb,
@@ -25,8 +30,12 @@ import {
 
 const UI_STUDENT_PHONE = "0918888801";
 const UI_STUDENT_PASS = "UiAudit@2026";
+const UI_FORCED_PW_PHONE = "0918888803";
+const UI_ORPHAN_GOOGLE_PREFIX = "qa-ui-orphan-google-";
 const UI_EXAM_TITLE = "Đề Kiểm Tra UI Responsive 4 Phần";
+const UI_RESULT_EXAM_TITLE = "Đề Kết Quả Zalo Fallback UI QA";
 const UI_VIEW_ONLY_DOC_TITLE = "Tài liệu Chỉ Xem Online UI QA";
+const UI_ZALO_COURSE_SLUG = "qa-ui-zalo-lesson-sync-course";
 const UI_MATRIX_COURSE_SLUG = "qa-ui-matrix-15-course";
 const UI_MATRIX_STUDENT_PHONE = "0918888802";
 
@@ -366,7 +375,10 @@ async function assertMobileExamStickyBarDoesNotOverlapControls(
 
 interface UiFixtureIds {
   uiExamId: string;
+  uiResultExamId: string;
   viewOnlyDocId: string;
+  zaloCourseGroupId: string;
+  zaloLesson2Id: string;
   matrixCourseId: string;
   matrixClassGroupId: string;
 }
@@ -381,7 +393,7 @@ test.describe("Task 4A: Responsive Viewports, Mobile Tap Targets, Zalo WebView &
       await db.exam.deleteMany({
         where: {
           tenantId: runtime.seed.tenantA.id,
-          title: UI_EXAM_TITLE,
+          title: { in: [UI_EXAM_TITLE, UI_RESULT_EXAM_TITLE] },
         },
       });
       await db.lessonDocument.deleteMany({
@@ -393,7 +405,7 @@ test.describe("Task 4A: Responsive Viewports, Mobile Tap Targets, Zalo WebView &
       await db.course.deleteMany({
         where: {
           tenantId: runtime.seed.tenantA.id,
-          slug: UI_MATRIX_COURSE_SLUG,
+          slug: { in: [UI_MATRIX_COURSE_SLUG, UI_ZALO_COURSE_SLUG] },
         },
       });
       await db.exam.deleteMany({
@@ -405,7 +417,18 @@ test.describe("Task 4A: Responsive Viewports, Mobile Tap Targets, Zalo WebView &
       await db.user.deleteMany({
         where: {
           tenantId: runtime.seed.tenantA.id,
-          phone: { in: [UI_STUDENT_PHONE, UI_MATRIX_STUDENT_PHONE] },
+          OR: [
+            {
+              phone: {
+                in: [
+                  UI_STUDENT_PHONE,
+                  UI_MATRIX_STUDENT_PHONE,
+                  UI_FORCED_PW_PHONE,
+                ],
+              },
+            },
+            { googleId: { startsWith: UI_ORPHAN_GOOGLE_PREFIX } },
+          ],
         },
       });
       await db.classSession.deleteMany({
@@ -432,6 +455,15 @@ test.describe("Task 4A: Responsive Viewports, Mobile Tap Targets, Zalo WebView &
     const tenantA = runtime.seed.tenantA;
     const passHash = await hashPassword(UI_STUDENT_PASS);
     const now = Date.now();
+    const zaloImageDocKey = `tenants/${tenantA.id}/lessons/2026/01/qa-zalo-image-doc.png`;
+
+    await putObjectInR2Mock({
+      r2BaseUrl: runtime.r2BaseUrl,
+      r2Bucket: runtime.r2Bucket,
+      key: zaloImageDocKey,
+      body: buildSyntheticPngBuffer(120, 120),
+      contentType: "image/png",
+    });
 
     return withQaDb(runtime.databaseUrl, async (db) => {
       const uiStudent = await db.user.create({
@@ -524,6 +556,131 @@ test.describe("Task 4A: Responsive Viewports, Mobile Tap Targets, Zalo WebView &
             part2: { "1": [true, false, true, false] },
             part3: { "1": "5", "2": "0" },
           }),
+        },
+      });
+
+      // Dedicated exhausted-attempt exam for Zalo ExamResultSummary solutionPdfUrl fallback (#16)
+      const uiResultExam = await db.exam.create({
+        data: {
+          tenantId: tenantA.id,
+          courseId: tenantA.course.id,
+          lessonId: tenantA.course.lessonId,
+          title: UI_RESULT_EXAM_TITLE,
+          mode: ExamMode.PRACTICE,
+          isPublicTrial: false,
+          isFreePreview: true,
+          examPdfKey: tenantA.exams.gdpt2018.examPdfKey,
+          solutionPdfKey: tenantA.exams.gdpt2018.solutionPdfKey,
+          solutionRevealRule: SolutionRevealRule.IMMEDIATELY,
+          durationMinutes: 30,
+          maxAttempts: 1,
+          trueFalseScoringMode: TrueFalseScoringMode.PROGRESSIVE_2018,
+          questionsSchemaJson: toJsonInput({
+            part1: [{ questionNumber: 1, maxScore: 10 }],
+            part2: [],
+            part3: [],
+            part4: [],
+          }),
+          answerKeyJson: toJsonInput({
+            part1: { "1": "A" },
+            part2: {},
+            part3: {},
+          }),
+          totalMaxScore: 10,
+          isPublished: true,
+        },
+        select: { id: true },
+      });
+      await db.examAttempt.create({
+        data: {
+          examId: uiResultExam.id,
+          userId: uiStudent.id,
+          classGroupId: tenantA.classGroups.ca1.id,
+          status: AttemptStatus.GRADED,
+          startedAt: new Date(now - 5_400_000),
+          submittedAt: new Date(now - 4_800_000),
+          autoScore: 10,
+          totalScore: 10,
+          teacherComment: "Hoàn thành tốt!",
+          answersJson: toJsonInput({
+            part1: { "1": "A" },
+            part2: {},
+            part3: {},
+          }),
+        },
+      });
+
+      // Dedicated 2-lesson course with image document for Zalo ?lessonId= & image zoom check (#19)
+      const zaloCourse = await db.course.create({
+        data: {
+          tenantId: tenantA.id,
+          title: "Khóa Zalo Lesson Sync & Zoom QA",
+          slug: UI_ZALO_COURSE_SLUG,
+          gradeLevel: "Lớp 12",
+          isPublished: true,
+          sortOrder: 97,
+        },
+      });
+      const zaloTerm = await db.term.create({
+        data: {
+          courseId: zaloCourse.id,
+          title: "Học kỳ Zalo Sync",
+          isPublished: true,
+          sortOrder: 1,
+        },
+      });
+      const zaloChapter = await db.chapter.create({
+        data: {
+          termId: zaloTerm.id,
+          title: "Chương Zalo Sync",
+          isPublished: true,
+          sortOrder: 1,
+        },
+      });
+      await db.lesson.create({
+        data: {
+          chapterId: zaloChapter.id,
+          title: "Bài 1: Mở đầu Zalo Sync",
+          isFreePreview: true,
+          isPublished: true,
+          sortOrder: 1,
+        },
+      });
+      const zaloLesson2 = await db.lesson.create({
+        data: {
+          chapterId: zaloChapter.id,
+          title: "Bài 2: Tài liệu Ảnh & URL Sync QA",
+          contentNote: "Kiểm tra đồng bộ URL ?lessonId= và phóng to ảnh",
+          isFreePreview: true,
+          isPublished: true,
+          sortOrder: 2,
+        },
+      });
+      await db.lessonDocument.create({
+        data: {
+          lessonId: zaloLesson2.id,
+          title: "Sơ đồ tư duy Bài 2 (PNG)",
+          r2Key: zaloImageDocKey,
+          allowDownload: true,
+          sortOrder: 1,
+        },
+      });
+      const zaloCourseGroup = await db.classGroup.create({
+        data: {
+          tenantId: tenantA.id,
+          courseId: zaloCourse.id,
+          name: "Ca Zalo Sync QA",
+          joinCode: "ZALOSYNC",
+          billingMode: BillingMode.FREE,
+          autoApproveJoin: true,
+          isActive: true,
+        },
+      });
+      await db.enrollment.create({
+        data: {
+          userId: uiStudent.id,
+          classGroupId: zaloCourseGroup.id,
+          status: EnrollmentStatus.ACTIVE,
         },
       });
 
@@ -708,7 +865,10 @@ test.describe("Task 4A: Responsive Viewports, Mobile Tap Targets, Zalo WebView &
 
       return {
         uiExamId: uiExam.id,
+        uiResultExamId: uiResultExam.id,
         viewOnlyDocId: viewOnlyDoc.id,
+        zaloCourseGroupId: zaloCourseGroup.id,
+        zaloLesson2Id: zaloLesson2.id,
         matrixCourseId: matrixCourse.id,
         matrixClassGroupId: matrixGroup.id,
       };
@@ -797,18 +957,36 @@ test.describe("Task 4A: Responsive Viewports, Mobile Tap Targets, Zalo WebView &
         });
         await expect(safeLessonExternalLink).toBeVisible();
         const safeLessonHref = await safeLessonExternalLink.getAttribute("href");
-        expect(safeLessonHref).toContain("/student/classes/");
+        expect(safeLessonHref).toBeTruthy();
+        const safeLessonUrl = new URL(safeLessonHref!, zaloPage.url());
+        expect(safeLessonUrl.pathname).toBe(`/t/${tenantA.slug}`);
+        expect(safeLessonUrl.searchParams.get("next")).toContain(
+          "/student/classes/"
+        );
         expect(safeLessonHref).not.toContain("X-Amz-");
         await expect(
           zaloPage.getByRole("button", { name: /Sao chép link trang/i })
         ).toBeVisible();
         await assertMobileTapTargets(zaloPage, "zalo-webview view-only doc");
 
-        // 1B. Exam room PDF in Zalo WebView
+        // 1B. Exam room PDF in Zalo WebView (external handoff allowed before TIMED_EXAM starts, suppressed once active)
         await zaloPage.goto(
           `/student/exams/${fixtures.uiExamId}?classGroupId=${tenantA.classGroups.ca1.id}`,
           { waitUntil: "networkidle" }
         );
+        const preStartExternalLink = zaloPage.getByRole("link", {
+          name: /Mở bằng Safari \/ Chrome/i,
+        });
+        await expect(preStartExternalLink).toBeVisible();
+        const preStartHref = await preStartExternalLink.getAttribute("href");
+        expect(preStartHref).toBeTruthy();
+        const preStartUrl = new URL(preStartHref!, zaloPage.url());
+        expect(preStartUrl.pathname).toBe(`/t/${tenantA.slug}`);
+        expect(preStartUrl.searchParams.get("next")).toContain(
+          `/student/exams/${fixtures.uiExamId}`
+        );
+        expect(preStartHref).not.toContain("X-Amz-");
+
         const startBtn = zaloPage.getByRole("button", {
           name: /Bắt đầu làm bài|Làm lại/,
         });
@@ -820,16 +998,76 @@ test.describe("Task 4A: Responsive Viewports, Mobile Tap Targets, Zalo WebView &
         }
         await assertNoPageOverflow(zaloPage, "zalo-webview exam room");
         await expect(
-          zaloPage.getByText(/Đang xem trong Zalo\?/i)
+          zaloPage.getByText(/Đang trong ca thi tính giờ/i)
         ).toBeVisible();
-        const examExternalLink = zaloPage.getByRole("link", {
+        await expect(
+          zaloPage.getByRole("link", { name: /Mở bằng Safari \/ Chrome/i })
+        ).toHaveCount(0);
+        await assertMobileTapTargets(zaloPage, "zalo-webview exam room");
+
+        // 1C. (#3) Zalo WebView Trial Exam PDF fallback
+        await zaloPage.goto(`/trial-exams/${tenantA.exams.trial.id}`, {
+          waitUntil: "networkidle",
+        });
+        await assertNoPageOverflow(zaloPage, "zalo-webview trial exam");
+        await expect(
+          zaloPage.getByRole("link", { name: /Mở bằng Safari \/ Chrome/i })
+        ).toBeVisible();
+        await expect(
+          zaloPage.getByRole("button", { name: /Sao chép link/i })
+        ).toBeVisible();
+        await assertMobileTapTargets(zaloPage, "zalo-webview trial exam");
+
+        // 1D. (#16) Zalo WebView Exam Result solutionPdfUrl fallback
+        await zaloPage.goto(
+          `/student/exams/${fixtures.uiResultExamId}?classGroupId=${tenantA.classGroups.ca1.id}`,
+          { waitUntil: "networkidle" }
+        );
+        await assertNoPageOverflow(zaloPage, "zalo-webview exam result");
+        await expect(
+          zaloPage.getByText(/Mở bằng Safari \/ Chrome/i).first()
+        ).toBeVisible();
+        const resultExternalLink = zaloPage.getByRole("link", {
           name: /Mở bằng Safari \/ Chrome/i,
         });
-        await expect(examExternalLink).toBeVisible();
-        const examExternalHref = await examExternalLink.getAttribute("href");
-        expect(examExternalHref).toContain(`/student/exams/${fixtures.uiExamId}`);
-        expect(examExternalHref).not.toContain("X-Amz-");
-        await assertMobileTapTargets(zaloPage, "zalo-webview exam room");
+        await expect(resultExternalLink).toBeVisible();
+        const resultExternalHref =
+          await resultExternalLink.getAttribute("href");
+        expect(resultExternalHref).toBeTruthy();
+        const resultExternalUrl = new URL(
+          resultExternalHref!,
+          zaloPage.url()
+        );
+        expect(resultExternalUrl.pathname).toBe(`/t/${tenantA.slug}`);
+        expect(resultExternalUrl.searchParams.get("next")).toContain(
+          `/student/exams/${fixtures.uiResultExamId}`
+        );
+        expect(resultExternalHref).not.toContain("X-Amz-");
+
+        // 1E. (#19) Zalo WebView ?lessonId= URL sync across reload & image zoom controls
+        await zaloPage.goto(
+          `/student/classes/${fixtures.zaloCourseGroupId}`,
+          { waitUntil: "networkidle" }
+        );
+        await zaloPage
+          .getByRole("button", { name: /Mở danh sách bài học/i })
+          .click();
+        await zaloPage
+          .getByRole("button", { name: /Bài 2: Tài liệu Ảnh & URL Sync QA/i })
+          .click();
+        await expect(zaloPage).toHaveURL(
+          new RegExp(`lessonId=${fixtures.zaloLesson2Id}`)
+        );
+
+        await zaloPage.reload({ waitUntil: "networkidle" });
+        await expect(zaloPage.locator("body")).toContainText(
+          "Bài 2: Tài liệu Ảnh & URL Sync QA"
+        );
+        await zaloPage.getByRole("button", { name: "Xem tài liệu" }).click();
+        await expect(
+          zaloPage.getByRole("button", { name: /Phóng to|\+/i }).first()
+        ).toBeVisible();
+        await assertNoPageOverflow(zaloPage, "zalo-webview image doc zoom");
       } finally {
         await zaloContext.close();
       }
@@ -845,6 +1083,10 @@ test.describe("Task 4A: Responsive Viewports, Mobile Tap Targets, Zalo WebView &
 
     const publicContext = await browser.newContext();
     const publicPage = await publicContext.newPage();
+    const completeProfileContext = await browser.newContext();
+    const completeProfilePage = await completeProfileContext.newPage();
+    const changePasswordContext = await browser.newContext();
+    const changePasswordPage = await changePasswordContext.newPage();
     const studentContext = await browser.newContext();
     const studentPage = await studentContext.newPage();
     const teacherContext = await browser.newContext();
@@ -852,6 +1094,33 @@ test.describe("Task 4A: Responsive Viewports, Mobile Tap Targets, Zalo WebView &
 
     try {
       await visitTenantEntry(publicPage, tenantA.slug, "/");
+
+      await authenticateOrphanGoogleStudentContext(
+        completeProfileContext,
+        runtime,
+        {
+          tenantId: tenantA.id,
+          tenantSlug: tenantA.slug,
+          fullName: "Học Sinh Google UI Onboarding",
+          googleId: `${UI_ORPHAN_GOOGLE_PREFIX}${Date.now()}`,
+        }
+      );
+
+      const forcedPwStudent = await withQaDb(runtime.databaseUrl, async (db) => {
+        return createStudentWithPassword(db, {
+          tenantId: tenantA.id,
+          phone: UI_FORCED_PW_PHONE,
+          password: UI_STUDENT_PASS,
+          fullName: "Học Sinh Đổi Mật Khẩu UI",
+          mustChangePassword: true,
+        });
+      });
+      await createSessionCookieForUser(changePasswordContext, runtime, {
+        userId: forcedPwStudent.userId,
+        tenantId: tenantA.id,
+        tenantSlug: tenantA.slug,
+        role: UserRole.STUDENT,
+      });
 
       await loginTenantUserViaUi(studentPage, {
         tenantSlug: tenantA.slug,
@@ -890,19 +1159,98 @@ test.describe("Task 4A: Responsive Viewports, Mobile Tap Targets, Zalo WebView &
       ] as const;
 
       const adminPaths = ["/admin", "/admin/attendance", "/admin/reports"] as const;
-      const publicPaths = ["/", "/lich-hoc", "/login", "/register"] as const;
+      const trialPath = `/trial-exams/${tenantA.exams.trial.id}`;
+      const publicPaths = [
+        "/",
+        "/lich-hoc",
+        "/login",
+        "/register",
+        trialPath,
+      ] as const;
 
       for (const vp of viewports) {
         await publicPage.setViewportSize({ width: vp.width, height: vp.height });
         for (const path of publicPaths) {
           await publicPage.goto(path, { waitUntil: "networkidle" });
           await assertNoPageOverflow(publicPage, `${projectName} ${vp.name} ${path}`);
+          if (vp.width < 640 && (path === "/" || path === "/lich-hoc")) {
+            // (#8) Sticky nav "Đăng ký" CTA must remain visible & clickable without clipping at <640px
+            const registerCta = publicPage
+              .getByRole("link", { name: "Đăng ký" })
+              .first();
+            await expect(registerCta).toBeVisible();
+            const box = await registerCta.boundingBox();
+            expect(box).not.toBeNull();
+            expect(box!.width).toBeGreaterThan(0);
+            expect(box!.height).toBeGreaterThan(0);
+            expect(box!.x + box!.width).toBeLessThanOrEqual(vp.width + 1);
+          }
           if (vp.width === 375) {
             await assertMobileTapTargets(
               publicPage,
               `${projectName} ${vp.name} ${path}`
             );
+            if (path === trialPath) {
+              const sheetTab = publicPage.getByRole("button", {
+                name: "Phiếu trả lời",
+              });
+              await expect(sheetTab).toBeVisible();
+              await sheetTab.click();
+              await expect(
+                publicPage.getByText("Phần I · Trắc nghiệm 4 lựa chọn")
+              ).toBeVisible();
+              await assertNoPageOverflow(
+                publicPage,
+                `${projectName} ${vp.name} ${trialPath} (Phiếu trả lời)`
+              );
+              await assertMobileTapTargets(
+                publicPage,
+                `${projectName} ${vp.name} ${trialPath} (Phiếu trả lời)`
+              );
+            }
           }
+        }
+
+        await completeProfilePage.setViewportSize({
+          width: vp.width,
+          height: vp.height,
+        });
+        await completeProfilePage.goto("/complete-profile", {
+          waitUntil: "networkidle",
+        });
+        await expect(
+          completeProfilePage.locator("#profile-phone")
+        ).toBeVisible();
+        await assertNoPageOverflow(
+          completeProfilePage,
+          `${projectName} ${vp.name} /complete-profile`
+        );
+        if (vp.width === 375) {
+          await assertMobileTapTargets(
+            completeProfilePage,
+            `${projectName} ${vp.name} /complete-profile`
+          );
+        }
+
+        await changePasswordPage.setViewportSize({
+          width: vp.width,
+          height: vp.height,
+        });
+        await changePasswordPage.goto("/change-password", {
+          waitUntil: "networkidle",
+        });
+        await expect(
+          changePasswordPage.locator("#current-password")
+        ).toBeVisible();
+        await assertNoPageOverflow(
+          changePasswordPage,
+          `${projectName} ${vp.name} /change-password`
+        );
+        if (vp.width === 375) {
+          await assertMobileTapTargets(
+            changePasswordPage,
+            `${projectName} ${vp.name} /change-password`
+          );
         }
 
         await studentPage.setViewportSize({
@@ -946,6 +1294,8 @@ test.describe("Task 4A: Responsive Viewports, Mobile Tap Targets, Zalo WebView &
       }
     } finally {
       await publicContext.close();
+      await completeProfileContext.close();
+      await changePasswordContext.close();
       await studentContext.close();
       await teacherContext.close();
     }

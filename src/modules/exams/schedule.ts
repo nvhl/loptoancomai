@@ -6,6 +6,8 @@ export interface ExamWindowInput {
   essayUploadGraceMinutes: number;
   hasPart4: boolean;
   mode: ExamMode;
+  hardCutoffAtClose?: boolean;
+  durationMinutes?: number;
 }
 
 export interface ClassGroupOverrideSnapshot {
@@ -189,6 +191,13 @@ export function evaluateSolutionRevealAccess(
   // Only exams with Part IV essay questions grant an upload grace window after closeAt.
   const graceMs =
     (exam.hasPart4 ? Math.max(0, exam.essayUploadGraceMinutes) : 0) * 60_000;
+  // For TIMED_EXAM without hard cutoff at closeAt, examinees starting just before closeAt
+  // can continue for `durationMinutes` (+ essay grace) past closeAt.
+  const overtimeMs =
+    exam.mode === "TIMED_EXAM" && exam.hardCutoffAtClose === false
+      ? Math.max(0, exam.durationMinutes ?? 0) * 60_000
+      : 0;
+  const totalDelayMs = graceMs + overtimeMs;
 
   if (exam.solutionRevealRule === "AFTER_OWN_GROUP_CLOSE") {
     const targetSnapshot = targetClassGroupId
@@ -200,7 +209,7 @@ export function evaluateSolutionRevealAccess(
 
     return evaluateCloseWindowReveal(
       effectiveCloseAt,
-      graceMs,
+      totalDelayMs,
       now,
       "OWN_GROUP_CLOSED"
     );
@@ -214,7 +223,7 @@ export function evaluateSolutionRevealAccess(
   if (activeVisible.length === 0) {
     return evaluateCloseWindowReveal(
       exam.closeAt,
-      graceMs,
+      totalDelayMs,
       now,
       "ALL_GROUPS_CLOSED"
     );
@@ -234,7 +243,7 @@ export function evaluateSolutionRevealAccess(
 
   return evaluateCloseWindowReveal(
     new Date(latestCloseMs),
-    graceMs,
+    totalDelayMs,
     now,
     "ALL_GROUPS_CLOSED"
   );

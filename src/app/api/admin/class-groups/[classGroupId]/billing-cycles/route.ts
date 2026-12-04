@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { db } from "@/lib/db";
+import { isValidIsoDateString } from "@/lib/date-validation";
 import { parseRequiredJson } from "@/modules/courses/admin-http";
 import { requireTeacherApiSession } from "@/modules/tenant/api-auth";
 import { tuitionErrorResponse } from "@/modules/tuition/errors";
@@ -14,7 +15,7 @@ const NO_STORE_HEADERS = { "Cache-Control": "no-store" } as const;
 const createBillingCycleSchema = z.object({
   title: z.string().trim().min(2, "Vui lòng nhập tên đợt thu học phí."),
   amount: z.number().int().positive("Số tiền học phí phải lớn hơn 0."),
-  dueDate: z.string().refine((val) => !Number.isNaN(Date.parse(val)), {
+  dueDate: z.string().trim().refine(isValidIsoDateString, {
     message: "Hạn thanh toán không hợp lệ.",
   }),
   graceDays: z.number().int().min(0).max(60).optional(),

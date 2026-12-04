@@ -1,5 +1,6 @@
 import {
   BankRoutingMode,
+  BillingMode,
   InvoiceStatus,
   Prisma,
   type PrismaClient,
@@ -505,6 +506,27 @@ export async function updateBankAccount(
   if (input.isActive !== undefined) {
     if (typeof input.isActive !== "boolean") {
       throw new TuitionValidationError("Trạng thái hoạt động không hợp lệ.");
+    }
+    if (input.isActive === false) {
+      const fixedClasses = await database.classGroup.findMany({
+        where: {
+          tenantId,
+          fixedBankAccountId: bankAccountId,
+          isActive: true,
+          billingMode: { not: BillingMode.FREE },
+          bankRoutingMode: BankRoutingMode.FIXED,
+        },
+        select: { name: true },
+        orderBy: [{ name: "asc" }],
+      });
+      if (fixedClasses.length > 0) {
+        const names = fixedClasses.map((c) => c.name).join(", ");
+        throw new TuitionValidationError(
+          `Tài khoản đang được gắn cố định (FIXED) cho lớp: ${names}. Vui lòng chuyển lớp sang tài khoản khác hoặc chế độ xoay vòng trước khi tạm dừng.`,
+          "BANK_ACCOUNT_IN_FIXED_USE",
+          409
+        );
+      }
     }
     updates.isActive = input.isActive;
   }

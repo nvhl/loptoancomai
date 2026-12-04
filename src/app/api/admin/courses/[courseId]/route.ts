@@ -3,6 +3,7 @@ import { z } from "zod";
 import { db } from "@/lib/db";
 import { parseRequiredJson } from "@/modules/courses/admin-http";
 import {
+  deleteCourse,
   getTeacherCourseDetail,
   updateCourse,
 } from "@/modules/courses/service";
@@ -54,6 +55,25 @@ export async function PATCH(
       ...body,
     });
     return NextResponse.json({ course });
+  } catch (error) {
+    return courseErrorResponse(error);
+  }
+}
+
+export async function DELETE(
+  request: Request,
+  context: { params: Promise<{ courseId: string }> }
+) {
+  const auth = await requireTeacherApiSession(request);
+  if (auth instanceof NextResponse) return auth;
+
+  try {
+    const { courseId } = await context.params;
+    const result = await deleteCourse(db, {
+      tenantId: auth.tenant.id,
+      courseId,
+    });
+    return NextResponse.json(result);
   } catch (error) {
     return courseErrorResponse(error);
   }

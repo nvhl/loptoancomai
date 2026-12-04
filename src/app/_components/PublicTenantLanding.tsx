@@ -16,6 +16,12 @@ import {
 } from "lucide-react";
 import { LogoutButton } from "@/app/(auth)/_components/LogoutButton";
 import { WeeklyScheduleTable } from "@/components/schedule/WeeklyScheduleTable";
+import {
+  getAccessibleForegroundColor,
+  getHexContrastRatio,
+  MIN_PRIMARY_COLOR_CONTRAST_RATIO,
+} from "@/modules/branding/sanitize";
+import { buildScheduleClassCtaHref } from "@/modules/branding/schedule";
 import type { PublicTenantHomepageDto } from "@/modules/branding/service";
 
 interface PublicTenantLandingProps {
@@ -24,6 +30,7 @@ interface PublicTenantLandingProps {
     fullName: string;
     dashboardHref: string;
     dashboardLabel: string;
+    isTeacher?: boolean;
   } | null;
 }
 
@@ -33,7 +40,23 @@ export function PublicTenantLanding({
 }: PublicTenantLandingProps) {
   const { branding, enrollingClasses, scheduledClasses, honorRoll, trialExams } =
     data;
-  const accentColor = branding.primaryColor || "#1d4ed8";
+  const accentColor = /^#[0-9A-Fa-f]{6}$/.test(branding.primaryColor?.trim() ?? "")
+    ? branding.primaryColor.trim()
+    : "#1d4ed8";
+  const accentForeground = getAccessibleForegroundColor(accentColor);
+  const accentTextOnLight = (() => {
+    try {
+      return getHexContrastRatio(accentColor, "#ffffff") >=
+        MIN_PRIMARY_COLOR_CONTRAST_RATIO
+        ? accentColor
+        : "#1D4ED8";
+    } catch {
+      return "#1D4ED8";
+    }
+  })();
+  const isTeacherView = Boolean(
+    loggedInUser?.isTeacher || loggedInUser?.dashboardHref === "/admin"
+  );
 
   const resourcesByGrade = new Map<string, typeof branding.freeResources>();
   for (const res of branding.freeResources) {
@@ -60,8 +83,8 @@ export function PublicTenantLanding({
               />
             ) : (
               <div
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-white"
-                style={{ backgroundColor: accentColor }}
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg"
+                style={{ backgroundColor: accentColor, color: accentForeground }}
               >
                 <GraduationCap className="h-5 w-5" />
               </div>
@@ -76,23 +99,27 @@ export function PublicTenantLanding({
             </div>
           </Link>
 
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
             <Link
               href="/lich-hoc"
-              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-[#E4E3DD] bg-[#F8F7F4] px-3 py-2 text-xs font-semibold text-[#18181B] hover:bg-[#F2F0EA] sm:min-h-[40px] sm:text-sm"
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-[#E4E3DD] bg-[#F8F7F4] px-2.5 py-2 text-xs font-semibold text-[#18181B] hover:bg-[#F2F0EA] sm:min-h-[40px] sm:px-3 sm:text-sm"
             >
-              <CalendarClock className="h-4 w-4" style={{ color: accentColor }} />
+              <CalendarClock
+                className="hidden h-4 w-4 sm:inline-block"
+                style={{ color: accentTextOnLight }}
+                aria-hidden="true"
+              />
               <span>Lịch học</span>
             </Link>
             {loggedInUser ? (
               <>
                 <Link
                   href={loggedInUser.dashboardHref}
-                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold text-white transition-opacity hover:opacity-90 sm:min-h-[40px] sm:text-sm"
-                  style={{ backgroundColor: accentColor }}
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition-opacity hover:opacity-90 sm:min-h-[40px] sm:px-3.5 sm:text-sm"
+                  style={{ backgroundColor: accentColor, color: accentForeground }}
                 >
                   <span>{loggedInUser.dashboardLabel}</span>
-                  <ArrowRight className="h-4 w-4" />
+                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
                 </Link>
                 <LogoutButton scope="tenant" />
               </>
@@ -100,17 +127,17 @@ export function PublicTenantLanding({
               <>
                 <Link
                   href="/login"
-                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold text-white transition-opacity hover:opacity-90 sm:min-h-[40px] sm:text-sm"
-                  style={{ backgroundColor: accentColor }}
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg px-2.5 py-2 text-xs font-semibold transition-opacity hover:opacity-90 sm:min-h-[40px] sm:px-3.5 sm:text-sm"
+                  style={{ backgroundColor: accentColor, color: accentForeground }}
                 >
-                  <LogIn className="h-4 w-4" />
+                  <LogIn className="hidden h-4 w-4 sm:inline-block" aria-hidden="true" />
                   <span>Đăng nhập</span>
                 </Link>
                 <Link
                   href="/register"
-                  className="hidden min-h-[44px] items-center gap-1.5 rounded-lg border border-[#E4E3DD] bg-white px-3.5 py-2 text-sm font-medium text-[#18181B] hover:bg-[#F2F0EA] sm:inline-flex sm:min-h-[40px]"
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-[#E4E3DD] bg-white px-2.5 py-2 text-xs font-medium text-[#18181B] hover:bg-[#F2F0EA] sm:min-h-[40px] sm:px-3.5 sm:text-sm"
                 >
-                  <UserPlus className="h-4 w-4" />
+                  <UserPlus className="hidden h-4 w-4 sm:inline-block" aria-hidden="true" />
                   <span>Đăng ký</span>
                 </Link>
               </>
@@ -137,7 +164,7 @@ export function PublicTenantLanding({
                 </h1>
                 <p className="mt-1.5 text-sm font-semibold text-[#52525B] sm:text-base">
                   Giáo viên phụ trách:{" "}
-                  <span style={{ color: accentColor }}>
+                  <span style={{ color: accentTextOnLight }}>
                     {branding.teacherName}
                   </span>
                 </p>
@@ -152,8 +179,8 @@ export function PublicTenantLanding({
                 {trialExams.length > 0 && (
                   <a
                     href="#goc-thi-thu"
-                    className="inline-flex min-h-[44px] items-center gap-2 rounded-xl px-5 py-2.5 text-sm font-semibold text-white transition-opacity hover:opacity-90"
-                    style={{ backgroundColor: accentColor }}
+                    className="inline-flex min-h-[44px] items-center gap-2 rounded-xl px-5 py-2.5 text-sm font-semibold transition-opacity hover:opacity-90"
+                    style={{ backgroundColor: accentColor, color: accentForeground }}
                   >
                     <FileText className="h-4 w-4" />
                     <span>Làm đề thi thử miễn phí</span>
@@ -190,8 +217,8 @@ export function PublicTenantLanding({
             ) : (
               <div className="mx-auto flex aspect-[4/3] w-full max-w-[260px] flex-col items-center justify-center rounded-2xl border border-[#E4E3DD] bg-[#F2F0EA] p-6 text-center">
                 <div
-                  className="flex h-14 w-14 items-center justify-center rounded-2xl text-white"
-                  style={{ backgroundColor: accentColor }}
+                  className="flex h-14 w-14 items-center justify-center rounded-2xl"
+                  style={{ backgroundColor: accentColor, color: accentForeground }}
                 >
                   <GraduationCap className="h-7 w-7" />
                 </div>
@@ -215,7 +242,7 @@ export function PublicTenantLanding({
                 >
                   <div
                     className="font-mono text-2xl font-bold tabular-nums"
-                    style={{ color: accentColor }}
+                    style={{ color: accentTextOnLight }}
                   >
                     {kpi.value}
                   </div>
@@ -261,6 +288,7 @@ export function PublicTenantLanding({
                     loggedInUser ? loggedInUser.dashboardHref : "/register"
                   }
                   showJoinCodes={true}
+                  isTeacherView={isTeacherView}
                 />
               </div>
             ) : (
@@ -269,7 +297,7 @@ export function PublicTenantLanding({
                   Lớp đang tuyển sinh &amp; Lịch học tuần
                 </h2>
                 <p className="mt-1 text-sm text-[#52525B]">
-                  Lịch học cố định theo từng ca học — phụ huynh &amp; học sinh đăng ký nhận mã lớp hoặc nhắn Zalo cô để được xếp ca phù hợp.
+                  Lịch học cố định theo từng ca học — phụ huynh &amp; học sinh đăng ký nhận mã lớp hoặc nhắn Zalo giáo viên để được xếp ca phù hợp.
                 </p>
               </div>
             )}
@@ -319,10 +347,21 @@ export function PublicTenantLanding({
                           <strong className="text-[#18181B]">{cls.joinCode}</strong>
                         </span>
                         <Link
-                          href={loggedInUser ? "/student" : "/register"}
+                          href={
+                            isTeacherView
+                              ? "/admin"
+                              : buildScheduleClassCtaHref(
+                                  loggedInUser
+                                    ? loggedInUser.dashboardHref
+                                    : "/register",
+                                  { isEnrolling: true, joinCode: cls.joinCode }
+                                )
+                          }
                           className="inline-flex min-h-[44px] items-center gap-1 rounded-lg bg-[#EFF6FF] px-3 py-1.5 text-xs font-semibold text-[#1D4ED8] hover:bg-[#DBEAFE] sm:min-h-[36px]"
                         >
-                          <span>Đăng ký lớp</span>
+                          <span>
+                            {isTeacherView ? "Quản lý lớp học" : "Đăng ký lớp"}
+                          </span>
                           <ArrowRight className="h-3.5 w-3.5" />
                         </Link>
                       </div>
@@ -367,8 +406,8 @@ export function PublicTenantLanding({
 
                   <Link
                     href={`/trial-exams/${exam.id}`}
-                    className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold text-white transition-opacity hover:opacity-90"
-                    style={{ backgroundColor: accentColor }}
+                    className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold transition-opacity hover:opacity-90"
+                    style={{ backgroundColor: accentColor, color: accentForeground }}
                   >
                     <span>Vào làm thử ngay</span>
                     <ArrowRight className="h-4 w-4" />
@@ -526,7 +565,7 @@ export function PublicTenantLanding({
                 <div className="flex items-start gap-2.5 rounded-xl border border-[#E4E3DD] bg-[#F8F7F4] p-3.5 text-sm text-[#18181B]">
                   <MapPin
                     className="mt-0.5 h-4 w-4 shrink-0"
-                    style={{ color: accentColor }}
+                    style={{ color: accentTextOnLight }}
                   />
                   <div>
                     <p className="text-xs font-semibold uppercase tracking-wider text-[#52525B]">

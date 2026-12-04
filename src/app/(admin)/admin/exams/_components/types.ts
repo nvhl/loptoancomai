@@ -142,6 +142,8 @@ export interface ExamDetailDto {
   lesson: ExamLessonSummaryDto | null;
   classOverrides: ClassExamOverrideDto[];
   courseClassGroups: CourseClassGroupOptionDto[];
+  attemptCount: number;
+  finishedAttemptCount: number;
   waitingEssayCount: number;
 }
 
@@ -380,4 +382,133 @@ export function buildGdpt2018Preset(): {
       part3: part3Key,
     },
   };
+}
+
+export interface ExamBuilderFormStateSnapshot {
+  title: string;
+  courseId: string;
+  lessonId: string;
+  isPublicTrial: boolean;
+  isFreePreview: boolean;
+  isPublished: boolean;
+  examMode: ExamMode;
+  durationMinutes: string;
+  maxAttempts: string;
+  openAtLocal: string;
+  closeAtLocal: string;
+  hardCutoffAtClose: boolean;
+  essayUploadGraceMinutes: string;
+  maxTabSwitches: string;
+  autoSubmitOnMaxTab: boolean;
+  trueFalseScoringMode: TrueFalseScoringMode;
+  solutionRevealRule: SolutionRevealRule;
+  passScoreInput: string;
+  examPdfKey: string;
+  solutionPdfKey: string | null;
+  solutionYoutubeUrl: string;
+  questionsSchema: ExamQuestionsSchema;
+  answerKey: ExamAnswerKey;
+}
+
+export function extractSyncedFormFieldsFromExamDetail(
+  exam: ExamDetailDto
+): ExamBuilderFormStateSnapshot {
+  return {
+    title: exam.title,
+    courseId: exam.courseId ?? "",
+    lessonId: exam.lessonId ?? "",
+    isPublicTrial: exam.isPublicTrial,
+    isFreePreview: exam.isFreePreview,
+    isPublished: exam.isPublished,
+    examMode: exam.mode,
+    durationMinutes: String(exam.durationMinutes),
+    maxAttempts: String(exam.maxAttempts),
+    openAtLocal: isoToDatetimeLocal(exam.openAt),
+    closeAtLocal: isoToDatetimeLocal(exam.closeAt),
+    hardCutoffAtClose: exam.hardCutoffAtClose,
+    essayUploadGraceMinutes: String(exam.essayUploadGraceMinutes),
+    maxTabSwitches: String(exam.maxTabSwitches),
+    autoSubmitOnMaxTab: exam.autoSubmitOnMaxTab,
+    trueFalseScoringMode: exam.trueFalseScoringMode,
+    solutionRevealRule: exam.solutionRevealRule,
+    passScoreInput:
+      exam.passScore !== null && exam.passScore !== undefined
+        ? String(exam.passScore)
+        : "",
+    examPdfKey: exam.examPdfKey,
+    solutionPdfKey: exam.solutionPdfKey,
+    solutionYoutubeUrl: exam.solutionYoutubeUrl ?? "",
+    questionsSchema: exam.questionsSchema,
+    answerKey: exam.answerKey,
+  };
+}
+
+export function isExamBuilderFormDirty(input: {
+  mode: "create" | "edit";
+  savedExam: ExamDetailDto | undefined;
+  initialBinding: { courseId: string; lessonId: string };
+  current: ExamBuilderFormStateSnapshot;
+}): boolean {
+  const { mode, savedExam, initialBinding, current } = input;
+  if (mode === "create" || !savedExam) {
+    return (
+      current.title !== "" ||
+      current.courseId !== initialBinding.courseId ||
+      current.lessonId !== initialBinding.lessonId ||
+      current.isPublicTrial !== false ||
+      current.isFreePreview !== false ||
+      current.isPublished !== false ||
+      current.examMode !== "PRACTICE" ||
+      current.durationMinutes !== "60" ||
+      current.maxAttempts !== "1" ||
+      current.openAtLocal !== "" ||
+      current.closeAtLocal !== "" ||
+      current.hardCutoffAtClose !== true ||
+      current.essayUploadGraceMinutes !== "5" ||
+      current.maxTabSwitches !== "5" ||
+      current.autoSubmitOnMaxTab !== false ||
+      current.trueFalseScoringMode !== "PROGRESSIVE_2018" ||
+      current.solutionRevealRule !== "IMMEDIATELY" ||
+      current.passScoreInput !== "" ||
+      current.examPdfKey !== "" ||
+      current.solutionPdfKey !== null ||
+      current.solutionYoutubeUrl !== "" ||
+      current.questionsSchema.part1.length > 0 ||
+      current.questionsSchema.part2.length > 0 ||
+      current.questionsSchema.part3.length > 0 ||
+      current.questionsSchema.part4.length > 0
+    );
+  }
+
+  const savedPass =
+    savedExam.passScore !== null && savedExam.passScore !== undefined
+      ? String(savedExam.passScore)
+      : "";
+  return (
+    current.title !== savedExam.title ||
+    (current.courseId || null) !== savedExam.courseId ||
+    (current.lessonId || null) !== savedExam.lessonId ||
+    current.isPublicTrial !== savedExam.isPublicTrial ||
+    current.isFreePreview !== savedExam.isFreePreview ||
+    current.isPublished !== savedExam.isPublished ||
+    current.examMode !== savedExam.mode ||
+    current.durationMinutes !== String(savedExam.durationMinutes) ||
+    current.maxAttempts !== String(savedExam.maxAttempts) ||
+    current.openAtLocal !== isoToDatetimeLocal(savedExam.openAt) ||
+    current.closeAtLocal !== isoToDatetimeLocal(savedExam.closeAt) ||
+    current.hardCutoffAtClose !== savedExam.hardCutoffAtClose ||
+    current.essayUploadGraceMinutes !==
+      String(savedExam.essayUploadGraceMinutes) ||
+    current.maxTabSwitches !== String(savedExam.maxTabSwitches) ||
+    current.autoSubmitOnMaxTab !== savedExam.autoSubmitOnMaxTab ||
+    current.trueFalseScoringMode !== savedExam.trueFalseScoringMode ||
+    current.solutionRevealRule !== savedExam.solutionRevealRule ||
+    current.passScoreInput !== savedPass ||
+    current.examPdfKey !== savedExam.examPdfKey ||
+    current.solutionPdfKey !== savedExam.solutionPdfKey ||
+    current.solutionYoutubeUrl !== (savedExam.solutionYoutubeUrl ?? "") ||
+    JSON.stringify(current.questionsSchema) !==
+      JSON.stringify(savedExam.questionsSchema) ||
+    JSON.stringify(current.answerKey) !== JSON.stringify(savedExam.answerKey)
+  );
 }

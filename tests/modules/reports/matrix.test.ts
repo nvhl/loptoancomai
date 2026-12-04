@@ -377,4 +377,142 @@ describe("reports/matrix (exam progress matrix, attempt counts, branding & Excel
     expect(cellTexts.some((t) => t === "CHƯA LÀM ĐỀ NÀO")).toBe(true);
     expect(cellTexts.some((t) => t === "Số HS đã làm")).toBe(true);
   });
+
+  it("deduplicates dual-enrolled students in course-wide summary & completedCountByExam and excludes suspended users", async () => {
+    const tenant = await db.tenant.create({
+      data: { slug: uniqueSlug("matrix-dedup"), name: "Dedup", isActive: true },
+    });
+    createdTenantIds.push(tenant.id);
+
+    const course = await db.course.create({
+      data: {
+        tenantId: tenant.id,
+        slug: uniqueSlug("c-dedup"),
+        title: "Toán 12",
+        isPublished: true,
+      },
+    });
+    const term = await db.term.create({
+      data: { courseId: course.id, title: "HK1", sortOrder: 1 },
+    });
+    const chapter = await db.chapter.create({
+      data: { termId: term.id, title: "C1", sortOrder: 1 },
+    });
+    const lesson = await db.lesson.create({
+      data: { chapterId: chapter.id, title: "B1", sortOrder: 1 },
+    });
+    const [cg1, cg2] = await Promise.all([
+      db.classGroup.create({
+        data: {
+          tenantId: tenant.id,
+          courseId: course.id,
+          name: "Ca 1",
+          joinCode: uniqueSlug("ca1").slice(0, 12),
+        },
+      }),
+      db.classGroup.create({
+        data: {
+          tenantId: tenant.id,
+          courseId: course.id,
+          name: "Ca 2",
+          joinCode: uniqueSlug("ca2").slice(0, 12),
+        },
+      }),
+    ]);
+
+    const [dualDone, dualZero, suspendedStu] = await Promise.all([
+      db.user.create({
+        data: {
+          tenantId: tenant.id,
+          role: UserRole.STUDENT,
+          phone: "0961000001",
+          fullName: "Học Sinh Hai Lớp Đã Làm",
+          isActive: true,
+        },
+      }),
+      db.user.create({
+        data: {
+          tenantId: tenant.id,
+          role: UserRole.STUDENT,
+          phone: "0961000002",
+          fullName: "Học Sinh Hai Lớp Chưa Làm",
+          isActive: true,
+        },
+      }),
+      db.user.create({
+        data: {
+          tenantId: tenant.id,
+          role: UserRole.STUDENT,
+          phone: "0961000003",
+          fullName: "Học Sinh Bị Khóa",
+          isActive: false,
+        },
+      }),
+    ]);
+
+    await db.enrollment.createMany({
+      data: [
+        { userId: dualDone.id, classGroupId: cg1.id, status: EnrollmentStatus.ACTIVE },
+        { userId: dualDone.id, classGroupId: cg2.id, status: EnrollmentStatus.ACTIVE },
+        { userId: dualZero.id, classGroupId: cg1.id, status: EnrollmentStatus.ACTIVE },
+        { userId: dualZero.id, classGroupId: cg2.id, status: EnrollmentStatus.ACTIVE },
+        { userId: suspendedStu.id, classGroupId: cg1.id, status: EnrollmentStatus.ACTIVE },
+      ],
+    });
+
+    const exam = await db.exam.create({
+      data: {
+        tenantId: tenant.id,
+        courseId: course.id,
+        lessonId: lesson.id,
+        title: "Đề 1",
+        examPdfKey: `tenants/${tenant.id}/exams/2026/12/d1.pdf`,
+        questionsSchemaJson: { part1: [], part2: [], part3: [], part4: [] },
+        answerKeyJson: { part1: {}, part2: {}, part3: {} },
+        durationMinutes: 45,
+        totalMaxScore: 10,
+        isPublished: true,
+      },
+    });
+
+    await db.examAttempt.createMany({
+      data: [
+        {
+          examId: exam.id,
+          userId: dualDone.id,
+          classGroupId: cg1.id,
+          status: AttemptStatus.GRADED,
+          autoScore: 9,
+          totalScore: 9,
+          submittedAt: new Date("2026-12-01T10:00:00Z"),
+        },
+        {
+          examId: exam.id,
+          userId: suspendedStu.id,
+          classGroupId: cg1.id,
+          status: AttemptStatus.GRADED,
+          autoScore: 10,
+          totalScore: 10,
+          submittedAt: new Date("2026-12-01T10:05:00Z"),
+        },
+      ],
+    });
+
+    const matrix = await getTeacherExamProgressMatrix(db, {
+      tenantId: tenant.id,
+      courseId: course.id,
+    });
+
+    // Suspended student excluded from groups
+    for (const grp of matrix.groups) {
+      expect(grp.rows.map((r) => r.studentId)).not.toContain(suspendedStu.id);
+    }
+
+    // 2 unique active students (dualDone + dualZero), NOT 4!
+    expect(matrix.summary.totalStudents).toBe(2);
+    expect(matrix.summary.zeroAttemptStudentCount).toBe(1);
+    expect(matrix.summary.totalCompletedSubmissions).toBe(1);
+    expect(matrix.summary.totalAttemptSubmissions).toBe(1);
+    expect(matrix.completedCountByExam[exam.id]).toBe(1);
+  });
 });

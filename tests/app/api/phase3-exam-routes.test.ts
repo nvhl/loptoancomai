@@ -33,7 +33,9 @@ import {
   PATCH as examPatch,
 } from "@/app/api/admin/exams/[examId]/route";
 import { PUT as examOverridesPut } from "@/app/api/admin/exams/[examId]/overrides/route";
+import { POST as examClonePost } from "@/app/api/admin/exams/[examId]/clone/route";
 import { GET as examAssetsGet } from "@/app/api/admin/exams/[examId]/assets/route";
+import { DELETE as examAssetsOrphanDelete } from "@/app/api/admin/exams/assets/route";
 import { GET as studentExamAccessGet } from "@/app/api/student/exams/[examId]/access/route";
 
 describe("phase 3 exam HTTP API routes & error mapping", () => {
@@ -403,7 +405,7 @@ describe("phase 3 exam HTTP API routes & error mapping", () => {
     };
     expect(listBody.exams.map((e) => e.id)).toEqual([examId]);
 
-    // GET /api/admin/exams/[examId] -> 200 (and 404 for Tenant B)
+    // GET /api/admin/exams/[examId] -> 200 with Cache-Control: no-store (and 404 for Tenant B)
     const detailRes = await examDetailGet(
       makeTenantRequest(tenantA.slug, `/api/admin/exams/${examId}`, {
         cookieHeader: teacherA.cookieHeader,
@@ -411,6 +413,7 @@ describe("phase 3 exam HTTP API routes & error mapping", () => {
       makeContext({ examId })
     );
     expect(detailRes.status).toBe(200);
+    expect(detailRes.headers.get("cache-control")).toBe("no-store");
     const detailBody = (await detailRes.json()) as {
       exam: {
         id: string;
@@ -542,6 +545,7 @@ describe("phase 3 exam HTTP API routes & error mapping", () => {
       makeContext({ examId })
     );
     expect(assetsRes.status).toBe(200);
+    expect(assetsRes.headers.get("cache-control")).toBe("no-store");
     const assetsBody = (await assetsRes.json()) as {
       examPdfUrl: string;
       solutionPdfUrl: string | null;
@@ -752,5 +756,341 @@ describe("phase 3 exam HTTP API routes & error mapping", () => {
     expect(internalRes.status).toBe(500);
     expect(await internalRes.json()).toMatchObject({ code: "INTERNAL_ERROR" });
     expect(consoleSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("supports POST /api/admin/exams/[examId]/clone and PATCH regradeExistingAttempts with auth and R2 reference guards", async () => {
+    const r2Module = await import("@/modules/storage/r2");
+    const deleteSpy = vi
+      .spyOn(r2Module, "deleteObjectFromR2BestEffort")
+      .mockResolvedValue(undefined);
+
+    const tenantA = await createTenant("ex-clone-a");
+    const tenantB = await createTenant("ex-clone-b");
+    const teacherA = await createUserWithSession({
+      tenantId: tenantA.id,
+      tenantSlug: tenantA.slug,
+      role: UserRole.TEACHER,
+    });
+    const teacherB = await createUserWithSession({
+      tenantId: tenantB.id,
+      tenantSlug: tenantB.slug,
+      role: UserRole.TEACHER,
+    });
+    const studentA = await createUserWithSession({
+      tenantId: tenantA.id,
+      tenantSlug: tenantA.slug,
+      role: UserRole.STUDENT,
+    });
+
+    const createRes = await examsPost(
+      makeTenantRequest(tenantA.slug, "/api/admin/exams", {
+        method: "POST",
+        cookieHeader: teacherA.cookieHeader,
+        jsonBody: {
+          title: "Đề gốc M3",
+          mode: ExamMode.PRACTICE,
+          examPdfKey: `tenants/${tenantA.id}/exams/2026/12/orig.pdf`,
+          solutionPdfKey: `tenants/${tenantA.id}/solutions/2026/12/orig-sol.pdf`,
+          questionsSchema: sampleQuestions,
+          answerKey: sampleAnswerKey,
+          isPublished: true,
+        },
+      })
+    );
+    expect(createRes.status).toBe(201);
+    const { exam: originalExam } = (await createRes.json()) as {
+      exam: { id: string; examPdfKey: string };
+    };
+
+    // Unauth / student / cross-tenant clone gates -> 401 / 403 / 404
+    expect(
+      (
+        await examClonePost(
+          makeTenantRequest(
+            tenantA.slug,
+            `/api/admin/exams/${originalExam.id}/clone`,
+            { method: "POST" }
+          ),
+          makeContext({ examId: originalExam.id })
+        )
+      ).status
+    ).toBe(401);
+
+    expect(
+      (
+        await examClonePost(
+          makeTenantRequest(
+            tenantA.slug,
+            `/api/admin/exams/${originalExam.id}/clone`,
+            { method: "POST", cookieHeader: studentA.cookieHeader }
+          ),
+          makeContext({ examId: originalExam.id })
+        )
+      ).status
+    ).toBe(403);
+
+    expect(
+      (
+        await examClonePost(
+          makeTenantRequest(
+            tenantB.slug,
+            `/api/admin/exams/${originalExam.id}/clone`,
+            { method: "POST", cookieHeader: teacherB.cookieHeader }
+          ),
+          makeContext({ examId: originalExam.id })
+        )
+      ).status
+    ).toBe(404);
+
+    // Seed a submitted attempt on originalExam (part1 answer "A" wrong vs key "B")
+    const attempt = await db.examAttempt.create({
+      data: {
+        examId: originalExam.id,
+        userId: studentA.user.id,
+        status: AttemptStatus.GRADED,
+        answersJson: {
+          part1: { "1": "A" },
+          part2: { "1": [true, true, false, false] },
+          part3: { "1": "0.5" },
+        },
+        answersUpdatedAt: new Date("2026-12-01T08:00:00Z"),
+        essayScoresJson: { "1": 4 },
+        essayScore: 4,
+        autoScore: 4,
+        totalScore: 8,
+        submittedAt: new Date("2026-12-01T08:10:00Z"),
+      },
+    });
+
+    // Clone originalExam -> 201 unpublished 0-attempt copy
+    const cloneRes = await examClonePost(
+      makeTenantRequest(
+        tenantA.slug,
+        `/api/admin/exams/${originalExam.id}/clone`,
+        { method: "POST", cookieHeader: teacherA.cookieHeader }
+      ),
+      makeContext({ examId: originalExam.id })
+    );
+    expect(cloneRes.status).toBe(201);
+    const cloneBody = (await cloneRes.json()) as {
+      exam: {
+        id: string;
+        title: string;
+        isPublished: boolean;
+        attemptCount: number;
+      };
+    };
+    expect(cloneBody.exam.id).not.toBe(originalExam.id);
+    expect(cloneBody.exam.title).toBe("Đề gốc M3 (Bản sao)");
+    expect(cloneBody.exam.isPublished).toBe(false);
+    expect(cloneBody.exam.attemptCount).toBe(0);
+
+    // Deleting the clone MUST NOT delete shared R2 PDF keys referenced by originalExam
+    const delCloneRes = await examDelete(
+      makeTenantRequest(tenantA.slug, `/api/admin/exams/${cloneBody.exam.id}`, {
+        method: "DELETE",
+        cookieHeader: teacherA.cookieHeader,
+      }),
+      makeContext({ examId: cloneBody.exam.id })
+    );
+    expect(delCloneRes.status).toBe(200);
+    expect(deleteSpy).not.toHaveBeenCalled();
+
+    // PATCH with regradeExistingAttempts: true updates autoScore & totalScore while preserving essayScore
+    const regradeRes = await examPatch(
+      makeTenantRequest(tenantA.slug, `/api/admin/exams/${originalExam.id}`, {
+        method: "PATCH",
+        cookieHeader: teacherA.cookieHeader,
+        jsonBody: {
+          answerKey: {
+            ...sampleAnswerKey,
+            part1: { "1": "A" },
+          },
+          regradeExistingAttempts: true,
+        },
+      }),
+      makeContext({ examId: originalExam.id })
+    );
+    expect(regradeRes.status).toBe(200);
+    const regradeBody = (await regradeRes.json()) as {
+      regradedAttemptCount: number;
+    };
+    expect(regradeBody.regradedAttemptCount).toBe(1);
+
+    const updatedAttempt = await db.examAttempt.findUniqueOrThrow({
+      where: { id: attempt.id },
+    });
+    expect(updatedAttempt.autoScore).toBe(5);
+    expect(updatedAttempt.essayScore).toBe(4);
+    expect(updatedAttempt.totalScore).toBe(9);
+  });
+
+  it("returns HTTP 400 INVALID_DATE for calendar rollover dates on POST /exams, PATCH /exams/[examId], and PUT /overrides", async () => {
+    const tenant = await createTenant("ex-rollover");
+    const teacher = await createUserWithSession({
+      tenantId: tenant.id,
+      tenantSlug: tenant.slug,
+      role: UserRole.TEACHER,
+    });
+    const { course, defaultClassGroup } = await createCourse(db, {
+      tenantId: tenant.id,
+      title: "Toán 12 Rollover",
+      defaultJoinCode: "RLV01",
+    });
+
+    const createValidRes = await examsPost(
+      makeTenantRequest(tenant.slug, "/api/admin/exams", {
+        method: "POST",
+        cookieHeader: teacher.cookieHeader,
+        jsonBody: {
+          title: "Đề chuẩn kiểm tra ngày",
+          courseId: course.id,
+          examPdfKey: `tenants/${tenant.id}/exams/2026/12/valid.pdf`,
+          questionsSchema: sampleQuestions,
+          answerKey: sampleAnswerKey,
+        },
+      })
+    );
+    expect(createValidRes.status).toBe(201);
+    const { exam } = (await createValidRes.json()) as { exam: { id: string } };
+
+    for (const badDate of [
+      "2026-02-30",
+      "2026-02-30T16:59:59.999Z",
+      "2026-04-31",
+      "not-a-date",
+    ]) {
+      const postRes = await examsPost(
+        makeTenantRequest(tenant.slug, "/api/admin/exams", {
+          method: "POST",
+          cookieHeader: teacher.cookieHeader,
+          jsonBody: {
+            title: "Đề ngày lỗi",
+            examPdfKey: `tenants/${tenant.id}/exams/2026/12/bad.pdf`,
+            openAt: badDate,
+            questionsSchema: sampleQuestions,
+            answerKey: sampleAnswerKey,
+          },
+        })
+      );
+      expect(postRes.status).toBe(400);
+      expect(await postRes.json()).toMatchObject({ code: "INVALID_DATE" });
+
+      const patchRes = await examPatch(
+        makeTenantRequest(tenant.slug, `/api/admin/exams/${exam.id}`, {
+          method: "PATCH",
+          cookieHeader: teacher.cookieHeader,
+          jsonBody: { closeAt: badDate },
+        }),
+        makeContext({ examId: exam.id })
+      );
+      expect(patchRes.status).toBe(400);
+      expect(await patchRes.json()).toMatchObject({ code: "INVALID_DATE" });
+
+      const ovrRes = await examOverridesPut(
+        makeTenantRequest(tenant.slug, `/api/admin/exams/${exam.id}/overrides`, {
+          method: "PUT",
+          cookieHeader: teacher.cookieHeader,
+          jsonBody: {
+            overrides: [
+              {
+                classGroupId: defaultClassGroup.id,
+                openAt: badDate,
+              },
+            ],
+          },
+        }),
+        makeContext({ examId: exam.id })
+      );
+      expect(ovrRes.status).toBe(400);
+      expect(await ovrRes.json()).toMatchObject({ code: "INVALID_DATE" });
+    }
+  });
+
+  it("handles DELETE /api/admin/exams/assets with teacher auth, no-store header, reference checks, and cross-tenant isolation", async () => {
+    const r2Module = await import("@/modules/storage/r2");
+    const deleteSpy = vi
+      .spyOn(r2Module, "deleteObjectFromR2BestEffort")
+      .mockResolvedValue(undefined);
+
+    try {
+      const tenantA = await createTenant("ex-del-a");
+      const tenantB = await createTenant("ex-del-b");
+
+      const teacherA = await createUserWithSession({
+        tenantId: tenantA.id,
+        tenantSlug: tenantA.slug,
+        role: UserRole.TEACHER,
+      });
+      const studentA = await createUserWithSession({
+        tenantId: tenantA.id,
+        tenantSlug: tenantA.slug,
+        role: UserRole.STUDENT,
+      });
+
+      const activeKey = `tenants/${tenantA.id}/exams/2026/12/active.pdf`;
+      const orphanKey = `tenants/${tenantA.id}/solutions/2026/12/orphan-sol.pdf`;
+
+      await examsPost(
+        makeTenantRequest(tenantA.slug, "/api/admin/exams", {
+          method: "POST",
+          cookieHeader: teacherA.cookieHeader,
+          jsonBody: {
+            title: "Đề kiểm tra R2 delete",
+            examPdfKey: activeKey,
+            questionsSchema: sampleQuestions,
+            answerKey: sampleAnswerKey,
+          },
+        })
+      );
+
+      // Student forbidden -> 403
+      const studentRes = await examAssetsOrphanDelete(
+        makeTenantRequest(tenantA.slug, "/api/admin/exams/assets", {
+          method: "DELETE",
+          cookieHeader: studentA.cookieHeader,
+          jsonBody: { key: orphanKey },
+        })
+      );
+      expect(studentRes.status).toBe(403);
+
+      // Cross-tenant key -> 403
+      const crossRes = await examAssetsOrphanDelete(
+        makeTenantRequest(tenantA.slug, "/api/admin/exams/assets", {
+          method: "DELETE",
+          cookieHeader: teacherA.cookieHeader,
+          jsonBody: { key: `tenants/${tenantB.id}/exams/2026/12/other.pdf` },
+        })
+      );
+      expect(crossRes.status).toBe(403);
+
+      // Referenced key -> 200 { deleted: false }
+      const refRes = await examAssetsOrphanDelete(
+        makeTenantRequest(tenantA.slug, "/api/admin/exams/assets", {
+          method: "DELETE",
+          cookieHeader: teacherA.cookieHeader,
+          jsonBody: { key: activeKey },
+        })
+      );
+      expect(refRes.status).toBe(200);
+      expect(refRes.headers.get("cache-control")).toBe("no-store");
+      expect(await refRes.json()).toEqual({ deleted: false });
+      expect(deleteSpy).not.toHaveBeenCalled();
+
+      // True orphan -> 200 { deleted: true }
+      const delRes = await examAssetsOrphanDelete(
+        makeTenantRequest(tenantA.slug, "/api/admin/exams/assets", {
+          method: "DELETE",
+          cookieHeader: teacherA.cookieHeader,
+          jsonBody: { key: orphanKey },
+        })
+      );
+      expect(delRes.status).toBe(200);
+      expect(delRes.headers.get("cache-control")).toBe("no-store");
+      expect(await delRes.json()).toEqual({ deleted: true });
+      expect(deleteSpy).toHaveBeenCalledWith(tenantA.id, orphanKey);
+    } finally {
+      deleteSpy.mockRestore();
+    }
   });
 });

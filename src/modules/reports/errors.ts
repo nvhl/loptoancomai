@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { AttendanceValidationError } from "@/modules/attendance/domain-errors";
 
 export class ReportValidationError extends Error {
   readonly code: string;
@@ -25,6 +26,15 @@ export function reportErrorResponse(error: unknown): NextResponse {
   if (error instanceof ReportValidationError) {
     return NextResponse.json(
       { error: error.message },
+      { status: 400, headers: { "Cache-Control": "no-store" } }
+    );
+  }
+  if (error instanceof AttendanceValidationError) {
+    return NextResponse.json(
+      {
+        error: error.message,
+        code: error.code ?? "INVALID_ATTENDANCE_MONTH",
+      },
       { status: 400, headers: { "Cache-Control": "no-store" } }
     );
   }

@@ -3,17 +3,20 @@
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { AlertCircle, Info, KeyRound, Loader2, Lock } from "lucide-react";
+import { PasswordInput } from "./PasswordInput";
 
 interface ChangePasswordFormProps {
   mustChangePassword: boolean;
   hasExistingPassword?: boolean;
   scope?: "tenant" | "super_admin";
+  nextPath?: string | null;
 }
 
 export function ChangePasswordForm({
   mustChangePassword,
   hasExistingPassword = true,
   scope,
+  nextPath = null,
 }: ChangePasswordFormProps) {
   const router = useRouter();
   const [currentPassword, setCurrentPassword] = useState("");
@@ -45,6 +48,7 @@ export function ChangePasswordForm({
           currentPassword,
           newPassword,
           ...(scope ? { scope } : {}),
+          ...(nextPath ? { next: nextPath } : {}),
         }),
       });
       const data = (await response.json()) as {
@@ -99,20 +103,16 @@ export function ChangePasswordForm({
           >
             Mật khẩu hiện tại
           </label>
-          <div className="relative">
-            <KeyRound className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-            <input
-              id="current-password"
-              name="currentPassword"
-              type="password"
-              autoComplete="current-password"
-              required
-              value={currentPassword}
-              onChange={(e) => setCurrentPassword(e.target.value)}
-              placeholder="Nhập mật khẩu hiện tại"
-              className="w-full rounded-xl border border-slate-300 bg-white py-2.5 pl-9 pr-3.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
-            />
-          </div>
+          <PasswordInput
+            id="current-password"
+            name="currentPassword"
+            autoComplete="current-password"
+            required
+            value={currentPassword}
+            onChange={(e) => setCurrentPassword(e.target.value)}
+            placeholder="Nhập mật khẩu hiện tại"
+            leadingIcon={<KeyRound className="h-4 w-4" />}
+          />
         </div>
       ) : null}
 
@@ -123,21 +123,17 @@ export function ChangePasswordForm({
         >
           Mật khẩu mới
         </label>
-        <div className="relative">
-          <Lock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-          <input
-            id="new-password"
-            name="newPassword"
-            type="password"
-            autoComplete="new-password"
-            required
-            minLength={6}
-            value={newPassword}
-            onChange={(e) => setNewPassword(e.target.value)}
-            placeholder="Ít nhất 6 ký tự"
-            className="w-full rounded-xl border border-slate-300 bg-white py-2.5 pl-9 pr-3.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
-          />
-        </div>
+        <PasswordInput
+          id="new-password"
+          name="newPassword"
+          autoComplete="new-password"
+          required
+          minLength={6}
+          value={newPassword}
+          onChange={(e) => setNewPassword(e.target.value)}
+          placeholder="Ít nhất 6 ký tự"
+          leadingIcon={<Lock className="h-4 w-4" />}
+        />
       </div>
 
       <div>
@@ -147,27 +143,23 @@ export function ChangePasswordForm({
         >
           Xác nhận mật khẩu mới
         </label>
-        <div className="relative">
-          <Lock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-          <input
-            id="confirm-password"
-            name="confirmPassword"
-            type="password"
-            autoComplete="new-password"
-            required
-            minLength={6}
-            value={confirmPassword}
-            onChange={(e) => setConfirmPassword(e.target.value)}
-            placeholder="Nhập lại mật khẩu mới"
-            className="w-full rounded-xl border border-slate-300 bg-white py-2.5 pl-9 pr-3.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
-          />
-        </div>
+        <PasswordInput
+          id="confirm-password"
+          name="confirmPassword"
+          autoComplete="new-password"
+          required
+          minLength={6}
+          value={confirmPassword}
+          onChange={(e) => setConfirmPassword(e.target.value)}
+          placeholder="Nhập lại mật khẩu mới"
+          leadingIcon={<Lock className="h-4 w-4" />}
+        />
       </div>
 
       <button
         type="submit"
         disabled={loading}
-        className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
+        className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
       >
         {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
         <span>{loading ? "Đang cập nhật..." : "Cập nhật mật khẩu"}</span>

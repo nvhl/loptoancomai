@@ -7,15 +7,18 @@ import {
   TrueFalseScoringMode,
 } from "@prisma/client";
 import { z } from "zod";
+import { isValidIsoDateString } from "@/lib/date-validation";
 import {
   buildYoutubeEmbedUrl,
   extractYoutubeVideoId,
 } from "@/modules/courses/youtube";
+import { buildAttemptAutoCommentFromDb } from "@/modules/exams/auto-comment";
 import {
   ExamAccessError,
   ExamNotFoundError,
   ExamValidationError,
 } from "@/modules/exams/errors";
+import { gradeExamObjectiveAnswers } from "@/modules/exams/grading";
 import {
   type ClassExamAvailability,
   evaluateSolutionRevealAccess,
@@ -24,13 +27,19 @@ import {
 import {
   type ExamAnswerKey,
   type ExamQuestionsSchema,
+  type StudentAnswersPayload,
   hasPart4Questions,
+  roundScore,
+  studentAnswersPayloadSchema,
   validateExamQuestionsAndKey,
 } from "@/modules/exams/schema";
 import {
   type EssayPhotoUrlDto,
   FINISHED_ATTEMPT_STATUSES,
+  OPEN_ATTEMPT_STATUSES,
   normalizeAnswerKeyFromDb,
+  normalizeEssayPhotoKeysFromDb,
+  normalizeEssayScoresFromDb,
   normalizeOptionalId,
   normalizeQuestionsSchemaFromDb,
   requireEntityId,
@@ -41,6 +50,7 @@ import {
   createPresignedDownloadUrlForTenant,
   deleteObjectFromR2BestEffort,
 } from "@/modules/storage/r2";
+import { TuitionPaymentRequiredError } from "@/modules/tuition/domain-errors";
 
 const MAX_TITLE_LENGTH = 200;
 const MIN_TITLE_LENGTH = 2;
@@ -79,7 +89,9 @@ export const createExamBodySchema = z.object({
   isPublished: z.boolean().optional(),
 });
 
-export const updateExamBodySchema = createExamBodySchema.partial();
+export const updateExamBodySchema = createExamBodySchema.partial().extend({
+  regradeExistingAttempts: z.boolean().optional(),
+});
 
 export const upsertClassExamOverridesBodySchema = z.object({
   overrides: z.array(
@@ -269,7 +281,13 @@ export interface TeacherExamDetail extends TeacherExamRecord {
     isActive: boolean;
     createdAt: Date;
   }>;
+  attemptCount: number;
+  finishedAttemptCount: number;
   waitingEssayCount: number;
+}
+
+export interface UpdateExamRecord extends TeacherExamRecord {
+  regradedAttemptCount: number;
 }
 
 export interface TeacherExamAssetUrls {
@@ -382,6 +400,7 @@ export interface UpdateExamInput {
   questionsSchema?: unknown;
   answerKey?: unknown;
   isPublished?: boolean;
+  regradeExistingAttempts?: boolean;
 }
 
 export interface ListTeacherExamsFilters {
@@ -478,6 +497,12 @@ function parseOptionalDate(
     const trimmed = raw.trim();
     if (trimmed.length === 0) {
       return null;
+    }
+    if (!isValidIsoDateString(trimmed)) {
+      throw new ExamValidationError(
+        `${fieldLabel} không hợp lệ.`,
+        "INVALID_DATE"
+      );
     }
     const parsed = new Date(trimmed);
     if (Number.isNaN(parsed.getTime())) {
@@ -659,6 +684,65 @@ function normalizeSolutionPdfKey(
     return null;
   }
   return validateExamR2Key(tenantId, rawKey, "solutions");
+}
+
+async function deleteExamR2KeyIfUnreferenced(
+  database: PrismaClient,
+  tenantId: string,
+  key: string | null | undefined
+): Promise<void> {
+  if (!key) {
+    return;
+  }
+  const stillReferenced = await database.exam.findFirst({
+    where: {
+      tenantId,
+      OR: [{ examPdfKey: key }, { solutionPdfKey: key }],
+    },
+    select: { id: true },
+  });
+  if (!stillReferenced) {
+    await deleteObjectFromR2BestEffort(tenantId, key);
+  }
+}
+
+/**
+ * Verify tenant ownership and confirm an exam/solution R2 key is unreferenced
+ * by any Exam in the tenant before deleting it from R2.
+ */
+export async function cleanupOrphanedExamAssetKey(
+  database: PrismaClient,
+  input: { tenantId: string; assetKey: string }
+): Promise<{ deleted: boolean }> {
+  const tenantId = requireTenantId(input.tenantId);
+  if (typeof input.assetKey !== "string" || !input.assetKey.trim()) {
+    throw new ExamValidationError(
+      "Khóa tệp R2 không hợp lệ.",
+      "INVALID_EXAM_R2_KEY"
+    );
+  }
+
+  const folder: "exams" | "solutions" = input.assetKey.startsWith(
+    `tenants/${tenantId}/solutions/`
+  )
+    ? "solutions"
+    : "exams";
+  const safeKey = validateExamR2Key(tenantId, input.assetKey, folder);
+
+  const stillReferenced = await database.exam.findFirst({
+    where: {
+      tenantId,
+      OR: [{ examPdfKey: safeKey }, { solutionPdfKey: safeKey }],
+    },
+    select: { id: true },
+  });
+
+  if (stillReferenced) {
+    return { deleted: false };
+  }
+
+  await deleteObjectFromR2BestEffort(tenantId, safeKey);
+  return { deleted: true };
 }
 
 function isForeignKeyNotFoundError(error: unknown): boolean {
@@ -1139,29 +1223,43 @@ export async function getTeacherExamDetail(
     );
   }
 
-  const [courseClassGroups, waitingEssayCount] = await Promise.all([
-    row.courseId
-      ? database.classGroup.findMany({
-          where: { courseId: row.courseId, tenantId },
-          orderBy: [{ createdAt: "asc" }],
-          select: {
-            id: true,
-            courseId: true,
-            name: true,
-            joinCode: true,
-            isActive: true,
-            createdAt: true,
-          },
-        })
-      : Promise.resolve([]),
-    database.examAttempt.count({
-      where: {
-        examId: row.id,
-        status: AttemptStatus.WAITING_ESSAY,
-        exam: { tenantId },
-      },
-    }),
-  ]);
+  const [courseClassGroups, attemptCount, finishedAttemptCount, waitingEssayCount] =
+    await Promise.all([
+      row.courseId
+        ? database.classGroup.findMany({
+            where: { courseId: row.courseId, tenantId },
+            orderBy: [{ createdAt: "asc" }],
+            select: {
+              id: true,
+              courseId: true,
+              name: true,
+              joinCode: true,
+              isActive: true,
+              createdAt: true,
+            },
+          })
+        : Promise.resolve([]),
+      database.examAttempt.count({
+        where: {
+          examId: row.id,
+          exam: { tenantId },
+        },
+      }),
+      database.examAttempt.count({
+        where: {
+          examId: row.id,
+          status: { in: FINISHED_ATTEMPT_STATUSES },
+          exam: { tenantId },
+        },
+      }),
+      database.examAttempt.count({
+        where: {
+          examId: row.id,
+          status: AttemptStatus.WAITING_ESSAY,
+          exam: { tenantId },
+        },
+      }),
+    ]);
 
   return {
     ...mapTeacherExamRecord(row),
@@ -1169,216 +1267,423 @@ export async function getTeacherExamDetail(
     lesson: row.lesson,
     classOverrides: row.classOverrides,
     courseClassGroups,
+    attemptCount,
+    finishedAttemptCount,
     waitingEssayCount,
   };
 }
 
 /**
- * Update an Exam owned by `tenantId`, validating merged fields and clearing stale
- * ClassExamOverride records inside a transaction if `courseId` changes.
+ * Update an Exam owned by `tenantId`, validating merged fields, clearing stale
+ * ClassExamOverride records inside a transaction if `courseId` changes, and
+ * optionally re-grading objective Parts I–III on existing attempts without
+ * mutating `answersJson`, `answersUpdatedAt`, or Part IV `essayScoresJson`.
  */
 export async function updateExam(
   database: PrismaClient,
   input: UpdateExamInput
-): Promise<TeacherExamRecord> {
+): Promise<UpdateExamRecord> {
   const tenantId = requireTenantId(input.tenantId);
   const examId = requireEntityId(
     input.examId,
     "Không tìm thấy đề thi trong không gian của bạn."
+  );
+  const regradeExistingAttempts = validateBoolean(
+    input.regradeExistingAttempts,
+    false,
+    "Tùy chọn chấm lại bài làm"
   );
 
   try {
     let staleExamPdfKey: string | null = null;
     let staleSolutionPdfKey: string | null = null;
 
-    const updated = await database.$transaction(async (tx) => {
-      const existing = await tx.exam.findFirst({
-        where: { id: examId, tenantId },
-        select: EXAM_SELECT,
-      });
-      if (!existing) {
-        throw new ExamNotFoundError(
-          "Không tìm thấy đề thi trong không gian của bạn."
+    const { updated, regradedAttemptCount } = await database.$transaction(
+      async (tx) => {
+        const existing = await tx.exam.findFirst({
+          where: { id: examId, tenantId },
+          select: EXAM_SELECT,
+        });
+        if (!existing) {
+          throw new ExamNotFoundError(
+            "Không tìm thấy đề thi trong không gian của bạn."
+          );
+        }
+
+        const title =
+          input.title !== undefined
+            ? validateExamTitle(input.title)
+            : existing.title;
+        const mode = input.mode ?? existing.mode;
+        const flags = resolveExamBooleanFlags(input, {
+          isPublicTrial: existing.isPublicTrial,
+          isFreePreview: existing.isFreePreview,
+          isPublished: existing.isPublished,
+          hardCutoffAtClose: existing.hardCutoffAtClose,
+          autoSubmitOnMaxTab: existing.autoSubmitOnMaxTab,
+        });
+        const solutionRevealRule =
+          input.solutionRevealRule ?? existing.solutionRevealRule;
+        const trueFalseScoringMode =
+          input.trueFalseScoringMode ?? existing.trueFalseScoringMode;
+
+        const examPdfKey =
+          input.examPdfKey !== undefined
+            ? validateExamR2Key(tenantId, input.examPdfKey, "exams")
+            : existing.examPdfKey;
+        const solutionPdfKey =
+          input.solutionPdfKey !== undefined
+            ? normalizeSolutionPdfKey(tenantId, input.solutionPdfKey)
+            : existing.solutionPdfKey;
+
+        if (examPdfKey !== existing.examPdfKey) {
+          staleExamPdfKey = existing.examPdfKey;
+        }
+        if (existing.solutionPdfKey && solutionPdfKey !== existing.solutionPdfKey) {
+          staleSolutionPdfKey = existing.solutionPdfKey;
+        }
+        const solutionYoutubeUrl =
+          input.solutionYoutubeUrl !== undefined
+            ? normalizeSolutionYoutubeUrl(input.solutionYoutubeUrl)
+            : existing.solutionYoutubeUrl;
+
+        const openAt =
+          input.openAt !== undefined
+            ? parseOptionalDate(input.openAt, "Thời gian mở đề")
+            : existing.openAt;
+        const closeAt =
+          input.closeAt !== undefined
+            ? parseOptionalDate(input.closeAt, "Thời gian đóng đề")
+            : existing.closeAt;
+        validateTimeWindow(openAt, closeAt);
+
+        const numeric = resolveExamNumericSettings(input, {
+          durationMinutes: existing.durationMinutes,
+          essayUploadGraceMinutes: existing.essayUploadGraceMinutes,
+          maxAttempts: existing.maxAttempts,
+          maxTabSwitches: existing.maxTabSwitches,
+        });
+
+        const mergedQuestions =
+          input.questionsSchema !== undefined
+            ? input.questionsSchema
+            : existing.questionsSchemaJson;
+        const mergedAnswerKey =
+          input.answerKey !== undefined
+            ? input.answerKey
+            : existing.answerKeyJson;
+        const validatedSchema = validateExamQuestionsAndKey(
+          mergedQuestions,
+          mergedAnswerKey
         );
-      }
 
-      const title =
-        input.title !== undefined
-          ? validateExamTitle(input.title)
-          : existing.title;
-      const mode = input.mode ?? existing.mode;
-      const flags = resolveExamBooleanFlags(input, {
-        isPublicTrial: existing.isPublicTrial,
-        isFreePreview: existing.isFreePreview,
-        isPublished: existing.isPublished,
-        hardCutoffAtClose: existing.hardCutoffAtClose,
-        autoSubmitOnMaxTab: existing.autoSubmitOnMaxTab,
-      });
-      const solutionRevealRule =
-        input.solutionRevealRule ?? existing.solutionRevealRule;
-      const trueFalseScoringMode =
-        input.trueFalseScoringMode ?? existing.trueFalseScoringMode;
+        const passScore = validatePassScore(
+          input.passScore !== undefined ? input.passScore : existing.passScore,
+          validatedSchema.totalMaxScore
+        );
+        validateRevealRuleConsistency(
+          solutionRevealRule,
+          mode,
+          passScore,
+          validatedSchema.totalMaxScore
+        );
 
-      const examPdfKey =
-        input.examPdfKey !== undefined
-          ? validateExamR2Key(tenantId, input.examPdfKey, "exams")
-          : existing.examPdfKey;
-      const solutionPdfKey =
-        input.solutionPdfKey !== undefined
-          ? normalizeSolutionPdfKey(tenantId, input.solutionPdfKey)
-          : existing.solutionPdfKey;
+        const courseIdProvided = input.courseId !== undefined;
+        const lessonIdProvided = input.lessonId !== undefined;
+        let rawCourseId = courseIdProvided
+          ? normalizeOptionalId(input.courseId)
+          : existing.courseId;
+        let rawLessonId = lessonIdProvided
+          ? normalizeOptionalId(input.lessonId)
+          : existing.lessonId;
 
-      if (examPdfKey !== existing.examPdfKey) {
-        staleExamPdfKey = existing.examPdfKey;
-      }
-      if (existing.solutionPdfKey && solutionPdfKey !== existing.solutionPdfKey) {
-        staleSolutionPdfKey = existing.solutionPdfKey;
-      }
-      const solutionYoutubeUrl =
-        input.solutionYoutubeUrl !== undefined
-          ? normalizeSolutionYoutubeUrl(input.solutionYoutubeUrl)
-          : existing.solutionYoutubeUrl;
+        if (courseIdProvided && rawCourseId === null && !lessonIdProvided) {
+          rawLessonId = null;
+        } else if (
+          !courseIdProvided &&
+          lessonIdProvided &&
+          rawLessonId !== null
+        ) {
+          rawCourseId = null;
+        }
 
-      const openAt =
-        input.openAt !== undefined
-          ? parseOptionalDate(input.openAt, "Thời gian mở đề")
-          : existing.openAt;
-      const closeAt =
-        input.closeAt !== undefined
-          ? parseOptionalDate(input.closeAt, "Thời gian đóng đề")
-          : existing.closeAt;
-      validateTimeWindow(openAt, closeAt);
+        const bound = await resolveExamCourseAndLesson(
+          tx,
+          tenantId,
+          rawCourseId,
+          rawLessonId
+        );
 
-      const numeric = resolveExamNumericSettings(input, {
-        durationMinutes: existing.durationMinutes,
-        essayUploadGraceMinutes: existing.essayUploadGraceMinutes,
-        maxAttempts: existing.maxAttempts,
-        maxTabSwitches: existing.maxTabSwitches,
-      });
-
-      const mergedQuestions =
-        input.questionsSchema !== undefined
-          ? input.questionsSchema
-          : existing.questionsSchemaJson;
-      const mergedAnswerKey =
-        input.answerKey !== undefined
-          ? input.answerKey
-          : existing.answerKeyJson;
-      const validatedSchema = validateExamQuestionsAndKey(
-        mergedQuestions,
-        mergedAnswerKey
-      );
-
-      const passScore = validatePassScore(
-        input.passScore !== undefined ? input.passScore : existing.passScore,
-        validatedSchema.totalMaxScore
-      );
-      validateRevealRuleConsistency(
-        solutionRevealRule,
-        mode,
-        passScore,
-        validatedSchema.totalMaxScore
-      );
-
-      const courseIdProvided = input.courseId !== undefined;
-      const lessonIdProvided = input.lessonId !== undefined;
-      let rawCourseId = courseIdProvided
-        ? normalizeOptionalId(input.courseId)
-        : existing.courseId;
-      let rawLessonId = lessonIdProvided
-        ? normalizeOptionalId(input.lessonId)
-        : existing.lessonId;
-
-      if (courseIdProvided && rawCourseId === null && !lessonIdProvided) {
-        rawLessonId = null;
-      } else if (
-        !courseIdProvided &&
-        lessonIdProvided &&
-        rawLessonId !== null
-      ) {
-        rawCourseId = null;
-      }
-
-      const bound = await resolveExamCourseAndLesson(
-        tx,
-        tenantId,
-        rawCourseId,
-        rawLessonId
-      );
-
-      if (existing.courseId !== bound.courseId) {
-        await tx.classExamOverride.deleteMany({
-          where: { examId: existing.id },
-        });
-      } else if (
-        bound.courseId !== null &&
-        (input.openAt !== undefined || input.closeAt !== undefined)
-      ) {
-        const existingOverrides = await tx.classExamOverride.findMany({
-          where: { examId: existing.id },
-          select: {
-            openAt: true,
-            closeAt: true,
-            classGroup: { select: { name: true } },
-          },
-        });
-        for (const ovr of existingOverrides) {
-          try {
-            validateTimeWindow(ovr.openAt ?? openAt, ovr.closeAt ?? closeAt);
-          } catch (error) {
-            if (error instanceof ExamValidationError) {
-              throw new ExamValidationError(
-                `Lịch của lớp "${ovr.classGroup.name}" bị xung đột (thời gian mở đề phải sớm hơn thời gian đóng đề).`,
-                "INVALID_TIME_WINDOW"
-              );
+        if (existing.courseId !== bound.courseId) {
+          await tx.classExamOverride.deleteMany({
+            where: { examId: existing.id },
+          });
+        } else if (
+          bound.courseId !== null &&
+          (input.openAt !== undefined || input.closeAt !== undefined)
+        ) {
+          const existingOverrides = await tx.classExamOverride.findMany({
+            where: { examId: existing.id },
+            select: {
+              openAt: true,
+              closeAt: true,
+              classGroup: { select: { name: true } },
+            },
+          });
+          for (const ovr of existingOverrides) {
+            try {
+              validateTimeWindow(ovr.openAt ?? openAt, ovr.closeAt ?? closeAt);
+            } catch (error) {
+              if (error instanceof ExamValidationError) {
+                throw new ExamValidationError(
+                  `Lịch của lớp "${ovr.classGroup.name}" bị xung đột (thời gian mở đề phải sớm hơn thời gian đóng đề).`,
+                  "INVALID_TIME_WINDOW"
+                );
+              }
+              throw error;
             }
-            throw error;
           }
         }
-      }
 
-      return tx.exam.update({
-        where: { id: existing.id },
-        data: {
-          courseId: bound.courseId,
-          lessonId: bound.lessonId,
-          title,
-          mode,
-          isPublicTrial: flags.isPublicTrial,
-          isFreePreview: flags.isFreePreview,
-          examPdfKey,
-          solutionPdfKey,
-          solutionYoutubeUrl,
-          solutionRevealRule,
-          passScore,
-          openAt,
-          closeAt,
-          durationMinutes: numeric.durationMinutes,
-          hardCutoffAtClose: flags.hardCutoffAtClose,
-          essayUploadGraceMinutes: numeric.essayUploadGraceMinutes,
-          maxAttempts: numeric.maxAttempts,
-          maxTabSwitches: numeric.maxTabSwitches,
-          autoSubmitOnMaxTab: flags.autoSubmitOnMaxTab,
-          trueFalseScoringMode,
-          questionsSchemaJson:
-            validatedSchema.questionsSchema as unknown as Prisma.InputJsonValue,
-          answerKeyJson:
-            validatedSchema.answerKey as unknown as Prisma.InputJsonValue,
-          totalMaxScore: validatedSchema.totalMaxScore,
-          isPublished: flags.isPublished,
-        },
-        select: EXAM_SELECT,
-      });
-    });
+        const savedRow = await tx.exam.update({
+          where: { id: existing.id },
+          data: {
+            courseId: bound.courseId,
+            lessonId: bound.lessonId,
+            title,
+            mode,
+            isPublicTrial: flags.isPublicTrial,
+            isFreePreview: flags.isFreePreview,
+            examPdfKey,
+            solutionPdfKey,
+            solutionYoutubeUrl,
+            solutionRevealRule,
+            passScore,
+            openAt,
+            closeAt,
+            durationMinutes: numeric.durationMinutes,
+            hardCutoffAtClose: flags.hardCutoffAtClose,
+            essayUploadGraceMinutes: numeric.essayUploadGraceMinutes,
+            maxAttempts: numeric.maxAttempts,
+            maxTabSwitches: numeric.maxTabSwitches,
+            autoSubmitOnMaxTab: flags.autoSubmitOnMaxTab,
+            trueFalseScoringMode,
+            questionsSchemaJson:
+              validatedSchema.questionsSchema as unknown as Prisma.InputJsonValue,
+            answerKeyJson:
+              validatedSchema.answerKey as unknown as Prisma.InputJsonValue,
+            totalMaxScore: validatedSchema.totalMaxScore,
+            isPublished: flags.isPublished,
+          },
+          select: EXAM_SELECT,
+        });
+
+        let regradedCount = 0;
+        if (regradeExistingAttempts) {
+          const attemptsToRegrade = await tx.examAttempt.findMany({
+            where: {
+              examId: existing.id,
+              exam: { tenantId },
+              status: {
+                in: [
+                  ...FINISHED_ATTEMPT_STATUSES,
+                  AttemptStatus.MCQ_LOCKED_UPLOADING_ESSAY,
+                ],
+              },
+            },
+            select: {
+              id: true,
+              userId: true,
+              status: true,
+              answersJson: true,
+              essayPhotoKeysJson: true,
+              essayScore: true,
+              essayScoresJson: true,
+            },
+          });
+
+          const part4Questions = validatedSchema.questionsSchema.part4;
+          const nextHasPart4 = hasPart4Questions(validatedSchema.questionsSchema);
+          let maxPart4Score = 0;
+          for (const q of part4Questions) {
+            maxPart4Score = roundScore(maxPart4Score + q.maxScore);
+          }
+
+          for (const attempt of attemptsToRegrade) {
+            const parsedAnswers = studentAnswersPayloadSchema.safeParse(
+              attempt.answersJson
+            );
+            const studentAnswers: StudentAnswersPayload = parsedAnswers.success
+              ? parsedAnswers.data
+              : {};
+            const grading = gradeExamObjectiveAnswers({
+              questionsSchema: validatedSchema.questionsSchema,
+              answerKey: validatedSchema.answerKey,
+              studentAnswers,
+              trueFalseScoringMode,
+            });
+
+            if (attempt.status === AttemptStatus.MCQ_LOCKED_UPLOADING_ESSAY) {
+              const res = await tx.examAttempt.updateMany({
+                where: {
+                  id: attempt.id,
+                  examId: existing.id,
+                  exam: { tenantId },
+                  status: AttemptStatus.MCQ_LOCKED_UPLOADING_ESSAY,
+                },
+                data: {
+                  autoScore: grading.autoScore,
+                },
+              });
+              regradedCount += res.count;
+              continue;
+            }
+
+            const essayPhotoCount = normalizeEssayPhotoKeysFromDb(
+              attempt.essayPhotoKeysJson
+            ).length;
+
+            let nextStatus: AttemptStatus;
+            let nextTotalScore: number | null;
+            let nextEssayScore: number | null = null;
+            let nextEssayScoresJson: Prisma.InputJsonValue | typeof Prisma.DbNull =
+              Prisma.DbNull;
+
+            if (nextHasPart4) {
+              const existingEssayScores = normalizeEssayScoresFromDb(
+                attempt.essayScoresJson
+              );
+              if (attempt.essayScore !== null) {
+                if (existingEssayScores !== null) {
+                  const recomputedScores: Record<string, number> = {};
+                  let recomputedSum = 0;
+                  let matchedCount = 0;
+
+                  for (const q of part4Questions) {
+                    const key = String(q.questionNumber);
+                    if (
+                      Object.prototype.hasOwnProperty.call(
+                        existingEssayScores,
+                        key
+                      )
+                    ) {
+                      const clamped = roundScore(
+                        Math.min(
+                          Math.max(0, existingEssayScores[key]),
+                          q.maxScore
+                        )
+                      );
+                      recomputedScores[key] = clamped;
+                      recomputedSum = roundScore(recomputedSum + clamped);
+                      matchedCount += 1;
+                    }
+                  }
+
+                  if (matchedCount === part4Questions.length) {
+                    nextStatus = AttemptStatus.GRADED;
+                    nextEssayScore = recomputedSum;
+                    nextEssayScoresJson =
+                      recomputedScores as unknown as Prisma.InputJsonValue;
+                    nextTotalScore = roundScore(
+                      grading.autoScore + recomputedSum
+                    );
+                  } else {
+                    nextStatus = AttemptStatus.WAITING_ESSAY;
+                    nextEssayScore = null;
+                    nextEssayScoresJson =
+                      matchedCount > 0
+                        ? (recomputedScores as unknown as Prisma.InputJsonValue)
+                        : Prisma.DbNull;
+                    nextTotalScore = null;
+                  }
+                } else {
+                  const clampedLegacyScore = roundScore(
+                    Math.min(Math.max(0, attempt.essayScore), maxPart4Score)
+                  );
+                  nextStatus = AttemptStatus.GRADED;
+                  nextEssayScore = clampedLegacyScore;
+                  nextEssayScoresJson = Prisma.DbNull;
+                  nextTotalScore = roundScore(
+                    grading.autoScore + clampedLegacyScore
+                  );
+                }
+              } else if (
+                attempt.status === AttemptStatus.SUBMITTED &&
+                essayPhotoCount === 0
+              ) {
+                nextStatus = AttemptStatus.SUBMITTED;
+                nextEssayScore = null;
+                nextEssayScoresJson = Prisma.DbNull;
+                nextTotalScore = grading.autoScore;
+              } else {
+                nextStatus = AttemptStatus.WAITING_ESSAY;
+                nextEssayScore = null;
+                nextEssayScoresJson = Prisma.DbNull;
+                nextTotalScore = null;
+              }
+            } else {
+              nextStatus =
+                attempt.status === AttemptStatus.WAITING_ESSAY
+                  ? AttemptStatus.GRADED
+                  : attempt.status;
+              nextEssayScore = null;
+              nextEssayScoresJson = Prisma.DbNull;
+              nextTotalScore = grading.autoScore;
+            }
+
+            const autoComment = await buildAttemptAutoCommentFromDb(tx, {
+              tenantId,
+              userId: attempt.userId,
+              attemptId: attempt.id,
+              status: nextStatus,
+              questionsSchema: validatedSchema.questionsSchema,
+              answerKey: validatedSchema.answerKey,
+              trueFalseScoringMode,
+              studentAnswers,
+              essayScore: nextEssayScore,
+              essayPhotoCount,
+              totalMaxScore: validatedSchema.totalMaxScore,
+            });
+
+            const res = await tx.examAttempt.updateMany({
+              where: {
+                id: attempt.id,
+                examId: existing.id,
+                exam: { tenantId },
+                status: { in: FINISHED_ATTEMPT_STATUSES },
+              },
+              data: {
+                autoScore: grading.autoScore,
+                essayScore: nextEssayScore,
+                essayScoresJson: nextEssayScoresJson,
+                totalScore: nextTotalScore,
+                status: nextStatus,
+                autoComment,
+              },
+            });
+            regradedCount += res.count;
+          }
+        }
+
+        return { updated: savedRow, regradedAttemptCount: regradedCount };
+      }
+    );
 
     if (staleExamPdfKey) {
-      await deleteObjectFromR2BestEffort(tenantId, staleExamPdfKey);
+      await deleteExamR2KeyIfUnreferenced(database, tenantId, staleExamPdfKey);
     }
     if (staleSolutionPdfKey) {
-      await deleteObjectFromR2BestEffort(tenantId, staleSolutionPdfKey);
+      await deleteExamR2KeyIfUnreferenced(
+        database,
+        tenantId,
+        staleSolutionPdfKey
+      );
     }
 
-    return mapTeacherExamRecord(updated);
+    return {
+      ...mapTeacherExamRecord(updated),
+      regradedAttemptCount,
+    };
   } catch (error) {
     if (isForeignKeyNotFoundError(error) || isRecordNotFoundError(error)) {
       throw new ExamNotFoundError(
@@ -1390,7 +1695,122 @@ export async function updateExam(
 }
 
 /**
- * Delete an Exam owned by `tenantId`.
+ * Duplicate an Exam owned by `tenantId` as an unpublished 0-attempt copy
+ * without sharing attempt rows or class overrides.
+ */
+export async function cloneExam(
+  database: PrismaClient,
+  input: { tenantId: string; examId: string }
+): Promise<TeacherExamSummary> {
+  const tenantId = requireTenantId(input.tenantId);
+  const examId = requireEntityId(
+    input.examId,
+    "Không tìm thấy đề thi trong không gian của bạn."
+  );
+
+  const existing = await database.exam.findFirst({
+    where: { id: examId, tenantId },
+    select: EXAM_SELECT,
+  });
+  if (!existing) {
+    throw new ExamNotFoundError(
+      "Không tìm thấy đề thi trong không gian của bạn."
+    );
+  }
+
+  const examPdfKey = validateExamR2Key(tenantId, existing.examPdfKey, "exams");
+  const solutionPdfKey = normalizeSolutionPdfKey(
+    tenantId,
+    existing.solutionPdfKey
+  );
+
+  const CLONE_SUFFIX = " (Bản sao)";
+  const baseTitle = existing.title.trim();
+  const clonedTitle =
+    baseTitle.length + CLONE_SUFFIX.length <= MAX_TITLE_LENGTH
+      ? `${baseTitle}${CLONE_SUFFIX}`
+      : `${baseTitle
+          .slice(0, MAX_TITLE_LENGTH - CLONE_SUFFIX.length)
+          .trimEnd()}${CLONE_SUFFIX}`;
+
+  const created = await database.exam.create({
+    data: {
+      tenantId,
+      courseId: existing.courseId,
+      lessonId: existing.lessonId,
+      title: clonedTitle,
+      mode: existing.mode,
+      isPublicTrial: existing.isPublicTrial,
+      isFreePreview: existing.isFreePreview,
+      examPdfKey,
+      solutionPdfKey,
+      solutionYoutubeUrl: existing.solutionYoutubeUrl,
+      solutionRevealRule: existing.solutionRevealRule,
+      passScore: existing.passScore,
+      openAt: existing.openAt,
+      closeAt: existing.closeAt,
+      durationMinutes: existing.durationMinutes,
+      hardCutoffAtClose: existing.hardCutoffAtClose,
+      essayUploadGraceMinutes: existing.essayUploadGraceMinutes,
+      maxAttempts: existing.maxAttempts,
+      maxTabSwitches: existing.maxTabSwitches,
+      autoSubmitOnMaxTab: existing.autoSubmitOnMaxTab,
+      trueFalseScoringMode: existing.trueFalseScoringMode,
+      questionsSchemaJson:
+        existing.questionsSchemaJson as Prisma.InputJsonValue,
+      answerKeyJson: existing.answerKeyJson as Prisma.InputJsonValue,
+      totalMaxScore: existing.totalMaxScore,
+      isPublished: false,
+    },
+    select: {
+      ...EXAM_SELECT,
+      course: { select: EXAM_COURSE_SELECT },
+      lesson: { select: EXAM_LESSON_SELECT },
+    },
+  });
+
+  const schema = normalizeQuestionsSchemaFromDb(created.questionsSchemaJson);
+  return {
+    id: created.id,
+    tenantId: created.tenantId,
+    courseId: created.courseId,
+    lessonId: created.lessonId,
+    title: created.title,
+    mode: created.mode,
+    isPublicTrial: created.isPublicTrial,
+    isFreePreview: created.isFreePreview,
+    solutionRevealRule: created.solutionRevealRule,
+    passScore: created.passScore,
+    openAt: created.openAt,
+    closeAt: created.closeAt,
+    durationMinutes: created.durationMinutes,
+    maxAttempts: created.maxAttempts,
+    totalMaxScore: created.totalMaxScore,
+    hasPart4: hasPart4Questions(schema),
+    questionCounts: {
+      part1: schema.part1.length,
+      part2: schema.part2.length,
+      part3: schema.part3.length,
+      part4: schema.part4.length,
+      total:
+        schema.part1.length +
+        schema.part2.length +
+        schema.part3.length +
+        schema.part4.length,
+    },
+    isPublished: created.isPublished,
+    createdAt: created.createdAt,
+    updatedAt: created.updatedAt,
+    course: created.course,
+    lesson: created.lesson,
+    overrideCount: 0,
+    attemptCount: 0,
+    waitingEssayCount: 0,
+  };
+}
+
+/**
+ * Delete an Exam owned by `tenantId`, cleaning up unreferenced R2 PDFs best-effort.
  */
 export async function deleteExam(
   database: PrismaClient,
@@ -1421,9 +1841,13 @@ export async function deleteExam(
     );
   }
 
-  await deleteObjectFromR2BestEffort(tenantId, existing.examPdfKey);
+  await deleteExamR2KeyIfUnreferenced(database, tenantId, existing.examPdfKey);
   if (existing.solutionPdfKey) {
-    await deleteObjectFromR2BestEffort(tenantId, existing.solutionPdfKey);
+    await deleteExamR2KeyIfUnreferenced(
+      database,
+      tenantId,
+      existing.solutionPdfKey
+    );
   }
 
   return { id: examId, deleted: true };
@@ -1691,7 +2115,46 @@ export async function getStudentExamSafeAccess(
     now?: Date;
   }
 ): Promise<StudentExamSafeAccessDto> {
-  const context = await resolveStudentExamContext(database, input);
+  let context: Awaited<ReturnType<typeof resolveStudentExamContext>>;
+  try {
+    context = await resolveStudentExamContext(database, input);
+  } catch (error) {
+    if (!(error instanceof TuitionPaymentRequiredError)) {
+      throw error;
+    }
+
+    const fallbackContext = await resolveStudentExamContext(database, {
+      ...input,
+      skipPaywallCheck: true,
+    });
+    const openAttempts = await database.examAttempt.findMany({
+      where: {
+        examId: fallbackContext.exam.id,
+        userId: fallbackContext.studentId,
+        exam: { tenantId: fallbackContext.tenantId },
+        status: { in: OPEN_ATTEMPT_STATUSES },
+      },
+      select: {
+        id: true,
+        mcqDeadlineAt: true,
+        essayDeadlineAt: true,
+      },
+    });
+    const hasActiveOpenAttempt = openAttempts.some((attempt) => {
+      if (fallbackContext.exam.mode !== ExamMode.TIMED_EXAM) {
+        return true;
+      }
+      const finalDeadline = attempt.essayDeadlineAt ?? attempt.mcqDeadlineAt;
+      return (
+        finalDeadline === null ||
+        fallbackContext.now.getTime() <= finalDeadline.getTime() + 60_000
+      );
+    });
+    if (!hasActiveOpenAttempt) {
+      throw error;
+    }
+    context = fallbackContext;
+  }
   const {
     tenantId,
     studentId,
@@ -1739,6 +2202,8 @@ export async function getStudentExamSafeAccess(
       essayUploadGraceMinutes: exam.essayUploadGraceMinutes,
       hasPart4,
       mode: exam.mode,
+      hardCutoffAtClose: exam.hardCutoffAtClose,
+      durationMinutes: exam.durationMinutes,
       isPublished: exam.isPublished,
       solutionRevealRule: exam.solutionRevealRule,
       passScore: exam.passScore,

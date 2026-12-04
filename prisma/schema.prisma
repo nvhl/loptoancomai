@@ -387,6 +387,7 @@ model ExamAttempt {
   mcqLockedAt        DateTime?
   submittedAt        DateTime?
   answersJson        Json?
+  answersUpdatedAt   DateTime?
   essayPhotoKeysJson Json?
   essayScoresJson    Json?
   teacherComment     String?

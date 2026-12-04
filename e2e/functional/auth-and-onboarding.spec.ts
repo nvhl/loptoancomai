@@ -1,13 +1,20 @@
 import { expect, test } from "@playwright/test";
-import { EnrollmentStatus } from "@prisma/client";
-import { SUPER_SESSION_COOKIE_NAME } from "@/modules/auth/cookies";
+import { EnrollmentStatus, UserRole } from "@prisma/client";
+import {
+  SUPER_SESSION_COOKIE_NAME,
+  getTenantSessionCookieName,
+} from "@/modules/auth/cookies";
 import {
   authenticateGoogleStudentContext,
+  authenticateOrphanGoogleStudentContext,
   buildRosterExcelBuffer,
   clearQaRateLimits,
+  createSessionCookieForUser,
+  createStudentWithPassword,
   getQaRuntime,
   loginSuperAdminViaUi,
   loginTenantUserViaUi,
+  setTenantCookie,
   visitTenantEntry,
   withQaDb,
 } from "../helpers/qa-client";
@@ -20,6 +27,10 @@ const EXCEL_STUDENT_RAW_PHONE = "987654321";
 const EXCEL_STUDENT_NORMALIZED_PHONE = "0987654321";
 const EXCEL_PARENT_RAW_PHONE = "84 988 111 222";
 const EXCEL_PARENT_NORMALIZED_PHONE = "0988111222";
+const LINK_TARGET_PHONE = "0919111222";
+const OPTIONAL_GRADE_PHONE = "0919888777";
+const MUST_CHANGE_PW_PHONE = "0919333444";
+const JOIN_CODE_REG_PHONE = "0919666555";
 
 test.describe("Spec 1: Auth, Multi-Tenant Admin & Student Onboarding Lifecycles", () => {
   async function cleanupSpecState(): Promise<void> {
@@ -32,12 +43,25 @@ test.describe("Spec 1: Auth, Multi-Tenant Admin & Student Onboarding Lifecycles"
       await db.user.deleteMany({
         where: {
           tenantId: runtime.seed.tenantA.id,
-          phone: {
-            in: [
-              REGISTER_STUDENT_NORMALIZED_PHONE,
-              EXCEL_STUDENT_NORMALIZED_PHONE,
-            ],
-          },
+          OR: [
+            {
+              phone: {
+                in: [
+                  REGISTER_STUDENT_NORMALIZED_PHONE,
+                  EXCEL_STUDENT_NORMALIZED_PHONE,
+                  LINK_TARGET_PHONE,
+                  OPTIONAL_GRADE_PHONE,
+                  MUST_CHANGE_PW_PHONE,
+                  JOIN_CODE_REG_PHONE,
+                ],
+              },
+            },
+            {
+              googleId: {
+                startsWith: "qa-orphan-google-",
+              },
+            },
+          ],
         },
       });
       await db.user.update({
@@ -120,8 +144,12 @@ test.describe("Spec 1: Auth, Multi-Tenant Admin & Student Onboarding Lifecycles"
       await expect(tenantCard).toBeVisible();
       await expect(tenantCard).toContainText("Đang hoạt động");
 
-      // Deactivate tenant and confirm both `/t/[slug]` and API login are blocked.
+      // Deactivate tenant (with confirmation dialog) and confirm both `/t/[slug]` and API login are blocked.
       await tenantCard.getByRole("button", { name: "Tạm ngưng" }).click();
+      await adminPage
+        .getByRole("dialog")
+        .getByRole("button", { name: "Xác nhận tạm ngưng" })
+        .click();
       await expect(tenantCard).toContainText("Tạm ngưng");
       await expect(
         tenantCard.getByRole("button", { name: "Kích hoạt lại" })
@@ -498,6 +526,463 @@ test.describe("Spec 1: Auth, Multi-Tenant Admin & Student Onboarding Lifecycles"
       await ctx1.close();
       await ctx2.close();
       await ctx3.close();
+    }
+  });
+
+  test("6. Google OAuth existing-phone linking (409 -> password link -> enrollment intact) and cancel deletes orphan user", async ({
+    browser,
+  }) => {
+    const runtime = getQaRuntime();
+    const tenantA = runtime.seed.tenantA;
+
+    const existingStudent = await withQaDb(runtime.databaseUrl, async (db) => {
+      return createStudentWithPassword(db, {
+        tenantId: tenantA.id,
+        phone: LINK_TARGET_PHONE,
+        password: "LinkPass@2026",
+        fullName: "Học Sinh Đã Nhập Sẵn",
+        schoolGrade: "Lớp 12A4",
+        classGroupId: tenantA.classGroups.ca1.id,
+        enrollmentStatus: EnrollmentStatus.ACTIVE,
+        mustChangePassword: false,
+      });
+    });
+
+    const linkContext = await browser.newContext();
+    const linkPage = await linkContext.newPage();
+
+    try {
+      const orphan = await authenticateOrphanGoogleStudentContext(
+        linkContext,
+        runtime,
+        { fullName: "Google Chờ Liên Kết" }
+      );
+
+      await linkPage.goto("/complete-profile", { waitUntil: "networkidle" });
+      await expect(linkPage).toHaveURL(/\/complete-profile/);
+
+      await linkPage.locator("#profile-fullname").fill("Google Chờ Liên Kết");
+      await linkPage.locator("#profile-phone").fill(existingStudent.phone);
+
+      const [conflictRes] = await Promise.all([
+        linkPage.waitForResponse(
+          (res) =>
+            res.url().includes("/api/auth/complete-profile") &&
+            res.request().method() === "POST"
+        ),
+        linkPage.getByRole("button", { name: "Hoàn tất và vào học" }).click(),
+      ]);
+      expect(conflictRes.status()).toBe(409);
+
+      await expect(linkPage.locator("body")).toContainText(
+        "Số điện thoại này đã có tài khoản trong lớp học"
+      );
+      await expect(linkPage.locator("body")).toContainText("123456");
+      await expect(
+        linkPage.getByRole("button", { name: /Hủy & đăng nhập bằng SĐT/i })
+      ).toHaveCount(1);
+
+      // Wrong password triggers error alert; visibility toggle works on #link-password
+      const linkPasswordInput = linkPage.locator("#link-password");
+      await linkPasswordInput.fill("WrongPass@999");
+      const showBtn = linkPage.getByRole("button", { name: "Hiện mật khẩu" });
+      await showBtn.click();
+      await expect(linkPasswordInput).toHaveAttribute("type", "text");
+      await expect(linkPasswordInput).toHaveValue("WrongPass@999");
+      await linkPage.getByRole("button", { name: "Ẩn mật khẩu" }).click();
+      await expect(linkPasswordInput).toHaveAttribute("type", "password");
+
+      await linkPage
+        .getByRole("button", { name: "Xác nhận & liên kết tài khoản" })
+        .click();
+      await expect(linkPage.getByRole("alert")).toBeVisible();
+
+      // Correct password links Google ID onto existing student and redirects to /student
+      await linkPasswordInput.fill("LinkPass@2026");
+      await Promise.all([
+        linkPage.waitForURL(/\/student/),
+        linkPage
+          .getByRole("button", { name: "Xác nhận & liên kết tài khoản" })
+          .click(),
+      ]);
+      await linkPage.waitForLoadState("networkidle");
+
+      await expect(linkPage.locator("body")).toContainText(
+        tenantA.classGroups.ca1.name
+      );
+
+      const dbState = await withQaDb(runtime.databaseUrl, async (db) => {
+        const orphanAfter = await db.user.findUnique({
+          where: { id: orphan.userId },
+          select: { id: true },
+        });
+        const targetAfter = await db.user.findUnique({
+          where: { id: existingStudent.userId },
+          select: {
+            googleId: true,
+            enrollments: {
+              where: { classGroupId: tenantA.classGroups.ca1.id },
+              select: { status: true },
+            },
+          },
+        });
+        return { orphanAfter, targetAfter };
+      });
+      expect(dbState.orphanAfter).toBeNull();
+      expect(dbState.targetAfter?.googleId).toBe(orphan.googleId);
+      expect(dbState.targetAfter?.enrollments[0]?.status).toBe(
+        EnrollmentStatus.ACTIVE
+      );
+    } finally {
+      await linkContext.close();
+    }
+
+    // Cancel onboarding deletes orphan user and clears tenant session cookie
+    const cancelContext = await browser.newContext();
+    const cancelPage = await cancelContext.newPage();
+
+    try {
+      const secondOrphan = await authenticateOrphanGoogleStudentContext(
+        cancelContext,
+        runtime,
+        { fullName: "Google Hủy Liên Kết" }
+      );
+
+      await cancelPage.goto("/complete-profile", { waitUntil: "networkidle" });
+      await Promise.all([
+        cancelPage.waitForURL(/\/login/),
+        cancelPage
+          .getByRole("button", { name: "Hủy & đăng nhập bằng SĐT" })
+          .first()
+          .click(),
+      ]);
+
+      const orphanExists = await withQaDb(runtime.databaseUrl, async (db) => {
+        return db.user.findUnique({
+          where: { id: secondOrphan.userId },
+          select: { id: true },
+        });
+      });
+      expect(orphanExists).toBeNull();
+
+      const cookies = await cancelContext.cookies();
+      const sessionCookie = cookies.find(
+        (c) => c.name === getTenantSessionCookieName(tenantA.slug)
+      );
+      expect(sessionCookie?.value ?? "").toBe("");
+    } finally {
+      await cancelContext.close();
+    }
+  });
+
+  test("7. CompleteProfileForm treats schoolGrade as optional and completes onboarding cleanly", async ({
+    browser,
+  }) => {
+    const runtime = getQaRuntime();
+    const ctx = await browser.newContext();
+    const page = await ctx.newPage();
+
+    try {
+      const orphan = await authenticateOrphanGoogleStudentContext(ctx, runtime, {
+        fullName: "Google Không Nhập Lớp",
+      });
+
+      await page.goto("/complete-profile", { waitUntil: "networkidle" });
+      await expect(page).toHaveURL(/\/complete-profile/);
+
+      const gradeInput = page.locator("#profile-grade");
+      await expect(
+        page.getByLabel(/Lớp \/ Trường.*không bắt buộc/i)
+      ).toBeVisible();
+      await expect(gradeInput).not.toHaveAttribute("required", "");
+
+      await page.locator("#profile-fullname").fill("Google Không Nhập Lớp");
+      await page.locator("#profile-phone").fill(OPTIONAL_GRADE_PHONE);
+      await gradeInput.fill("");
+
+      const [saveRes] = await Promise.all([
+        page.waitForResponse(
+          (res) =>
+            res.url().includes("/api/auth/complete-profile") &&
+            res.request().method() === "POST"
+        ),
+        page.getByRole("button", { name: "Hoàn tất và vào học" }).click(),
+      ]);
+      expect(saveRes.status()).toBe(200);
+      await page.waitForURL(/\/student/);
+
+      const savedUser = await withQaDb(runtime.databaseUrl, async (db) => {
+        return db.user.findUnique({
+          where: { id: orphan.userId },
+          select: { phone: true, schoolGrade: true },
+        });
+      });
+      expect(savedUser?.phone).toBe(OPTIONAL_GRADE_PHONE);
+      expect(savedUser?.schoolGrade).toBeNull();
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  test("8. Auth ?next= deep-link preservation, unsafe/role-blocked ?next= rejection, forgot-password text & /change-password Back link", async ({
+    browser,
+  }) => {
+    const runtime = getQaRuntime();
+    const tenantA = runtime.seed.tenantA;
+    const examDeepLink = `/student/exams/${tenantA.exams.gdpt2018.id}?classGroupId=${tenantA.classGroups.ca1.id}`;
+
+    const deepLinkCtx = await browser.newContext();
+    const deepLinkPage = await deepLinkCtx.newPage();
+
+    try {
+      await setTenantCookie(deepLinkCtx, runtime, tenantA.slug);
+      await deepLinkPage.goto(examDeepLink, { waitUntil: "networkidle" });
+
+      await expect(deepLinkPage).toHaveURL(/\/login\?next=/);
+      expect(decodeURIComponent(deepLinkPage.url())).toContain(examDeepLink);
+
+      // Forgot-password teacher-reset guidance text on tenant login
+      await expect(deepLinkPage.locator("body")).toContainText(
+        "Quên mật khẩu? Liên hệ giáo viên để được cấp lại mật khẩu mặc định."
+      );
+
+      await deepLinkPage.locator("#login-phone").fill(tenantA.students.hs1.phone);
+      await deepLinkPage
+        .locator("#login-password")
+        .fill(tenantA.students.hs1.password);
+      await Promise.all([
+        deepLinkPage.waitForURL(
+          new RegExp(`/student/exams/${tenantA.exams.gdpt2018.id}`)
+        ),
+        deepLinkPage
+          .getByRole("button", { name: "Đăng nhập", exact: true })
+          .click(),
+      ]);
+      expect(deepLinkPage.url()).toContain(
+        `classGroupId=${tenantA.classGroups.ca1.id}`
+      );
+
+      // Voluntary /change-password?next=/student/tuition shows Back link
+      await deepLinkPage.goto("/change-password?next=%2Fstudent%2Ftuition", {
+        waitUntil: "networkidle",
+      });
+      const backLink = deepLinkPage.getByRole("link", { name: "Quay lại" });
+      await expect(backLink).toBeVisible();
+      await expect(backLink).toHaveAttribute("href", "/student/tuition");
+      await Promise.all([
+        deepLinkPage.waitForURL(/\/student\/tuition/),
+        backLink.click(),
+      ]);
+    } finally {
+      await deepLinkCtx.close();
+    }
+
+    // Forced mustChangePassword: true user does NOT see Back link on /change-password
+    const forcedUser = await withQaDb(runtime.databaseUrl, async (db) => {
+      return createStudentWithPassword(db, {
+        tenantId: tenantA.id,
+        phone: MUST_CHANGE_PW_PHONE,
+        password: "123456",
+        fullName: "Học Sinh Bắt Buộc Đổi MK",
+        mustChangePassword: true,
+      });
+    });
+    const forcedCtx = await browser.newContext();
+    const forcedPage = await forcedCtx.newPage();
+    try {
+      await createSessionCookieForUser(forcedCtx, runtime, {
+        userId: forcedUser.userId,
+        tenantId: tenantA.id,
+        tenantSlug: tenantA.slug,
+        role: UserRole.STUDENT,
+      });
+      await forcedPage.goto("/change-password?next=%2Fstudent%2Ftuition", {
+        waitUntil: "networkidle",
+      });
+      await expect(
+        forcedPage.getByRole("link", { name: "Quay lại" })
+      ).toHaveCount(0);
+    } finally {
+      await forcedCtx.close();
+    }
+
+    // Unsafe external //evil.com and student-disallowed /admin ?next= fall back to /student
+    for (const unsafeNext of ["//evil.com", "/admin"]) {
+      const ctx = await browser.newContext();
+      const page = await ctx.newPage();
+      try {
+        await setTenantCookie(ctx, runtime, tenantA.slug);
+        await page.goto(`/login?next=${encodeURIComponent(unsafeNext)}`, {
+          waitUntil: "networkidle",
+        });
+        await page.locator("#login-phone").fill(tenantA.students.hs1.phone);
+        await page.locator("#login-password").fill(tenantA.students.hs1.password);
+        await Promise.all([
+          page.waitForURL(/\/student$/),
+          page.getByRole("button", { name: "Đăng nhập", exact: true }).click(),
+        ]);
+      } finally {
+        await ctx.close();
+      }
+    }
+  });
+
+  test("9. ?joinCode= propagates from /register -> /student?joinCode= -> pre-filled JoinClassForm", async ({
+    browser,
+  }) => {
+    const runtime = getQaRuntime();
+    const tenantA = runtime.seed.tenantA;
+    const targetCode = tenantA.classGroups.ca2.joinCode;
+
+    const ctx = await browser.newContext();
+    const page = await ctx.newPage();
+
+    try {
+      await setTenantCookie(ctx, runtime, tenantA.slug);
+      await page.goto(`/register?joinCode=${targetCode}`, {
+        waitUntil: "networkidle",
+      });
+
+      await expect(page.locator("body")).toContainText(
+        `Mã lớp đã chọn: ${targetCode}`
+      );
+      await expect(page.locator("body")).toContainText(
+        "Sẽ tự động điền sẵn sau khi tạo tài khoản."
+      );
+
+      await page.locator("#register-fullname").fill("Học Sinh Qua Link Lớp");
+      await page.locator("#register-phone").fill(JOIN_CODE_REG_PHONE);
+      await page.locator("#register-password").fill("JoinCode@2026");
+
+      await Promise.all([
+        page.waitForURL(new RegExp(`/student\\?joinCode=${targetCode}`)),
+        page.getByRole("button", { name: "Đăng ký tài khoản" }).click(),
+      ]);
+      await page.waitForLoadState("networkidle");
+
+      const joinInput = page.locator("#joinCodeInput");
+      await expect(joinInput).toHaveValue(targetCode);
+      await expect(page.locator("body")).toContainText(
+        `Mã lớp ${targetCode} đã được điền sẵn`
+      );
+
+      await page.getByRole("button", { name: "Tham gia lớp" }).click();
+      await expect(page.getByRole("status")).toContainText(
+        "Đã gửi yêu cầu tham gia lớp"
+      );
+      expect(page.url()).not.toContain("joinCode=");
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  test("10. Super-Admin link clutter removed from / & /login while /login?mode=super-admin works, and PasswordInput toggles across auth forms", async ({
+    browser,
+  }) => {
+    const runtime = getQaRuntime();
+    const tenantA = runtime.seed.tenantA;
+
+    const guestCtx = await browser.newContext();
+    const guestPage = await guestCtx.newPage();
+
+    try {
+      // Unauthenticated root `/` and `/login` (no tenant) must NOT advertise Super Admin login
+      await guestPage.goto("/", { waitUntil: "networkidle" });
+      await expect(
+        guestPage.getByText("Đăng nhập Super Admin")
+      ).toHaveCount(0);
+      await expect(
+        guestPage.locator('a[href*="super-admin"]')
+      ).toHaveCount(0);
+
+      await guestPage.goto("/login", { waitUntil: "networkidle" });
+      await expect(
+        guestPage.getByText("Đăng nhập Super Admin")
+      ).toHaveCount(0);
+      await expect(
+        guestPage.locator('a[href*="super-admin"]')
+      ).toHaveCount(0);
+
+      // Direct `/login?mode=super-admin` still works
+      await loginSuperAdminViaUi(
+        guestPage,
+        runtime.seed.superAdmin.phone,
+        runtime.seed.superAdmin.password
+      );
+      await expect(guestPage).toHaveURL(/\/super-admin/);
+    } finally {
+      await guestCtx.close();
+    }
+
+    // PasswordInput visibility toggles on /login, /register, and /change-password
+    const authCtx = await browser.newContext();
+    const authPage = await authCtx.newPage();
+
+    try {
+      await setTenantCookie(authCtx, runtime, tenantA.slug);
+
+      // /login
+      await authPage.goto("/login", { waitUntil: "networkidle" });
+      const loginPw = authPage.locator("#login-password");
+      await loginPw.fill("TypedLogin@123");
+      const loginToggle = authPage.getByRole("button", {
+        name: "Hiện mật khẩu",
+      });
+      await expect(loginToggle).toHaveAttribute("aria-pressed", "false");
+      await loginToggle.click();
+      await expect(loginPw).toHaveAttribute("type", "text");
+      await expect(loginPw).toHaveValue("TypedLogin@123");
+      const loginHideToggle = authPage.getByRole("button", {
+        name: "Ẩn mật khẩu",
+      });
+      await expect(loginHideToggle).toHaveAttribute("aria-pressed", "true");
+      await loginHideToggle.click();
+      await expect(loginPw).toHaveAttribute("type", "password");
+
+      // /register
+      await authPage.goto("/register", { waitUntil: "networkidle" });
+      const registerPw = authPage.locator("#register-password");
+      await registerPw.fill("TypedReg@123");
+      await authPage.getByRole("button", { name: "Hiện mật khẩu" }).click();
+      await expect(registerPw).toHaveAttribute("type", "text");
+      await expect(registerPw).toHaveValue("TypedReg@123");
+      await authPage.getByRole("button", { name: "Ẩn mật khẩu" }).click();
+      await expect(registerPw).toHaveAttribute("type", "password");
+
+      // /change-password (3 password fields)
+      await createSessionCookieForUser(authCtx, runtime, {
+        userId: tenantA.students.hs1.userId,
+        tenantId: tenantA.id,
+        tenantSlug: tenantA.slug,
+        role: UserRole.STUDENT,
+      });
+      await authPage.goto("/change-password", { waitUntil: "networkidle" });
+
+      const changeIds = [
+        "#current-password",
+        "#new-password",
+        "#confirm-password",
+      ];
+      for (const selector of changeIds) {
+        const input = authPage.locator(selector);
+        const wrapper = input.locator("..");
+        await input.fill(`Pw${selector}@1`);
+        const showButton = wrapper.getByRole("button", {
+          name: "Hiện mật khẩu",
+        });
+        await expect(showButton).toHaveAttribute("aria-pressed", "false");
+        await showButton.click();
+        await expect(input).toHaveAttribute("type", "text");
+        await expect(input).toHaveValue(`Pw${selector}@1`);
+        const hideButton = wrapper.getByRole("button", {
+          name: "Ẩn mật khẩu",
+        });
+        await expect(hideButton).toHaveAttribute("aria-pressed", "true");
+        await hideButton.click();
+        await expect(input).toHaveAttribute("type", "password");
+      }
+    } finally {
+      await authCtx.close();
     }
   });
 });

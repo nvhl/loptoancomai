@@ -12,6 +12,7 @@ import {
 export { BADGE_CLASSES, extractApiError, formatViDateTime };
 
 export const MAX_TEACHER_COMMENT_LENGTH = 2000;
+export const GRADING_SUBMISSIONS_PAGE_SIZE = 20;
 
 export type TeacherSubmissionStatusFilter = "WAITING_ESSAY" | "GRADED" | "ALL";
 
@@ -285,6 +286,130 @@ export function findNextWaitingAttemptId(
   }
 
   return null;
+}
+
+/**
+ * Find the next submission to open after saving (`"Lưu & Chuyển bài tiếp"`),
+ * prioritizing `WAITING_ESSAY` in `WAITING_ESSAY`/`ALL` queues and advancing
+ * sequentially across `SUBMITTED` or `GRADED` queues.
+ */
+export function findNextSubmissionAttemptId(
+  submissions: ReadonlyArray<{ attemptId: string; status: AttemptStatus }>,
+  currentAttemptId: string | null,
+  statusFilter: TeacherSubmissionStatusFilter
+): string | null {
+  if (submissions.length === 0) {
+    return null;
+  }
+
+  if (statusFilter === "WAITING_ESSAY") {
+    return findNextWaitingAttemptId(submissions, currentAttemptId);
+  }
+
+  if (statusFilter === "ALL") {
+    const nextWaiting = findNextWaitingAttemptId(submissions, currentAttemptId);
+    if (nextWaiting !== null) {
+      return nextWaiting;
+    }
+  }
+
+  const currentIndex =
+    currentAttemptId === null
+      ? -1
+      : submissions.findIndex((item) => item.attemptId === currentAttemptId);
+
+  if (currentIndex === -1) {
+    const firstOther = submissions.find(
+      (item) => item.attemptId !== currentAttemptId
+    );
+    return firstOther?.attemptId ?? null;
+  }
+
+  const nextItem = submissions[currentIndex + 1];
+  return nextItem && nextItem.attemptId !== currentAttemptId
+    ? nextItem.attemptId
+    : null;
+}
+
+/**
+ * Determine whether current Part IV score inputs or `teacherComment` have
+ * unsaved edits relative to the loaded `detail`.
+ */
+export function areGradingInputsDirty(
+  detail: TeacherSubmissionDetailClientDto | null,
+  rawScores: Record<string, string>,
+  teacherComment: string
+): boolean {
+  if (
+    !detail ||
+    detail.status === "IN_PROGRESS" ||
+    detail.status === "MCQ_LOCKED_UPLOADING_ESSAY"
+  ) {
+    return false;
+  }
+
+  if (teacherComment !== (detail.teacherComment ?? "")) {
+    return true;
+  }
+
+  const baseline = buildInitialPart4Inputs(
+    detail.part4Questions,
+    detail.essayScores
+  );
+  for (const question of detail.part4Questions) {
+    const key = String(question.questionNumber);
+    if ((rawScores[key] ?? "") !== (baseline[key] ?? "")) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+export interface PaginatedSubmissionsResult<T> {
+  items: T[];
+  totalItems: number;
+  totalPages: number;
+  currentPage: number;
+  startIndex: number;
+  endIndex: number;
+}
+
+export function paginateSubmissions<T>(
+  submissions: ReadonlyArray<T>,
+  requestedPage: number,
+  pageSize = GRADING_SUBMISSIONS_PAGE_SIZE
+): PaginatedSubmissionsResult<T> {
+  const safePageSize = Math.max(1, pageSize);
+  const totalItems = submissions.length;
+  const totalPages = Math.max(1, Math.ceil(totalItems / safePageSize));
+  const currentPage = Math.min(Math.max(1, requestedPage), totalPages);
+  const startIndex = (currentPage - 1) * safePageSize;
+  const items = submissions.slice(startIndex, startIndex + safePageSize);
+  const endIndex = startIndex + items.length;
+  return {
+    items,
+    totalItems,
+    totalPages,
+    currentPage,
+    startIndex,
+    endIndex,
+  };
+}
+
+export function getPageForAttemptId(
+  submissions: ReadonlyArray<{ attemptId: string }>,
+  attemptId: string | null,
+  pageSize = GRADING_SUBMISSIONS_PAGE_SIZE
+): number {
+  if (!attemptId) {
+    return 1;
+  }
+  const index = submissions.findIndex((item) => item.attemptId === attemptId);
+  if (index === -1) {
+    return 1;
+  }
+  return Math.floor(index / Math.max(1, pageSize)) + 1;
 }
 
 /**

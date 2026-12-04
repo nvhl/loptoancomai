@@ -176,6 +176,10 @@ export async function extractApiError(
   return fallback;
 }
 
+export const ROSTER_PAGE_SIZE = 20;
+const VN_UTC_OFFSET_MS = 7 * 60 * 60 * 1000;
+const ISO_DATE_INPUT_REGEX = /^(\d{4})-(\d{2})-(\d{2})$/;
+
 export function formatShortViDate(isoDate: string): string {
   const date = new Date(isoDate);
   if (Number.isNaN(date.getTime())) {
@@ -186,4 +190,97 @@ export function formatShortViDate(isoDate: string): string {
     month: "2-digit",
     year: "numeric",
   });
+}
+
+/**
+ * Return `YYYY-MM-DD` in `Asia/Ho_Chi_Minh` (`UTC+7`) shifted by `offsetDays`.
+ */
+export function getVnDateInputValue(
+  offsetDays = 0,
+  baseDate: Date = new Date()
+): string {
+  const shiftedMs = baseDate.getTime() + VN_UTC_OFFSET_MS + offsetDays * 86_400_000;
+  const vnDate = new Date(shiftedMs);
+  const year = vnDate.getUTCFullYear();
+  const month = String(vnDate.getUTCMonth() + 1).padStart(2, "0");
+  const day = String(vnDate.getUTCDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+/**
+ * Format an ISO timestamp into `YYYY-MM-DD` in `Asia/Ho_Chi_Minh` (`UTC+7`),
+ * falling back to `getVnDateInputValue(fallbackOffsetDays)` if missing/invalid.
+ */
+export function formatIsoToVnDateInput(
+  isoString: string | null | undefined,
+  fallbackOffsetDays = 7
+): string {
+  if (!isoString) {
+    return getVnDateInputValue(fallbackOffsetDays);
+  }
+  const parsed = new Date(isoString);
+  if (Number.isNaN(parsed.getTime())) {
+    return getVnDateInputValue(fallbackOffsetDays);
+  }
+  return getVnDateInputValue(0, parsed);
+}
+
+/**
+ * Validate a `YYYY-MM-DD` date input (including calendar round-trip check) and
+ * convert to end-of-day `Asia/Ho_Chi_Minh` (`23:59:59+07:00`) UTC ISO string.
+ */
+export function parseVnDateInputToEndOfDayIso(dateStr: string): string | null {
+  const trimmed = dateStr.trim();
+  const match = ISO_DATE_INPUT_REGEX.exec(trimmed);
+  if (!match) {
+    return null;
+  }
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const checkUtc = new Date(Date.UTC(year, month - 1, day));
+  if (
+    Number.isNaN(checkUtc.getTime()) ||
+    checkUtc.getUTCFullYear() !== year ||
+    checkUtc.getUTCMonth() + 1 !== month ||
+    checkUtc.getUTCDate() !== day
+  ) {
+    return null;
+  }
+  const dt = new Date(`${trimmed}T23:59:59+07:00`);
+  if (Number.isNaN(dt.getTime())) {
+    return null;
+  }
+  return dt.toISOString();
+}
+
+export interface PaginatedResult<T> {
+  items: T[];
+  totalItems: number;
+  totalPages: number;
+  currentPage: number;
+  startIndex: number;
+  endIndex: number;
+}
+
+export function paginateItems<T>(
+  allItems: ReadonlyArray<T>,
+  requestedPage: number,
+  pageSize = ROSTER_PAGE_SIZE
+): PaginatedResult<T> {
+  const safePageSize = Math.max(1, pageSize);
+  const totalItems = allItems.length;
+  const totalPages = Math.max(1, Math.ceil(totalItems / safePageSize));
+  const currentPage = Math.min(Math.max(1, requestedPage), totalPages);
+  const startIndex = (currentPage - 1) * safePageSize;
+  const items = allItems.slice(startIndex, startIndex + safePageSize);
+  const endIndex = startIndex + items.length;
+  return {
+    items,
+    totalItems,
+    totalPages,
+    currentPage,
+    startIndex,
+    endIndex,
+  };
 }

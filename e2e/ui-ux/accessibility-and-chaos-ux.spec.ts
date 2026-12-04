@@ -20,15 +20,20 @@ import {
 } from "@/modules/attendance/dates";
 import { getVnPeriodMonth } from "@/modules/tuition/bank-routing";
 import {
+  authenticateOrphanGoogleStudentContext,
   buildSyntheticPngBuffer,
   clearQaRateLimits,
+  createSessionCookieForUser,
+  createStudentWithPassword,
   getQaRuntime,
+  loginSuperAdminViaUi,
   loginTenantUserViaUi,
   visitTenantEntry,
   withQaDb,
 } from "../helpers/qa-client";
 
 const CHAOS_STUDENT_PHONE = "0918888901";
+const CHAOS_FORCED_PW_PHONE = "0918888902";
 const CHAOS_STUDENT_PASS = "ChaosQa@2026";
 const OFFLINE_EXAM_TITLE = "Đề Offline Mid-Exam Chaos 10 Câu";
 const CAMERA_EXAM_TITLE = "Đề Camera Exemption Chaos 4 Phần";
@@ -106,7 +111,10 @@ test.describe("Task 4B: WCAG 2.2 AA Axe Audit & Chaos UX Recovery", () => {
       await db.user.deleteMany({
         where: {
           tenantId: runtime.seed.tenantA.id,
-          phone: CHAOS_STUDENT_PHONE,
+          OR: [
+            { phone: { in: [CHAOS_STUDENT_PHONE, CHAOS_FORCED_PW_PHONE] } },
+            { googleId: { startsWith: "qa-orphan-google-" } },
+          ],
         },
       });
       await db.session.deleteMany({
@@ -115,6 +123,7 @@ test.describe("Task 4B: WCAG 2.2 AA Axe Audit & Chaos UX Recovery", () => {
             in: [
               runtime.seed.tenantA.teacher.userId,
               runtime.seed.tenantA.students.hs1.userId,
+              runtime.seed.superAdmin.userId,
             ],
           },
         },
@@ -987,6 +996,156 @@ test.describe("Task 4B: WCAG 2.2 AA Axe Audit & Chaos UX Recovery", () => {
     } finally {
       await studentCtx.close();
       await teacherCtx.close();
+    }
+  });
+
+  test("5. WCAG 2.2 AA Automated Axe Audit on extended Auth, Trial, Student Course, Admin & Super-Admin routes (0 violations)", async ({
+    browser,
+  }) => {
+    test.setTimeout(120_000);
+    const runtime = getQaRuntime();
+    const tenantA = runtime.seed.tenantA;
+
+    const publicCtx = await browser.newContext();
+    const publicPage = await publicCtx.newPage();
+    const googleCtx = await browser.newContext();
+    const googlePage = await googleCtx.newPage();
+    const forcedPwCtx = await browser.newContext();
+    const forcedPwPage = await forcedPwCtx.newPage();
+    const studentCtx = await browser.newContext();
+    const studentPage = await studentCtx.newPage();
+    const teacherCtx = await browser.newContext();
+    const teacherPage = await teacherCtx.newPage();
+    const superAdminCtx = await browser.newContext();
+    const superAdminPage = await superAdminCtx.newPage();
+
+    let orphanGoogleId: string | null = null;
+
+    try {
+      // 1-2. Public routes: /register & /trial-exams/[id]
+      await visitTenantEntry(publicPage, tenantA.slug, "/register");
+      await runAxeAuditOnPage(publicPage, "/register");
+
+      await publicPage.goto(`/trial-exams/${tenantA.exams.trial.id}`, {
+        waitUntil: "networkidle",
+      });
+      await runAxeAuditOnPage(publicPage, "/trial-exams/[id]");
+
+      // Also switch to mobile "Phiếu trả lời" tab at 375x667 to Axe-audit Part I–III controls
+      await publicPage.setViewportSize({ width: 375, height: 667 });
+      const trialSheetTab = publicPage.getByRole("button", {
+        name: "Phiếu trả lời",
+      });
+      await expect(trialSheetTab).toBeVisible();
+      await trialSheetTab.click();
+      await expect(
+        publicPage.getByText("Phần I · Trắc nghiệm 4 lựa chọn")
+      ).toBeVisible();
+      await runAxeAuditOnPage(
+        publicPage,
+        "/trial-exams/[id] (375x667 Phiếu trả lời)"
+      );
+
+      // 3. /complete-profile (orphan Google student)
+      const orphan = await authenticateOrphanGoogleStudentContext(
+        googleCtx,
+        runtime,
+        {
+          tenantId: tenantA.id,
+          tenantSlug: tenantA.slug,
+          fullName: "Axe Audit Google Student",
+        }
+      );
+      orphanGoogleId = orphan.googleId;
+      await googlePage.goto("/complete-profile", { waitUntil: "networkidle" });
+      await runAxeAuditOnPage(googlePage, "/complete-profile");
+
+      // 4. /change-password (mustChangePassword: true session)
+      const forcedPwStudent = await withQaDb(runtime.databaseUrl, async (db) => {
+        return createStudentWithPassword(db, {
+          tenantId: tenantA.id,
+          phone: CHAOS_FORCED_PW_PHONE,
+          password: CHAOS_STUDENT_PASS,
+          fullName: "Axe Audit Forced Password Student",
+          mustChangePassword: true,
+        });
+      });
+      await createSessionCookieForUser(forcedPwCtx, runtime, {
+        userId: forcedPwStudent.userId,
+        tenantId: tenantA.id,
+        tenantSlug: tenantA.slug,
+        role: UserRole.STUDENT,
+      });
+      await forcedPwPage.goto("/change-password", { waitUntil: "networkidle" });
+      await expect(forcedPwPage.locator("body")).toContainText(
+        "Vui lòng đặt mật khẩu cá nhân mới trước khi tiếp tục."
+      );
+      await runAxeAuditOnPage(
+        forcedPwPage,
+        "/change-password (mustChangePassword)"
+      );
+
+      // 5-6. Student routes: /change-password (voluntary) & /student/classes/[id]
+      await loginTenantUserViaUi(studentPage, {
+        tenantSlug: tenantA.slug,
+        phone: CHAOS_STUDENT_PHONE,
+        password: CHAOS_STUDENT_PASS,
+        expectedUrl: /\/student/,
+      });
+      await studentPage.goto("/change-password", { waitUntil: "networkidle" });
+      await runAxeAuditOnPage(studentPage, "/change-password");
+
+      await studentPage.goto(`/student/classes/${fixtures.classGroupId}`, {
+        waitUntil: "networkidle",
+      });
+      await runAxeAuditOnPage(studentPage, "/student/classes/[id]");
+
+      // 6-8. Admin routes: /admin/courses/[id], /admin/exams/[id]/grading, /admin/branding
+      await loginTenantUserViaUi(teacherPage, {
+        tenantSlug: tenantA.slug,
+        phone: tenantA.teacher.phone,
+        password: tenantA.teacher.password,
+        expectedUrl: /\/admin/,
+      });
+      await teacherPage.goto(`/admin/courses/${fixtures.courseId}`, {
+        waitUntil: "networkidle",
+      });
+      await runAxeAuditOnPage(teacherPage, "/admin/courses/[id]");
+
+      await teacherPage.goto(`/admin/exams/${fixtures.cameraExamId}/grading`, {
+        waitUntil: "networkidle",
+      });
+      await runAxeAuditOnPage(teacherPage, "/admin/exams/[id]/grading");
+
+      await teacherPage.goto("/admin/branding", { waitUntil: "networkidle" });
+      await runAxeAuditOnPage(teacherPage, "/admin/branding");
+
+      // 9. /super-admin
+      await loginSuperAdminViaUi(
+        superAdminPage,
+        runtime.seed.superAdmin.phone,
+        runtime.seed.superAdmin.password
+      );
+      await runAxeAuditOnPage(superAdminPage, "/super-admin");
+    } finally {
+      if (orphanGoogleId) {
+        await withQaDb(runtime.databaseUrl, async (db) => {
+          await db.user.deleteMany({
+            where: { tenantId: tenantA.id, googleId: orphanGoogleId! },
+          });
+        }).catch(() => undefined);
+      }
+      await withQaDb(runtime.databaseUrl, async (db) => {
+        await db.user.deleteMany({
+          where: { tenantId: tenantA.id, phone: CHAOS_FORCED_PW_PHONE },
+        });
+      }).catch(() => undefined);
+      await publicCtx.close();
+      await googleCtx.close();
+      await forcedPwCtx.close();
+      await studentCtx.close();
+      await teacherCtx.close();
+      await superAdminCtx.close();
     }
   });
 });

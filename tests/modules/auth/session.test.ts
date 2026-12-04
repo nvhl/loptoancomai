@@ -1,4 +1,4 @@
-import { describe, it, expect, afterEach } from "vitest";
+import { describe, it, expect, afterEach, vi } from "vitest";
 import { UserRole } from "@prisma/client";
 import { db } from "@/lib/db";
 import { hashPassword, verifyPassword } from "@/modules/auth/password";
@@ -634,6 +634,45 @@ describe("auth password & multi-tenant session management", () => {
 
       await expect(revokeSession(db, s.rawToken)).resolves.toBeUndefined();
       await expect(revokeSession(db, "")).resolves.toBeUndefined();
+    });
+
+    it("returns null without throwing P2025 when session is concurrently evicted before lastActiveAt update", async () => {
+      const tenant = await createTestTenant();
+      const student = await createTestUser({
+        tenantId: tenant.id,
+        role: UserRole.STUDENT,
+      });
+      const t0 = new Date("2026-01-01T08:00:00.000Z");
+      const tTouch = new Date("2026-01-01T08:05:00.000Z");
+
+      const s = await createSession(db, {
+        userId: student.id,
+        tenantId: tenant.id,
+        role: UserRole.STUDENT,
+        now: t0,
+      });
+
+      const realQueryRaw = db.$queryRaw.bind(db);
+      const querySpy = vi
+        .spyOn(db, "$queryRaw")
+        .mockImplementationOnce((async (
+          ...args: Parameters<typeof db.$queryRaw>
+        ) => {
+          const rows = await realQueryRaw(...args);
+          await db.session.deleteMany({ where: { userId: student.id } });
+          return rows;
+        }) as typeof db.$queryRaw);
+
+      try {
+        await expect(
+          validateSessionToken(db, s.rawToken, {
+            expectedTenantId: tenant.id,
+            now: tTouch,
+          })
+        ).resolves.toBeNull();
+      } finally {
+        querySpy.mockRestore();
+      }
     });
   });
 });

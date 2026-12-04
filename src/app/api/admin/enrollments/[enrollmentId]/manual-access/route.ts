@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { db } from "@/lib/db";
+import { isValidIsoDateString } from "@/lib/date-validation";
 import { parseRequiredJson } from "@/modules/courses/admin-http";
 import { requireTeacherApiSession } from "@/modules/tenant/api-auth";
 import { tuitionErrorResponse } from "@/modules/tuition/errors";
@@ -11,7 +12,8 @@ const NO_STORE_HEADERS = { "Cache-Control": "no-store" } as const;
 const manualAccessSchema = z.object({
   manualAccessUntil: z
     .string()
-    .refine((val) => !Number.isNaN(Date.parse(val)), {
+    .trim()
+    .refine(isValidIsoDateString, {
       message: "Thời hạn mở khóa tạm thời không hợp lệ.",
     })
     .nullable(),

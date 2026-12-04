@@ -1,15 +1,29 @@
 import { redirect } from "next/navigation";
 import { db } from "@/lib/db";
 import { getCurrentTenantSession } from "@/modules/auth/cookies";
-import { resolveAccessRedirect } from "@/modules/auth/guards";
+import {
+  buildAuthPageHref,
+  resolveAccessRedirect,
+  resolvePostAuthRedirect,
+  sanitizeNextPath,
+} from "@/modules/auth/guards";
 import { getActiveTenantFromRequest } from "@/modules/tenant/resolve";
 import { AuthShell } from "../_components/AuthShell";
+import { CancelGoogleOnboardingButton } from "../_components/CancelGoogleOnboardingButton";
 import { CompleteProfileForm } from "../_components/CompleteProfileForm";
-import { LogoutButton } from "../_components/LogoutButton";
 
 export const dynamic = "force-dynamic";
 
-export default async function CompleteProfilePage() {
+interface CompleteProfilePageProps {
+  searchParams?: Promise<{ next?: string }>;
+}
+
+export default async function CompleteProfilePage({
+  searchParams,
+}: CompleteProfilePageProps) {
+  const resolvedParams = searchParams ? await searchParams : undefined;
+  const nextPath = sanitizeNextPath(resolvedParams?.next);
+
   const { tenant } = await getActiveTenantFromRequest();
   if (!tenant || !tenant.isActive) {
     redirect(tenant ? "/login?error=tenant_unavailable" : "/login");
@@ -21,7 +35,10 @@ export default async function CompleteProfilePage() {
     pathname: "/complete-profile",
   });
   if (redirectTo || !session) {
-    redirect(redirectTo ?? "/login");
+    if (session?.user) {
+      redirect(resolvePostAuthRedirect(session.user, nextPath));
+    }
+    redirect(buildAuthPageHref(redirectTo ?? "/login", { next: nextPath }));
   }
 
   const siteSetting = await db.siteSetting.findUnique({
@@ -36,15 +53,18 @@ export default async function CompleteProfilePage() {
       title={`Hoàn tất hồ sơ — ${brandName}`}
       subtitle="Bổ sung họ tên, số điện thoại và lớp học trước khi vào lớp."
       footer={
-        <div className="flex items-center justify-center gap-3">
+        <div className="flex flex-wrap items-center justify-center gap-3">
           <span className="text-xs text-slate-500">
             Đăng nhập nhầm tài khoản?
           </span>
-          <LogoutButton scope="tenant" />
+          <CancelGoogleOnboardingButton nextPath={nextPath} />
         </div>
       }
     >
-      <CompleteProfileForm initialFullName={session.user.fullName} />
+      <CompleteProfileForm
+        initialFullName={session.user.fullName}
+        nextPath={nextPath}
+      />
     </AuthShell>
   );
 }

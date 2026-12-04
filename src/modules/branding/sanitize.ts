@@ -133,6 +133,63 @@ export function validateGoogleMapEmbedUrl(
   return parsed.toString();
 }
 
+export const MIN_PRIMARY_COLOR_CONTRAST_RATIO = 4.5;
+
+function srgbChannelToLinear(channel8Bit: number): number {
+  const srgb = channel8Bit / 255;
+  return srgb <= 0.04045 ? srgb / 12.92 : ((srgb + 0.055) / 1.055) ** 2.4;
+}
+
+/**
+ * Compute WCAG 2.1 relative luminance in `[0, 1]` for a `#RRGGBB` hex color.
+ */
+export function getHexRelativeLuminance(hex: string): number {
+  const trimmed = hex.trim();
+  if (!HEX_COLOR_REGEX.test(trimmed)) {
+    throw new BrandingValidationError(
+      "Màu thương hiệu phải có dạng mã Hex hợp lệ (VD: #1D4ED8).",
+      "INVALID_PRIMARY_COLOR"
+    );
+  }
+  const r = Number.parseInt(trimmed.slice(1, 3), 16);
+  const g = Number.parseInt(trimmed.slice(3, 5), 16);
+  const b = Number.parseInt(trimmed.slice(5, 7), 16);
+  return (
+    0.2126 * srgbChannelToLinear(r) +
+    0.7152 * srgbChannelToLinear(g) +
+    0.0722 * srgbChannelToLinear(b)
+  );
+}
+
+/**
+ * Compute WCAG 2.1 contrast ratio (`1` to `21`) between two `#RRGGBB` hex colors.
+ */
+export function getHexContrastRatio(hexA: string, hexB = "#ffffff"): number {
+  const lumA = getHexRelativeLuminance(hexA);
+  const lumB = getHexRelativeLuminance(hexB);
+  const lighter = Math.max(lumA, lumB);
+  const darker = Math.min(lumA, lumB);
+  return (lighter + 0.05) / (darker + 0.05);
+}
+
+/**
+ * Pick an accessible foreground color (`#FFFFFF` or `#18181B`) against a hex background.
+ */
+export function getAccessibleForegroundColor(
+  hexBackground: string
+): "#FFFFFF" | "#18181B" {
+  try {
+    const whiteRatio = getHexContrastRatio(hexBackground, "#ffffff");
+    if (whiteRatio >= MIN_PRIMARY_COLOR_CONTRAST_RATIO) {
+      return "#FFFFFF";
+    }
+    const darkRatio = getHexContrastRatio(hexBackground, "#18181B");
+    return darkRatio > whiteRatio ? "#18181B" : "#FFFFFF";
+  } catch {
+    return "#FFFFFF";
+  }
+}
+
 export function validatePrimaryHexColor(
   raw: string | undefined,
   fallback = "#1d4ed8"
@@ -143,6 +200,14 @@ export function validatePrimaryHexColor(
     throw new BrandingValidationError(
       "Màu thương hiệu phải có dạng mã Hex hợp lệ (VD: #1D4ED8).",
       "INVALID_PRIMARY_COLOR"
+    );
+  }
+  if (
+    getHexContrastRatio(trimmed, "#ffffff") < MIN_PRIMARY_COLOR_CONTRAST_RATIO
+  ) {
+    throw new BrandingValidationError(
+      "Màu thương hiệu quá sáng, không đủ độ tương phản tối thiểu (4.5:1) với chữ trắng.",
+      "LOW_CONTRAST_PRIMARY_COLOR"
     );
   }
   return trimmed;

@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   AttemptStatus,
+  BillingMode,
   EnrollmentStatus,
   ExamMode,
+  InvoiceStatus,
   SolutionRevealRule,
   TrueFalseScoringMode,
   UserRole,
@@ -39,6 +41,7 @@ import type {
   StudentAnswersPayload,
 } from "@/modules/exams/schema";
 import { createExam, updateExam, upsertClassExamOverrides } from "@/modules/exams/service";
+import { TuitionPaymentRequiredError } from "@/modules/tuition/domain-errors";
 
 async function expectError<T extends Error>(
   promise: Promise<unknown>,
@@ -1996,11 +1999,12 @@ describe("exam attempts lifecycle, deadlines, draft sync & orphan finalizer", ()
         attemptStatus: AttemptStatus.MCQ_LOCKED_UPLOADING_ESSAY,
       });
 
-      // 8. Objective-only exam (non-Part-IV) -> camera exemption claim rejected + log cap at 100
+      // 8. Objective-only TIMED_EXAM (non-Part-IV) -> camera exemption claim rejected + log cap at 100
       const objExam = await createExam(db, {
         tenantId: tenant.id,
         title: "Đề không tự luận + giới hạn log",
-        mode: ExamMode.PRACTICE,
+        mode: ExamMode.TIMED_EXAM,
+        durationMinutes: 60,
         isPublicTrial: true,
         examPdfKey: `tenants/${tenant.id}/exams/2026/12/tab-obj.pdf`,
         maxTabSwitches: 50,
@@ -2408,6 +2412,480 @@ describe("exam attempts lifecycle, deadlines, draft sync & orphan finalizer", ()
         ExamNotFoundError,
         404
       );
+    });
+
+    it("tracks answersUpdatedAt independently from updatedAt across draft sync, essay photo upload, non-auto-submit tab-event, early lock-mcq, and submit", async () => {
+      const tenant = await createTenant("answers-ts");
+      const student = await createUser({ tenantId: tenant.id });
+
+      const exam = await createExam(db, {
+        tenantId: tenant.id,
+        title: "Đề kiểm tra answersUpdatedAt",
+        mode: ExamMode.TIMED_EXAM,
+        durationMinutes: 60,
+        essayUploadGraceMinutes: 10,
+        isPublicTrial: true,
+        examPdfKey: `tenants/${tenant.id}/exams/2026/12/ans-ts.pdf`,
+        maxTabSwitches: 3,
+        autoSubmitOnMaxTab: true,
+        questionsSchema: questionsWithPart4,
+        answerKey: sampleAnswerKey,
+        isPublished: true,
+      });
+
+      const startAt = new Date("2026-12-01T09:00:00Z");
+      const session = await startOrResumeExamAttempt(db, {
+        tenantId: tenant.id,
+        userId: student.id,
+        examId: exam.id,
+        now: startAt,
+      });
+      expect(session.answersUpdatedAt).toEqual(startAt);
+
+      const draftAt = new Date("2026-12-01T09:01:00Z");
+      const draftResult = await syncExamAttemptDraft(db, {
+        tenantId: tenant.id,
+        userId: student.id,
+        attemptId: session.id,
+        answers: { part1: { "1": "B" } },
+        now: draftAt,
+      });
+      expect(draftResult.answersUpdatedAt).toEqual(draftAt);
+
+      // Essay photo upload bumps updatedAt (via @updatedAt) but MUST NOT advance answersUpdatedAt
+      const { updateStudentAttemptEssayPhotos } = await import(
+        "@/modules/exams/essay-grading"
+      );
+      await updateStudentAttemptEssayPhotos(db, {
+        tenantId: tenant.id,
+        userId: student.id,
+        attemptId: session.id,
+        photoKeys: [`tenants/${tenant.id}/essays/2026/12/page1.webp`],
+        now: new Date("2026-12-01T09:02:00Z"),
+      });
+
+      // Non-auto-submit tab-event with optional answers MUST NOT write answersJson or bump answersUpdatedAt
+      const tabRes = await recordAttemptTabEvent(db, {
+        tenantId: tenant.id,
+        userId: student.id,
+        attemptId: session.id,
+        eventType: "VISIBILITY_HIDDEN",
+        answers: { part1: { "1": "A" } },
+        now: new Date("2026-12-01T09:03:00Z"),
+      });
+      expect(tabRes.autoSubmitted).toBe(false);
+      expect(tabRes.tabSwitchCount).toBe(1);
+
+      const resumedAfterEssayAndTab = await startOrResumeExamAttempt(db, {
+        tenantId: tenant.id,
+        userId: student.id,
+        examId: exam.id,
+        now: new Date("2026-12-01T09:04:00Z"),
+      });
+      expect(resumedAfterEssayAndTab.answersUpdatedAt).toEqual(draftAt);
+      expect(resumedAfterEssayAndTab.answers).toEqual({ part1: { "1": "B" } });
+
+      // Early manual lock-mcq before mcqDeadlineAt updates answersUpdatedAt and enters Phase 2
+      const lockAt = new Date("2026-12-01T09:05:00Z");
+      const locked = await lockExamAttemptMcq(db, {
+        tenantId: tenant.id,
+        userId: student.id,
+        attemptId: session.id,
+        answers: { part1: { "1": "A" }, part3: { "1": "-2.5" } },
+        now: lockAt,
+      });
+      expect(locked.status).toBe(AttemptStatus.MCQ_LOCKED_UPLOADING_ESSAY);
+      expect(locked.answersUpdatedAt).toEqual(lockAt);
+      expect(locked.autoScore).toBe(2);
+    });
+
+    it("exempts PRACTICE mode from tab-switch penalties & auto-submit while preserving 404 isolation", async () => {
+      const tenant = await createTenant("practice-tab");
+      const student = await createUser({ tenantId: tenant.id });
+      const peer = await createUser({ tenantId: tenant.id });
+
+      const practiceExam = await createExam(db, {
+        tenantId: tenant.id,
+        title: "Đề luyện tập không chống gian lận",
+        mode: ExamMode.PRACTICE,
+        isPublicTrial: true,
+        examPdfKey: `tenants/${tenant.id}/exams/2026/12/prac-tab.pdf`,
+        maxTabSwitches: 1,
+        autoSubmitOnMaxTab: true,
+        questionsSchema: questionsObjectiveOnly,
+        answerKey: sampleAnswerKey,
+        isPublished: true,
+      });
+
+      const attempt = await startOrResumeExamAttempt(db, {
+        tenantId: tenant.id,
+        userId: student.id,
+        examId: practiceExam.id,
+      });
+
+      for (let i = 0; i < 3; i++) {
+        const res = await recordAttemptTabEvent(db, {
+          tenantId: tenant.id,
+          userId: student.id,
+          attemptId: attempt.id,
+          eventType: "VISIBILITY_HIDDEN",
+          now: new Date(Date.UTC(2026, 11, 1, 10, i)),
+        });
+        expect(res).toEqual({
+          tabSwitchCount: 0,
+          maxTabSwitches: 1,
+          autoSubmitted: false,
+          exempted: true,
+          attemptStatus: AttemptStatus.IN_PROGRESS,
+        });
+      }
+
+      const dbRow = await db.examAttempt.findUniqueOrThrow({
+        where: { id: attempt.id },
+        select: { status: true, tabSwitchCount: true },
+      });
+      expect(dbRow.status).toBe(AttemptStatus.IN_PROGRESS);
+      expect(dbRow.tabSwitchCount).toBe(0);
+
+      await expectError(
+        recordAttemptTabEvent(db, {
+          tenantId: tenant.id,
+          userId: peer.id,
+          attemptId: attempt.id,
+          eventType: "WINDOW_BLUR",
+        }),
+        ExamNotFoundError,
+        404
+      );
+    });
+
+    it("flushes and grades passed answers in recordAttemptTabEvent when autoSubmitOnMaxTab triggers", async () => {
+      const tenant = await createTenant("tab-flush-autosubmit");
+      const student = await createUser({ tenantId: tenant.id });
+
+      const exam = await createExam(db, {
+        tenantId: tenant.id,
+        title: "Đề tự nộp kèm đáp án nháp cuối",
+        mode: ExamMode.TIMED_EXAM,
+        durationMinutes: 45,
+        isPublicTrial: true,
+        examPdfKey: `tenants/${tenant.id}/exams/2026/12/tab-flush.pdf`,
+        maxTabSwitches: 1,
+        autoSubmitOnMaxTab: true,
+        questionsSchema: questionsObjectiveOnly,
+        answerKey: sampleAnswerKey,
+        isPublished: true,
+      });
+
+      const attempt = await startOrResumeExamAttempt(db, {
+        tenantId: tenant.id,
+        userId: student.id,
+        examId: exam.id,
+        now: new Date("2026-12-01T09:00:00Z"),
+      });
+
+      // Switch 1 (<= maxTabSwitches=1): must NOT persist passed answers
+      const first = await recordAttemptTabEvent(db, {
+        tenantId: tenant.id,
+        userId: student.id,
+        attemptId: attempt.id,
+        eventType: "VISIBILITY_HIDDEN",
+        answers: { part1: { "1": "B" } },
+        now: new Date("2026-12-01T09:01:00Z"),
+      });
+      expect(first.autoSubmitted).toBe(false);
+      const midRow = await db.examAttempt.findUniqueOrThrow({
+        where: { id: attempt.id },
+        select: { answersJson: true },
+      });
+      expect(midRow.answersJson).toEqual({});
+
+      // Switch 2 (> maxTabSwitches=1): auto-submits AND flushes latest <45s answers
+      const autoSubAt = new Date("2026-12-01T09:02:00Z");
+      const second = await recordAttemptTabEvent(db, {
+        tenantId: tenant.id,
+        userId: student.id,
+        attemptId: attempt.id,
+        eventType: "WINDOW_BLUR",
+        answers: { part1: { "1": "A" }, part3: { "1": "-2.5" } },
+        now: autoSubAt,
+      });
+      expect(second.autoSubmitted).toBe(true);
+      expect(second.attemptStatus).toBe(AttemptStatus.GRADED);
+
+      const finalRow = await db.examAttempt.findUniqueOrThrow({
+        where: { id: attempt.id },
+        select: { autoScore: true, totalScore: true, answersJson: true, answersUpdatedAt: true },
+      });
+      expect(finalRow.autoScore).toBe(4.5);
+      expect(finalRow.totalScore).toBe(4.5);
+      expect(finalRow.answersJson).toEqual({
+        part1: { "1": "A" },
+        part3: { "1": "-2.5" },
+      });
+      expect(finalRow.answersUpdatedAt).toEqual(autoSubAt);
+    });
+
+    it("auto-finalizes 1-phase and auto-locks 2-phase attempts in listStudentExamAttempts between +30s and +60s past mcqDeadlineAt", async () => {
+      const tenant = await createTenant("list-30s-60s");
+      const student = await createUser({ tenantId: tenant.id });
+
+      const onePhaseExam = await createExam(db, {
+        tenantId: tenant.id,
+        title: "Đề 1 pha +35s",
+        mode: ExamMode.TIMED_EXAM,
+        isPublicTrial: true,
+        examPdfKey: `tenants/${tenant.id}/exams/2026/12/1p-35s.pdf`,
+        durationMinutes: 20,
+        questionsSchema: questionsObjectiveOnly,
+        answerKey: sampleAnswerKey,
+        isPublished: true,
+      });
+
+      const twoPhaseExam = await createExam(db, {
+        tenantId: tenant.id,
+        title: "Đề 2 pha +35s",
+        mode: ExamMode.TIMED_EXAM,
+        isPublicTrial: true,
+        examPdfKey: `tenants/${tenant.id}/exams/2026/12/2p-35s.pdf`,
+        durationMinutes: 20,
+        essayUploadGraceMinutes: 5,
+        questionsSchema: questionsWithPart4,
+        answerKey: sampleAnswerKey,
+        isPublished: true,
+      });
+
+      const att1 = await startOrResumeExamAttempt(db, {
+        tenantId: tenant.id,
+        userId: student.id,
+        examId: onePhaseExam.id,
+        now: new Date("2026-12-01T09:00:00Z"),
+      });
+      await syncExamAttemptDraft(db, {
+        tenantId: tenant.id,
+        userId: student.id,
+        attemptId: att1.id,
+        answers: { part1: { "1": "A" } }, // 2.5
+        now: new Date("2026-12-01T09:10:00Z"),
+      });
+
+      // +35s past mcqDeadlineAt (09:20:35) -> 1-phase auto-finalized!
+      const onePhaseList = await listStudentExamAttempts(db, {
+        tenantId: tenant.id,
+        userId: student.id,
+        examId: onePhaseExam.id,
+        now: new Date("2026-12-01T09:20:35Z"),
+      });
+      expect(onePhaseList.activeAttempt).toBeNull();
+      expect(onePhaseList.attemptsUsed).toBe(1);
+      expect(onePhaseList.attempts[0]?.status).toBe(AttemptStatus.GRADED);
+      expect(onePhaseList.attempts[0]?.autoScore).toBe(2.5);
+
+      const att2 = await startOrResumeExamAttempt(db, {
+        tenantId: tenant.id,
+        userId: student.id,
+        examId: twoPhaseExam.id,
+        now: new Date("2026-12-01T09:00:00Z"),
+      });
+      await syncExamAttemptDraft(db, {
+        tenantId: tenant.id,
+        userId: student.id,
+        attemptId: att2.id,
+        answers: { part1: { "1": "A" } }, // 1.0
+        now: new Date("2026-12-01T09:10:00Z"),
+      });
+
+      // +35s past mcqDeadlineAt (09:20:35) -> 2-phase auto-transitions to MCQ_LOCKED_UPLOADING_ESSAY!
+      const twoPhaseList = await listStudentExamAttempts(db, {
+        tenantId: tenant.id,
+        userId: student.id,
+        examId: twoPhaseExam.id,
+        now: new Date("2026-12-01T09:20:35Z"),
+      });
+      expect(twoPhaseList.activeAttempt?.status).toBe(
+        AttemptStatus.MCQ_LOCKED_UPLOADING_ESSAY
+      );
+      expect(twoPhaseList.activeAttempt?.autoScore).toBe(1.0);
+    });
+
+    it("allows resuming an open attempt if monthly tuition grace expires mid-exam, then blocks starting new attempts", async () => {
+      const tenant = await createTenant("mid-exam-paywall");
+      const tree = await seedCourseTree(tenant.id);
+      const student = await createUser({ tenantId: tenant.id });
+      await joinClassByCode(db, {
+        tenantId: tenant.id,
+        userId: student.id,
+        joinCode: tree.defaultClassGroup.joinCode,
+      });
+
+      await db.classGroup.update({
+        where: { id: tree.defaultClassGroup.id },
+        data: { billingMode: BillingMode.MONTHLY, tuitionAmount: 500_000 },
+      });
+
+      // Settled prior cycle + unsettled current cycle whose grace ends at 2026-12-01T09:15:00Z
+      const pastCycle = await db.billingCycle.create({
+        data: {
+          classGroupId: tree.defaultClassGroup.id,
+          title: "Kỳ T11",
+          periodMonth: "2026-11",
+          amount: 500_000,
+          dueDate: new Date("2026-11-10T00:00:00Z"),
+          graceDays: 5,
+        },
+      });
+      await db.tuitionInvoice.create({
+        data: {
+          tenantId: tenant.id,
+          userId: student.id,
+          classGroupId: tree.defaultClassGroup.id,
+          billingCycleId: pastCycle.id,
+          transferCode: `WDH-${tenant.id.slice(-6)}-1`,
+          amount: 500_000,
+          status: InvoiceStatus.APPROVED,
+        },
+      });
+      const currentCycle = await db.billingCycle.create({
+        data: {
+          classGroupId: tree.defaultClassGroup.id,
+          title: "Kỳ T12",
+          periodMonth: "2026-12",
+          amount: 500_000,
+          dueDate: new Date("2026-11-26T09:15:00Z"),
+          graceDays: 5,
+        },
+      });
+      await db.tuitionInvoice.create({
+        data: {
+          tenantId: tenant.id,
+          userId: student.id,
+          classGroupId: tree.defaultClassGroup.id,
+          billingCycleId: currentCycle.id,
+          transferCode: `WDH-${tenant.id.slice(-6)}-2`,
+          amount: 500_000,
+          status: InvoiceStatus.UNPAID,
+        },
+      });
+
+      const exam = await createExam(db, {
+        tenantId: tenant.id,
+        courseId: tree.course.id,
+        lessonId: tree.lesson.id,
+        title: "Đề giữa kỳ học phí",
+        mode: ExamMode.TIMED_EXAM,
+        examPdfKey: `tenants/${tenant.id}/exams/2026/12/paywall-mid.pdf`,
+        durationMinutes: 60,
+        maxAttempts: 3,
+        questionsSchema: questionsObjectiveOnly,
+        answerKey: sampleAnswerKey,
+        isPublished: true,
+      });
+
+      // Start within grace (09:00 < 09:15)
+      const started = await startOrResumeExamAttempt(db, {
+        tenantId: tenant.id,
+        userId: student.id,
+        examId: exam.id,
+        now: new Date("2026-12-01T09:00:00Z"),
+      });
+
+      // Grace expires at 09:15 -> resuming open attempt at 09:20 still succeeds!
+      const resumedAfterExpiry = await startOrResumeExamAttempt(db, {
+        tenantId: tenant.id,
+        userId: student.id,
+        examId: exam.id,
+        now: new Date("2026-12-01T09:20:00Z"),
+      });
+      expect(resumedAfterExpiry.id).toBe(started.id);
+      expect(resumedAfterExpiry.isResumed).toBe(true);
+
+      // Submit attempt -> starting a 2nd attempt after paywall expiry must be blocked (403)
+      await submitExamAttempt(db, {
+        tenantId: tenant.id,
+        userId: student.id,
+        attemptId: started.id,
+        answers: { part1: { "1": "A" } },
+        now: new Date("2026-12-01T09:25:00Z"),
+      });
+
+      await expectError(
+        startOrResumeExamAttempt(db, {
+          tenantId: tenant.id,
+          userId: student.id,
+          examId: exam.id,
+          now: new Date("2026-12-01T09:26:00Z"),
+        }),
+        TuitionPaymentRequiredError,
+        403
+      );
+    });
+
+    it("gates submitted attempt reveal by durationMinutes + grace when hardCutoffAtClose=false", async () => {
+      const tenant = await createTenant("no-hard-cutoff-reveal");
+      const student = await createUser({ tenantId: tenant.id });
+
+      const exam = await createExam(db, {
+        tenantId: tenant.id,
+        title: "Đề không cắt cứng",
+        mode: ExamMode.TIMED_EXAM,
+        isPublicTrial: true,
+        examPdfKey: `tenants/${tenant.id}/exams/2026/12/nhc.pdf`,
+        solutionPdfKey: `tenants/${tenant.id}/solutions/2026/12/nhc-sol.pdf`,
+        solutionRevealRule: SolutionRevealRule.AFTER_ALL_GROUPS_CLOSE,
+        openAt: new Date("2026-12-01T08:00:00Z"),
+        closeAt: new Date("2026-12-01T10:00:00Z"),
+        durationMinutes: 60,
+        hardCutoffAtClose: false,
+        essayUploadGraceMinutes: 5,
+        questionsSchema: questionsWithPart4,
+        answerKey: sampleAnswerKey,
+        isPublished: true,
+      });
+
+      const att = await startOrResumeExamAttempt(db, {
+        tenantId: tenant.id,
+        userId: student.id,
+        examId: exam.id,
+        now: new Date("2026-12-01T09:00:00Z"),
+      });
+      await submitExamAttempt(db, {
+        tenantId: tenant.id,
+        userId: student.id,
+        attemptId: att.id,
+        answers: { part1: { "1": "A" } },
+        now: new Date("2026-12-01T09:20:00Z"),
+      });
+
+      // At 10:06:00 (after closeAt + 5m grace, but BEFORE 10:00 + 60m + 5m = 11:05) -> locked
+      const lockedDetail = await getStudentExamAttemptDetail(db, {
+        tenantId: tenant.id,
+        userId: student.id,
+        attemptId: att.id,
+        now: new Date("2026-12-01T10:06:00Z"),
+      });
+      expect(lockedDetail.kind).toBe("SUBMITTED");
+      if (lockedDetail.kind === "SUBMITTED") {
+        expect(lockedDetail.result.reveal.canReveal).toBe(false);
+        expect(lockedDetail.result.reveal.revealAt).toEqual(
+          new Date("2026-12-01T11:05:00Z")
+        );
+        expect(lockedDetail.result.answerKey).toBeNull();
+        expect(lockedDetail.result.solutionPdfUrl).toBeNull();
+      }
+
+      // At 11:05:00 -> revealed
+      const unlockedDetail = await getStudentExamAttemptDetail(db, {
+        tenantId: tenant.id,
+        userId: student.id,
+        attemptId: att.id,
+        now: new Date("2026-12-01T11:05:00Z"),
+      });
+      expect(unlockedDetail.kind).toBe("SUBMITTED");
+      if (unlockedDetail.kind === "SUBMITTED") {
+        expect(unlockedDetail.result.reveal.canReveal).toBe(true);
+        expect(unlockedDetail.result.answerKey).toEqual(sampleAnswerKey);
+        expect(unlockedDetail.result.solutionPdfUrl).toContain("X-Amz-Signature");
+      }
     });
   });
 });

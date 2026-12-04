@@ -24,6 +24,7 @@ import {
   formatUpdatedAtVn,
   type MatrixScoreTier,
 } from "@/modules/reports/matrix-helpers";
+import { extractDownloadFilename } from "./helpers";
 
 export interface MatrixCatalogProps {
   courses: Array<{ id: string; title: string; gradeLevel: string | null }>;
@@ -71,6 +72,7 @@ export function ExamProgressMatrixPanel({
   const [cellMode, setCellMode] = useState<CellDisplayMode>("BEST_SCORE");
   const [maskNames, setMaskNames] = useState<boolean>(false);
   const [exportingPng, setExportingPng] = useState<boolean>(false);
+  const [exportingExcel, setExportingExcel] = useState<boolean>(false);
   const [copiedReminder, setCopiedReminder] = useState<boolean>(false);
   const [showExamLegend, setShowExamLegend] = useState<boolean>(true);
   const [logoLoadFailed, setLogoLoadFailed] = useState<boolean>(false);
@@ -232,6 +234,49 @@ export function ExamProgressMatrixPanel({
         includeDraftExams,
       }).toString()}`
     : "#";
+
+  async function handleExportExcel() {
+    if (!courseId || exportingExcel) return;
+    setExportingExcel(true);
+    setError(null);
+    try {
+      const res = await fetch(excelExportUrl, { cache: "no-store" });
+      if (!res.ok) {
+        let message = "Không thể xuất bảng tổng hợp Excel lúc này.";
+        try {
+          const body = (await res.json()) as { error?: unknown };
+          if (typeof body?.error === "string" && body.error.trim()) {
+            message = body.error;
+          }
+        } catch {
+          // ignore non-JSON
+        }
+        setError(message);
+        return;
+      }
+      const blob = await res.blob();
+      const filename = extractDownloadFilename(
+        res.headers.get("content-disposition"),
+        "bang-tong-hop.xlsx"
+      );
+      const objectUrl = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = objectUrl;
+      anchor.download = filename;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Không thể xuất bảng tổng hợp Excel lúc này."
+      );
+    } finally {
+      setExportingExcel(false);
+    }
+  }
 
   if (catalog.courses.length === 0) {
     return (
@@ -445,10 +490,21 @@ export function ExamProgressMatrixPanel({
 
             <a
               href={excelExportUrl}
+              aria-disabled={exportingExcel}
+              onClick={(e) => {
+                e.preventDefault();
+                void handleExportExcel();
+              }}
               className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] px-3.5 text-xs font-semibold text-[#047857] hover:bg-[#D1FAE5]"
             >
-              <FileSpreadsheet className="h-4 w-4" />
-              <span>Xuất Excel (.xlsx)</span>
+              {exportingExcel ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <FileSpreadsheet className="h-4 w-4" />
+              )}
+              <span>
+                {exportingExcel ? "Đang xuất Excel..." : "Xuất Excel (.xlsx)"}
+              </span>
             </a>
 
             <button
@@ -476,7 +532,10 @@ export function ExamProgressMatrixPanel({
       </div>
 
       {error && (
-        <div className="rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-4 py-3 text-sm font-medium text-[#B91C1C]">
+        <div
+          role="alert"
+          className="rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-4 py-3 text-sm font-medium text-[#B91C1C]"
+        >
           {error}
         </div>
       )}

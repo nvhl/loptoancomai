@@ -3,6 +3,8 @@
 import { useState } from "react";
 import Link from "next/link";
 import {
+  ArrowDown,
+  ArrowUp,
   BookOpen,
   ExternalLink,
   FileCheck2,
@@ -33,6 +35,42 @@ interface CurriculumTreePanelProps {
 type ConfirmDeleteTarget =
   | { type: "term" | "chapter" | "lesson" | "document" | "video"; id: string }
   | null;
+
+type ReorderParentType = "TERM" | "CHAPTER" | "LESSON" | "DOCUMENT" | "VIDEO";
+
+function countTermDescendants(term: TermDto): string {
+  const chapterCount = term.chapters.length;
+  let lessonCount = 0;
+  let docCount = 0;
+  let videoCount = 0;
+  let examCount = 0;
+  for (const chapter of term.chapters) {
+    lessonCount += chapter.lessons.length;
+    for (const lesson of chapter.lessons) {
+      docCount += lesson.documents.length;
+      videoCount += lesson.videos.length;
+      examCount += lesson.exams.length;
+    }
+  }
+  return `${chapterCount} chương, ${lessonCount} bài học, ${docCount} tài liệu, ${videoCount} video, ${examCount} đề thi sẽ gỡ liên kết`;
+}
+
+function countChapterDescendants(chapter: ChapterDto): string {
+  const lessonCount = chapter.lessons.length;
+  let docCount = 0;
+  let videoCount = 0;
+  let examCount = 0;
+  for (const lesson of chapter.lessons) {
+    docCount += lesson.documents.length;
+    videoCount += lesson.videos.length;
+    examCount += lesson.exams.length;
+  }
+  return `${lessonCount} bài học, ${docCount} tài liệu, ${videoCount} video, ${examCount} đề thi sẽ gỡ liên kết`;
+}
+
+function countLessonDescendants(lesson: LessonDto): string {
+  return `${lesson.documents.length} tài liệu, ${lesson.videos.length} video, ${lesson.exams.length} đề thi sẽ gỡ liên kết`;
+}
 
 export function CurriculumTreePanel({
   courseId,
@@ -90,11 +128,21 @@ export function CurriculumTreePanel({
   const [docAllowDownload, setDocAllowDownload] = useState(true);
   const [uploadStepText, setUploadStepText] = useState<string | null>(null);
 
+  // Edit Document metadata
+  const [editingDocId, setEditingDocId] = useState<string | null>(null);
+  const [editDocTitle, setEditDocTitle] = useState("");
+  const [editDocAllowDownload, setEditDocAllowDownload] = useState(true);
+
   // Add Video under lessonId
   const [videoLessonId, setVideoLessonId] = useState<string | null>(null);
   const [videoTitle, setVideoTitle] = useState("");
   const [videoUrl, setVideoUrl] = useState("");
   const [previewVideoId, setPreviewVideoId] = useState<string | null>(null);
+
+  // Edit Video metadata
+  const [editingVideoId, setEditingVideoId] = useState<string | null>(null);
+  const [editVideoTitle, setEditVideoTitle] = useState("");
+  const [editVideoUrl, setEditVideoUrl] = useState("");
 
   async function mutateJson(
     url: string,
@@ -103,6 +151,7 @@ export function CurriculumTreePanel({
     key: string,
     fallbackError: string
   ): Promise<boolean> {
+    if (busyKey !== null) return false;
     setErrorMessage(null);
     setFeedbackMessage(null);
     setBusyKey(key);
@@ -130,6 +179,7 @@ export function CurriculumTreePanel({
 
   async function handleCreateTerm(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (busyKey !== null) return;
     const ok = await mutateJson(
       `/api/admin/courses/${courseId}/terms`,
       "POST",
@@ -154,6 +204,7 @@ export function CurriculumTreePanel({
     termId: string
   ) {
     event.preventDefault();
+    if (busyKey !== null) return;
     const ok = await mutateJson(
       `/api/admin/curriculum/terms/${termId}`,
       "PATCH",
@@ -172,6 +223,7 @@ export function CurriculumTreePanel({
     term: TermDto
   ) {
     event.preventDefault();
+    if (busyKey !== null) return;
     const ok = await mutateJson(
       `/api/admin/curriculum/terms/${term.id}/chapters`,
       "POST",
@@ -218,6 +270,7 @@ export function CurriculumTreePanel({
   }
 
   async function handleToggleChapterLock(chapter: ChapterDto) {
+    if (busyKey !== null) return;
     const ok = await mutateJson(
       `/api/admin/curriculum/chapters/${chapter.id}`,
       "PATCH",
@@ -237,6 +290,7 @@ export function CurriculumTreePanel({
     chapter: ChapterDto
   ) {
     event.preventDefault();
+    if (busyKey !== null) return;
     const ok = await mutateJson(
       `/api/admin/curriculum/chapters/${chapter.id}/lessons`,
       "POST",
@@ -282,11 +336,58 @@ export function CurriculumTreePanel({
     }
   }
 
+  async function cleanupOrphanLessonDocument(lessonId: string, r2Key: string) {
+    try {
+      await fetch(`/api/admin/curriculum/lessons/${lessonId}/documents`, {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ r2Key }),
+        keepalive: true,
+      });
+    } catch {
+      // Best-effort orphan R2 cleanup
+    }
+  }
+
+  async function handleReorderSiblings(
+    parentType: ReorderParentType,
+    parentId: string,
+    siblingIds: string[],
+    index: number,
+    direction: -1 | 1
+  ) {
+    if (busyKey !== null) return;
+    const targetIndex = index + direction;
+    if (targetIndex < 0 || targetIndex >= siblingIds.length) {
+      return;
+    }
+    const nextOrder = [...siblingIds];
+    const [moved] = nextOrder.splice(index, 1);
+    if (!moved) return;
+    nextOrder.splice(targetIndex, 0, moved);
+
+    const ok = await mutateJson(
+      "/api/admin/curriculum/reorder",
+      "POST",
+      {
+        parentType,
+        parentId,
+        orderedIds: nextOrder,
+      },
+      `reorder-${parentType}-${parentId}-${moved}`,
+      "Không thể thay đổi thứ tự mục."
+    );
+    if (ok) {
+      setFeedbackMessage("Đã cập nhật thứ tự hiển thị.");
+    }
+  }
+
   async function handleUploadLessonDocument(
     event: React.FormEvent<HTMLFormElement>,
     lesson: LessonDto
   ) {
     event.preventDefault();
+    if (busyKey !== null) return;
     if (!docFile) {
       setErrorMessage("Vui lòng chọn file PDF hoặc ảnh cần tải lên.");
       return;
@@ -295,6 +396,7 @@ export function CurriculumTreePanel({
     setErrorMessage(null);
     setFeedbackMessage(null);
     setBusyKey(`upload-doc-${lesson.id}`);
+    let uploadedR2Key: string | null = null;
 
     try {
       setUploadStepText("Đang tạo liên kết tải lên...");
@@ -336,6 +438,7 @@ export function CurriculumTreePanel({
         );
         return;
       }
+      uploadedR2Key = key;
 
       setUploadStepText("Đang lưu thông tin tài liệu...");
       const saveRes = await fetch(
@@ -352,12 +455,15 @@ export function CurriculumTreePanel({
         }
       );
       if (!saveRes.ok) {
+        await cleanupOrphanLessonDocument(lesson.id, uploadedR2Key);
+        uploadedR2Key = null;
         setErrorMessage(
           await extractApiError(saveRes, "Không thể gắn tài liệu vào bài học.")
         );
         return;
       }
 
+      uploadedR2Key = null;
       await onCourseRefresh();
       setDocTitle("");
       setDocFile(null);
@@ -365,6 +471,10 @@ export function CurriculumTreePanel({
       setDocLessonId(null);
       setFeedbackMessage("Đã tải tài liệu lên bài học.");
     } catch (err) {
+      if (uploadedR2Key !== null) {
+        await cleanupOrphanLessonDocument(lesson.id, uploadedR2Key);
+        uploadedR2Key = null;
+      }
       setErrorMessage(
         err instanceof Error
           ? err.message
@@ -376,7 +486,30 @@ export function CurriculumTreePanel({
     }
   }
 
+  async function handleSaveDocument(
+    event: React.FormEvent<HTMLFormElement>,
+    documentId: string
+  ) {
+    event.preventDefault();
+    if (busyKey !== null) return;
+    const ok = await mutateJson(
+      `/api/admin/curriculum/documents/${documentId}`,
+      "PATCH",
+      {
+        title: editDocTitle,
+        allowDownload: editDocAllowDownload,
+      },
+      `save-doc-${documentId}`,
+      "Không thể cập nhật tài liệu."
+    );
+    if (ok) {
+      setEditingDocId(null);
+      setFeedbackMessage("Đã cập nhật thông tin tài liệu.");
+    }
+  }
+
   async function handlePreviewDocument(documentId: string) {
+    if (busyKey !== null) return;
     setErrorMessage(null);
     setBusyKey(`preview-doc-${documentId}`);
     try {
@@ -406,6 +539,7 @@ export function CurriculumTreePanel({
     lesson: LessonDto
   ) {
     event.preventDefault();
+    if (busyKey !== null) return;
     const ok = await mutateJson(
       `/api/admin/curriculum/lessons/${lesson.id}/videos`,
       "POST",
@@ -422,6 +556,28 @@ export function CurriculumTreePanel({
       setVideoUrl("");
       setVideoLessonId(null);
       setFeedbackMessage("Đã thêm video YouTube vào bài học.");
+    }
+  }
+
+  async function handleSaveVideo(
+    event: React.FormEvent<HTMLFormElement>,
+    videoId: string
+  ) {
+    event.preventDefault();
+    if (busyKey !== null) return;
+    const ok = await mutateJson(
+      `/api/admin/curriculum/videos/${videoId}`,
+      "PATCH",
+      {
+        title: editVideoTitle,
+        youtubeUrl: editVideoUrl,
+      },
+      `save-video-${videoId}`,
+      "Không thể cập nhật video bài học."
+    );
+    if (ok) {
+      setEditingVideoId(null);
+      setFeedbackMessage("Đã cập nhật thông tin video.");
     }
   }
 
@@ -513,8 +669,8 @@ export function CurriculumTreePanel({
           <div className="flex flex-wrap gap-2">
             <button
               type="submit"
-              disabled={busyKey === "create-term"}
-              className="inline-flex min-h-[44px] cursor-pointer items-center gap-2 rounded-lg bg-[#1D4ED8] px-4 py-2 text-sm font-medium text-white hover:bg-[#1E40AF] disabled:opacity-60"
+              disabled={busyKey !== null}
+              className="inline-flex min-h-[44px] cursor-pointer items-center gap-2 rounded-lg bg-[#1D4ED8] px-4 py-2 text-sm font-medium text-white hover:bg-[#1E40AF] disabled:cursor-not-allowed disabled:opacity-60"
             >
               {busyKey === "create-term" && (
                 <Loader2 className="h-4 w-4 animate-spin" />
@@ -562,7 +718,9 @@ export function CurriculumTreePanel({
         </div>
       ) : (
         <div className="divide-y divide-[#E4E3DD] overflow-hidden rounded-xl border border-[#E4E3DD] bg-white">
-          {terms.map((term) => (
+          {terms.map((term, termIndex) => {
+            const termIds = terms.map((t) => t.id);
+            return (
             <section key={term.id} className="p-5">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex flex-wrap items-center gap-2">
@@ -584,6 +742,43 @@ export function CurriculumTreePanel({
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={busyKey !== null || termIndex === 0}
+                    onClick={() =>
+                      void handleReorderSiblings(
+                        "TERM",
+                        courseId,
+                        termIds,
+                        termIndex,
+                        -1
+                      )
+                    }
+                    aria-label={`Di chuyển lên ${term.title}`}
+                    className="inline-flex min-h-[44px] sm:min-h-[36px] cursor-pointer items-center rounded-md border border-[#E4E3DD] bg-white px-2 py-1 text-xs text-[#52525B] hover:bg-[#F2F0EA] disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    <ArrowUp className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={
+                      busyKey !== null || termIndex === terms.length - 1
+                    }
+                    onClick={() =>
+                      void handleReorderSiblings(
+                        "TERM",
+                        courseId,
+                        termIds,
+                        termIndex,
+                        1
+                      )
+                    }
+                    aria-label={`Di chuyển xuống ${term.title}`}
+                    className="inline-flex min-h-[44px] sm:min-h-[36px] cursor-pointer items-center rounded-md border border-[#E4E3DD] bg-white px-2 py-1 text-xs text-[#52525B] hover:bg-[#F2F0EA] disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    <ArrowDown className="h-3.5 w-3.5" />
+                  </button>
+
                   <button
                     type="button"
                     onClick={() => {
@@ -616,9 +811,9 @@ export function CurriculumTreePanel({
 
                   {confirmDelete?.type === "term" &&
                   confirmDelete.id === term.id ? (
-                    <div className="inline-flex items-center gap-2 rounded-md border border-[#FECACA] bg-[#FEF2F2] px-2 py-1">
-                      <span className="text-xs font-medium text-[#B91C1C]">
-                        Xóa học kỳ?
+                    <div className="inline-flex flex-wrap items-center gap-2 rounded-md border border-[#FECACA] bg-[#FEF2F2] px-2.5 py-1">
+                      <span className="tabular-nums text-xs font-medium text-[#B91C1C]">
+                        Xóa học kỳ? ({countTermDescendants(term)})
                       </span>
                       <button
                         type="button"
@@ -630,7 +825,7 @@ export function CurriculumTreePanel({
                       </button>
                       <button
                         type="button"
-                        disabled={busyKey === `delete-term-${term.id}`}
+                        disabled={busyKey !== null}
                         onClick={() => setConfirmDelete(null)}
                         className="min-h-[44px] sm:min-h-[36px] cursor-pointer px-2 py-1 text-xs text-[#52525B] disabled:cursor-not-allowed disabled:opacity-60"
                       >
@@ -640,11 +835,12 @@ export function CurriculumTreePanel({
                   ) : (
                     <button
                       type="button"
+                      disabled={busyKey !== null}
                       onClick={() =>
                         setConfirmDelete({ type: "term", id: term.id })
                       }
                       aria-label={`Xóa ${term.title}`}
-                      className="inline-flex min-h-[44px] sm:min-h-[36px] cursor-pointer items-center gap-1 rounded-md border border-[#E4E3DD] bg-white px-2.5 py-1 text-xs font-medium text-[#B91C1C] hover:bg-[#FEF2F2]"
+                      className="inline-flex min-h-[44px] sm:min-h-[36px] cursor-pointer items-center gap-1 rounded-md border border-[#E4E3DD] bg-white px-2.5 py-1 text-xs font-medium text-[#B91C1C] hover:bg-[#FEF2F2] disabled:cursor-not-allowed disabled:opacity-50"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                       <span>Xóa</span>
@@ -685,8 +881,8 @@ export function CurriculumTreePanel({
                   </label>
                   <button
                     type="submit"
-                    disabled={busyKey === `save-term-${term.id}`}
-                    className="min-h-[44px] sm:min-h-[36px] cursor-pointer rounded-lg bg-[#1D4ED8] px-3.5 py-1.5 text-xs font-medium text-white hover:bg-[#1E40AF]"
+                    disabled={busyKey !== null}
+                    className="min-h-[44px] sm:min-h-[36px] cursor-pointer rounded-lg bg-[#1D4ED8] px-3.5 py-1.5 text-xs font-medium text-white hover:bg-[#1E40AF] disabled:cursor-not-allowed disabled:opacity-60"
                   >
                     Lưu
                   </button>
@@ -745,8 +941,8 @@ export function CurriculumTreePanel({
                   <div className="flex gap-2">
                     <button
                       type="submit"
-                      disabled={busyKey === `create-chapter-${term.id}`}
-                      className="min-h-[44px] sm:min-h-[36px] cursor-pointer rounded-lg bg-[#1D4ED8] px-3.5 py-1.5 text-xs font-medium text-white hover:bg-[#1E40AF]"
+                      disabled={busyKey !== null}
+                      className="min-h-[44px] sm:min-h-[36px] cursor-pointer rounded-lg bg-[#1D4ED8] px-3.5 py-1.5 text-xs font-medium text-white hover:bg-[#1E40AF] disabled:cursor-not-allowed disabled:opacity-60"
                     >
                       Lưu chương
                     </button>
@@ -763,7 +959,9 @@ export function CurriculumTreePanel({
 
               {term.chapters.length > 0 && (
                 <div className="mt-4 space-y-4 border-l border-[#E4E3DD] pl-4">
-                  {term.chapters.map((chapter) => (
+                  {term.chapters.map((chapter, chapterIndex) => {
+                    const chapterIds = term.chapters.map((c) => c.id);
+                    return (
                     <div
                       key={chapter.id}
                       className="space-y-3 border-t border-[#E4E3DD] pt-3 first:border-t-0 first:pt-0"
@@ -800,8 +998,47 @@ export function CurriculumTreePanel({
                         <div className="flex flex-wrap items-center gap-2">
                           <button
                             type="button"
+                            disabled={busyKey !== null || chapterIndex === 0}
+                            onClick={() =>
+                              void handleReorderSiblings(
+                                "CHAPTER",
+                                term.id,
+                                chapterIds,
+                                chapterIndex,
+                                -1
+                              )
+                            }
+                            aria-label={`Di chuyển lên ${chapter.title}`}
+                            className="inline-flex min-h-[44px] sm:min-h-[34px] cursor-pointer items-center rounded-md border border-[#E4E3DD] bg-white px-2 py-1 text-xs text-[#52525B] hover:bg-[#F2F0EA] disabled:cursor-not-allowed disabled:opacity-40"
+                          >
+                            <ArrowUp className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={
+                              busyKey !== null ||
+                              chapterIndex === term.chapters.length - 1
+                            }
+                            onClick={() =>
+                              void handleReorderSiblings(
+                                "CHAPTER",
+                                term.id,
+                                chapterIds,
+                                chapterIndex,
+                                1
+                              )
+                            }
+                            aria-label={`Di chuyển xuống ${chapter.title}`}
+                            className="inline-flex min-h-[44px] sm:min-h-[34px] cursor-pointer items-center rounded-md border border-[#E4E3DD] bg-white px-2 py-1 text-xs text-[#52525B] hover:bg-[#F2F0EA] disabled:cursor-not-allowed disabled:opacity-40"
+                          >
+                            <ArrowDown className="h-3.5 w-3.5" />
+                          </button>
+
+                          <button
+                            type="button"
+                            disabled={busyKey !== null}
                             onClick={() => handleToggleChapterLock(chapter)}
-                            className="inline-flex min-h-[44px] sm:min-h-[34px] cursor-pointer items-center gap-1 rounded-md border border-[#E4E3DD] bg-white px-2.5 py-1 text-xs font-medium text-[#18181B] hover:bg-[#F2F0EA]"
+                            className="inline-flex min-h-[44px] sm:min-h-[34px] cursor-pointer items-center gap-1 rounded-md border border-[#E4E3DD] bg-white px-2.5 py-1 text-xs font-medium text-[#18181B] hover:bg-[#F2F0EA] disabled:cursor-not-allowed disabled:opacity-50"
                           >
                             {chapter.unlockLocked ? (
                               <>
@@ -850,7 +1087,10 @@ export function CurriculumTreePanel({
 
                           {confirmDelete?.type === "chapter" &&
                           confirmDelete.id === chapter.id ? (
-                            <div className="inline-flex items-center gap-2 rounded-md border border-[#FECACA] bg-[#FEF2F2] px-2 py-1">
+                            <div className="inline-flex flex-wrap items-center gap-2 rounded-md border border-[#FECACA] bg-[#FEF2F2] px-2.5 py-1">
+                              <span className="tabular-nums text-xs font-medium text-[#B91C1C]">
+                                Xóa chương? ({countChapterDescendants(chapter)})
+                              </span>
                               <button
                                 type="button"
                                 disabled={busyKey !== null}
@@ -861,9 +1101,7 @@ export function CurriculumTreePanel({
                               </button>
                               <button
                                 type="button"
-                                disabled={
-                                  busyKey === `delete-chapter-${chapter.id}`
-                                }
+                                disabled={busyKey !== null}
                                 onClick={() => setConfirmDelete(null)}
                                 className="min-h-[44px] sm:min-h-[36px] cursor-pointer px-2 py-1 text-xs text-[#52525B] disabled:cursor-not-allowed disabled:opacity-60"
                               >
@@ -873,6 +1111,7 @@ export function CurriculumTreePanel({
                           ) : (
                             <button
                               type="button"
+                              disabled={busyKey !== null}
                               onClick={() =>
                                 setConfirmDelete({
                                   type: "chapter",
@@ -880,7 +1119,7 @@ export function CurriculumTreePanel({
                                 })
                               }
                               aria-label={`Xóa ${chapter.title}`}
-                              className="inline-flex min-h-[44px] sm:min-h-[34px] cursor-pointer items-center gap-1 rounded-md border border-[#E4E3DD] bg-white px-2 py-1 text-xs font-medium text-[#B91C1C] hover:bg-[#FEF2F2]"
+                              className="inline-flex min-h-[44px] sm:min-h-[34px] cursor-pointer items-center gap-1 rounded-md border border-[#E4E3DD] bg-white px-2 py-1 text-xs font-medium text-[#B91C1C] hover:bg-[#FEF2F2] disabled:cursor-not-allowed disabled:opacity-50"
                             >
                               <Trash2 className="h-3.5 w-3.5" />
                             </button>
@@ -956,9 +1195,7 @@ export function CurriculumTreePanel({
                             </button>
                             <button
                               type="button"
-                              disabled={
-                                busyKey === `save-chapter-${chapter.id}`
-                              }
+                              disabled={busyKey !== null}
                               onClick={() => setEditingChapterId(null)}
                               className="min-h-[44px] sm:min-h-[36px] cursor-pointer rounded-lg border border-[#E4E3DD] bg-white px-3 py-1 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-60"
                             >
@@ -1022,10 +1259,8 @@ export function CurriculumTreePanel({
                           <div className="flex gap-2">
                             <button
                               type="submit"
-                              disabled={
-                                busyKey === `create-lesson-${chapter.id}`
-                              }
-                              className="min-h-[44px] sm:min-h-[36px] cursor-pointer rounded-lg bg-[#1D4ED8] px-3.5 py-1 text-xs font-medium text-white"
+                              disabled={busyKey !== null}
+                              className="min-h-[44px] sm:min-h-[36px] cursor-pointer rounded-lg bg-[#1D4ED8] px-3.5 py-1 text-xs font-medium text-white disabled:cursor-not-allowed disabled:opacity-60"
                             >
                               Lưu bài học
                             </button>
@@ -1042,7 +1277,9 @@ export function CurriculumTreePanel({
 
                       {chapter.lessons.length > 0 && (
                         <div className="space-y-3 border-l border-[#E4E3DD] pl-4">
-                          {chapter.lessons.map((lesson) => (
+                          {chapter.lessons.map((lesson, lessonIndex) => {
+                            const lessonIds = chapter.lessons.map((l) => l.id);
+                            return (
                             <div
                               key={lesson.id}
                               className="space-y-2.5 border-t border-[#E4E3DD]/80 pt-3 first:border-t-0 first:pt-0"
@@ -1076,6 +1313,46 @@ export function CurriculumTreePanel({
                                 </div>
 
                                 <div className="flex flex-wrap items-center gap-2">
+                                  <button
+                                    type="button"
+                                    disabled={
+                                      busyKey !== null || lessonIndex === 0
+                                    }
+                                    onClick={() =>
+                                      void handleReorderSiblings(
+                                        "LESSON",
+                                        chapter.id,
+                                        lessonIds,
+                                        lessonIndex,
+                                        -1
+                                      )
+                                    }
+                                    aria-label={`Di chuyển lên ${lesson.title}`}
+                                    className="inline-flex min-h-[44px] sm:min-h-[34px] cursor-pointer items-center rounded-md border border-[#E4E3DD] bg-white px-2 py-1 text-xs text-[#52525B] hover:bg-[#F2F0EA] disabled:cursor-not-allowed disabled:opacity-40"
+                                  >
+                                    <ArrowUp className="h-3.5 w-3.5" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={
+                                      busyKey !== null ||
+                                      lessonIndex === chapter.lessons.length - 1
+                                    }
+                                    onClick={() =>
+                                      void handleReorderSiblings(
+                                        "LESSON",
+                                        chapter.id,
+                                        lessonIds,
+                                        lessonIndex,
+                                        1
+                                      )
+                                    }
+                                    aria-label={`Di chuyển xuống ${lesson.title}`}
+                                    className="inline-flex min-h-[44px] sm:min-h-[34px] cursor-pointer items-center rounded-md border border-[#E4E3DD] bg-white px-2 py-1 text-xs text-[#52525B] hover:bg-[#F2F0EA] disabled:cursor-not-allowed disabled:opacity-40"
+                                  >
+                                    <ArrowDown className="h-3.5 w-3.5" />
+                                  </button>
+
                                   <button
                                     type="button"
                                     onClick={() => {
@@ -1138,7 +1415,10 @@ export function CurriculumTreePanel({
 
                                   {confirmDelete?.type === "lesson" &&
                                   confirmDelete.id === lesson.id ? (
-                                    <div className="inline-flex items-center gap-2 rounded-md border border-[#FECACA] bg-[#FEF2F2] px-2 py-1">
+                                    <div className="inline-flex flex-wrap items-center gap-2 rounded-md border border-[#FECACA] bg-[#FEF2F2] px-2.5 py-1">
+                                      <span className="tabular-nums text-xs font-medium text-[#B91C1C]">
+                                        Xóa bài học? ({countLessonDescendants(lesson)})
+                                      </span>
                                       <button
                                         type="button"
                                         disabled={busyKey !== null}
@@ -1149,10 +1429,7 @@ export function CurriculumTreePanel({
                                       </button>
                                       <button
                                         type="button"
-                                        disabled={
-                                          busyKey ===
-                                          `delete-lesson-${lesson.id}`
-                                        }
+                                        disabled={busyKey !== null}
                                         onClick={() => setConfirmDelete(null)}
                                         className="min-h-[44px] sm:min-h-[36px] cursor-pointer px-2 py-1 text-xs text-[#52525B] disabled:cursor-not-allowed disabled:opacity-60"
                                       >
@@ -1162,6 +1439,7 @@ export function CurriculumTreePanel({
                                   ) : (
                                     <button
                                       type="button"
+                                      disabled={busyKey !== null}
                                       onClick={() =>
                                         setConfirmDelete({
                                           type: "lesson",
@@ -1169,7 +1447,7 @@ export function CurriculumTreePanel({
                                         })
                                       }
                                       aria-label={`Xóa ${lesson.title}`}
-                                      className="inline-flex min-h-[44px] sm:min-h-[34px] cursor-pointer items-center rounded-md border border-[#E4E3DD] bg-white px-2 py-1 text-xs font-medium text-[#B91C1C] hover:bg-[#FEF2F2]"
+                                      className="inline-flex min-h-[44px] sm:min-h-[34px] cursor-pointer items-center rounded-md border border-[#E4E3DD] bg-white px-2 py-1 text-xs font-medium text-[#B91C1C] hover:bg-[#FEF2F2] disabled:cursor-not-allowed disabled:opacity-50"
                                     >
                                       <Trash2 className="h-3.5 w-3.5" />
                                     </button>
@@ -1255,9 +1533,7 @@ export function CurriculumTreePanel({
                                     </button>
                                     <button
                                       type="button"
-                                      disabled={
-                                        busyKey === `save-lesson-${lesson.id}`
-                                      }
+                                      disabled={busyKey !== null}
                                       onClick={() => setEditingLessonId(null)}
                                       className="min-h-[44px] sm:min-h-[36px] cursor-pointer rounded-lg border border-[#E4E3DD] bg-white px-3 py-1 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-60"
                                     >
@@ -1330,11 +1606,8 @@ export function CurriculumTreePanel({
                                   <div className="flex flex-wrap items-center gap-2">
                                     <button
                                       type="submit"
-                                      disabled={
-                                        !docFile ||
-                                        busyKey === `upload-doc-${lesson.id}`
-                                      }
-                                      className="inline-flex min-h-[44px] sm:min-h-[36px] cursor-pointer items-center gap-2 rounded-lg bg-[#1D4ED8] px-3.5 py-1 text-xs font-medium text-white disabled:opacity-60"
+                                      disabled={!docFile || busyKey !== null}
+                                      className="inline-flex min-h-[44px] sm:min-h-[36px] cursor-pointer items-center gap-2 rounded-lg bg-[#1D4ED8] px-3.5 py-1 text-xs font-medium text-white disabled:cursor-not-allowed disabled:opacity-60"
                                     >
                                       {busyKey ===
                                         `upload-doc-${lesson.id}` && (
@@ -1413,10 +1686,8 @@ export function CurriculumTreePanel({
                                   <div className="flex gap-2">
                                     <button
                                       type="submit"
-                                      disabled={
-                                        busyKey === `add-video-${lesson.id}`
-                                      }
-                                      className="min-h-[44px] sm:min-h-[36px] cursor-pointer rounded-lg bg-[#1D4ED8] px-3.5 py-1 text-xs font-medium text-white"
+                                      disabled={busyKey !== null}
+                                      className="min-h-[44px] sm:min-h-[36px] cursor-pointer rounded-lg bg-[#1D4ED8] px-3.5 py-1 text-xs font-medium text-white disabled:cursor-not-allowed disabled:opacity-60"
                                     >
                                       Lưu video
                                     </button>
@@ -1435,85 +1706,208 @@ export function CurriculumTreePanel({
                                 lesson.videos.length > 0 ||
                                 lesson.exams.length > 0) && (
                                 <div className="divide-y divide-[#E4E3DD] border-t border-[#E4E3DD]/70 bg-[#F8F7F4]/50">
-                                  {lesson.documents.map((doc) => (
-                                    <div
-                                      key={doc.id}
-                                      className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs"
-                                    >
-                                      <div className="flex min-w-0 items-center gap-2">
-                                        <FileText className="h-4 w-4 shrink-0 text-[#1D4ED8]" />
-                                        <span className="truncate font-medium text-[#18181B]">
-                                          {doc.title}
-                                        </span>
-                                        <span className="text-[#52525B]">
-                                          {doc.allowDownload
-                                            ? "(Cho phép tải)"
-                                            : "(Chỉ xem)"}
-                                        </span>
-                                      </div>
+                                  {lesson.documents.map((doc, docIndex) => {
+                                    const docIds = lesson.documents.map(
+                                      (d) => d.id
+                                    );
+                                    return (
+                                    <div key={doc.id} className="space-y-2 px-3 py-2 text-xs">
+                                      <div className="flex flex-wrap items-center justify-between gap-2">
+                                        <div className="flex min-w-0 items-center gap-2">
+                                          <FileText className="h-4 w-4 shrink-0 text-[#1D4ED8]" />
+                                          <span className="truncate font-medium text-[#18181B]">
+                                            {doc.title}
+                                          </span>
+                                          <span className="text-[#52525B]">
+                                            {doc.allowDownload
+                                              ? "(Cho phép tải)"
+                                              : "(Chỉ xem)"}
+                                          </span>
+                                        </div>
 
-                                      <div className="flex items-center gap-2">
-                                        <button
-                                          type="button"
-                                          disabled={
-                                            busyKey === `preview-doc-${doc.id}`
-                                          }
-                                          onClick={() =>
-                                            handlePreviewDocument(doc.id)
-                                          }
-                                          className="inline-flex min-h-[44px] sm:min-h-[32px] cursor-pointer items-center gap-1 rounded border border-[#E4E3DD] bg-white px-2 py-1 font-medium text-[#1D4ED8] hover:bg-[#EFF6FF]"
-                                        >
-                                          <ExternalLink className="h-3 w-3" />
-                                          <span>Xem thử</span>
-                                        </button>
+                                        <div className="flex flex-wrap items-center gap-1.5">
+                                          <button
+                                            type="button"
+                                            disabled={
+                                              busyKey !== null || docIndex === 0
+                                            }
+                                            onClick={() =>
+                                              void handleReorderSiblings(
+                                                "DOCUMENT",
+                                                lesson.id,
+                                                docIds,
+                                                docIndex,
+                                                -1
+                                              )
+                                            }
+                                            aria-label={`Di chuyển lên tài liệu ${doc.title}`}
+                                            className="inline-flex min-h-[44px] sm:min-h-[32px] cursor-pointer items-center rounded border border-[#E4E3DD] bg-white px-1.5 py-1 text-[#52525B] hover:bg-[#F2F0EA] disabled:cursor-not-allowed disabled:opacity-40"
+                                          >
+                                            <ArrowUp className="h-3 w-3" />
+                                          </button>
+                                          <button
+                                            type="button"
+                                            disabled={
+                                              busyKey !== null ||
+                                              docIndex ===
+                                                lesson.documents.length - 1
+                                            }
+                                            onClick={() =>
+                                              void handleReorderSiblings(
+                                                "DOCUMENT",
+                                                lesson.id,
+                                                docIds,
+                                                docIndex,
+                                                1
+                                              )
+                                            }
+                                            aria-label={`Di chuyển xuống tài liệu ${doc.title}`}
+                                            className="inline-flex min-h-[44px] sm:min-h-[32px] cursor-pointer items-center rounded border border-[#E4E3DD] bg-white px-1.5 py-1 text-[#52525B] hover:bg-[#F2F0EA] disabled:cursor-not-allowed disabled:opacity-40"
+                                          >
+                                            <ArrowDown className="h-3 w-3" />
+                                          </button>
 
-                                        {confirmDelete?.type === "document" &&
-                                        confirmDelete.id === doc.id ? (
-                                          <div className="inline-flex items-center gap-2">
+                                          <button
+                                            type="button"
+                                            disabled={busyKey !== null}
+                                            onClick={() =>
+                                              handlePreviewDocument(doc.id)
+                                            }
+                                            className="inline-flex min-h-[44px] sm:min-h-[32px] cursor-pointer items-center gap-1 rounded border border-[#E4E3DD] bg-white px-2 py-1 font-medium text-[#1D4ED8] hover:bg-[#EFF6FF] disabled:cursor-not-allowed disabled:opacity-50"
+                                          >
+                                            <ExternalLink className="h-3 w-3" />
+                                            <span>Xem thử</span>
+                                          </button>
+
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              setEditingDocId((prev) =>
+                                                prev === doc.id ? null : doc.id
+                                              );
+                                              setEditDocTitle(doc.title);
+                                              setEditDocAllowDownload(
+                                                doc.allowDownload
+                                              );
+                                            }}
+                                            aria-label={`Sửa tài liệu ${doc.title}`}
+                                            className="inline-flex min-h-[44px] sm:min-h-[32px] cursor-pointer items-center gap-1 rounded border border-[#E4E3DD] bg-white px-2 py-1 font-medium text-[#18181B] hover:bg-[#F2F0EA]"
+                                          >
+                                            <Pencil className="h-3 w-3 text-[#52525B]" />
+                                            <span>Sửa</span>
+                                          </button>
+
+                                          {confirmDelete?.type === "document" &&
+                                          confirmDelete.id === doc.id ? (
+                                            <div className="inline-flex items-center gap-2">
+                                              <button
+                                                type="button"
+                                                disabled={busyKey !== null}
+                                                onClick={handleConfirmDelete}
+                                                className="min-h-[44px] sm:min-h-[32px] cursor-pointer rounded bg-[#B91C1C] px-2.5 py-1 font-medium text-white disabled:cursor-not-allowed disabled:opacity-60"
+                                              >
+                                                Xóa
+                                              </button>
+                                              <button
+                                                type="button"
+                                                disabled={busyKey !== null}
+                                                onClick={() =>
+                                                  setConfirmDelete(null)
+                                                }
+                                                className="min-h-[44px] sm:min-h-[32px] cursor-pointer px-2 py-1 text-[#52525B] disabled:cursor-not-allowed disabled:opacity-60"
+                                              >
+                                                Hủy
+                                              </button>
+                                            </div>
+                                          ) : (
                                             <button
                                               type="button"
                                               disabled={busyKey !== null}
-                                              onClick={handleConfirmDelete}
-                                              className="min-h-[44px] sm:min-h-[32px] cursor-pointer rounded bg-[#B91C1C] px-2.5 py-1 font-medium text-white disabled:cursor-not-allowed disabled:opacity-60"
+                                              onClick={() =>
+                                                setConfirmDelete({
+                                                  type: "document",
+                                                  id: doc.id,
+                                                })
+                                              }
+                                              aria-label={`Xóa tài liệu ${doc.title}`}
+                                              className="inline-flex min-h-[44px] sm:min-h-[32px] cursor-pointer items-center rounded border border-[#E4E3DD] bg-white px-2 py-1 text-[#B91C1C] hover:bg-[#FEF2F2] disabled:cursor-not-allowed disabled:opacity-50"
                                             >
-                                              Xóa
+                                              <Trash2 className="h-3 w-3" />
+                                            </button>
+                                          )}
+                                        </div>
+                                      </div>
+
+                                      {editingDocId === doc.id && (
+                                        <form
+                                          onSubmit={(e) =>
+                                            void handleSaveDocument(e, doc.id)
+                                          }
+                                          className="flex flex-wrap items-end gap-3 rounded-lg border border-[#E4E3DD] bg-white p-2.5"
+                                        >
+                                          <div className="min-w-[180px] flex-1">
+                                            <label
+                                              htmlFor={`edit-doc-title-${doc.id}`}
+                                              className="block text-xs font-medium text-[#18181B]"
+                                            >
+                                              Tên tài liệu
+                                            </label>
+                                            <input
+                                              id={`edit-doc-title-${doc.id}`}
+                                              type="text"
+                                              required
+                                              value={editDocTitle}
+                                              onChange={(e) =>
+                                                setEditDocTitle(e.target.value)
+                                              }
+                                              className="mt-1 w-full min-h-[44px] sm:min-h-[36px] rounded-lg border border-[#E4E3DD] bg-white px-2.5 py-1 text-xs text-[#18181B]"
+                                            />
+                                          </div>
+                                          <label className="inline-flex min-h-[44px] sm:min-h-[36px] cursor-pointer items-center gap-2 text-xs text-[#18181B]">
+                                            <input
+                                              type="checkbox"
+                                              checked={editDocAllowDownload}
+                                              onChange={(e) =>
+                                                setEditDocAllowDownload(
+                                                  e.target.checked
+                                                )
+                                              }
+                                              className="h-4 w-4 accent-[#1D4ED8]"
+                                            />
+                                            <span>
+                                              Cho phép học sinh tải tài liệu về máy
+                                            </span>
+                                          </label>
+                                          <div className="flex gap-2">
+                                            <button
+                                              type="submit"
+                                              disabled={busyKey !== null}
+                                              className="min-h-[44px] sm:min-h-[36px] cursor-pointer rounded-lg bg-[#1D4ED8] px-3 py-1 text-xs font-medium text-white disabled:opacity-60"
+                                            >
+                                              Lưu
                                             </button>
                                             <button
                                               type="button"
-                                              disabled={
-                                                busyKey ===
-                                                `delete-document-${doc.id}`
-                                              }
                                               onClick={() =>
-                                                setConfirmDelete(null)
+                                                setEditingDocId(null)
                                               }
-                                              className="min-h-[44px] sm:min-h-[32px] cursor-pointer px-2 py-1 text-[#52525B] disabled:cursor-not-allowed disabled:opacity-60"
+                                              className="min-h-[44px] sm:min-h-[36px] cursor-pointer rounded-lg border border-[#E4E3DD] bg-white px-3 py-1 text-xs font-medium text-[#18181B]"
                                             >
                                               Hủy
                                             </button>
                                           </div>
-                                        ) : (
-                                          <button
-                                            type="button"
-                                            onClick={() =>
-                                              setConfirmDelete({
-                                                type: "document",
-                                                id: doc.id,
-                                              })
-                                            }
-                                            aria-label={`Xóa tài liệu ${doc.title}`}
-                                            className="inline-flex min-h-[44px] sm:min-h-[32px] cursor-pointer items-center rounded border border-[#E4E3DD] bg-white px-2 py-1 text-[#B91C1C] hover:bg-[#FEF2F2]"
-                                          >
-                                            <Trash2 className="h-3 w-3" />
-                                          </button>
-                                        )}
-                                      </div>
+                                        </form>
+                                      )}
                                     </div>
-                                  ))}
+                                    );
+                                  })}
 
-                                  {lesson.videos.map((video) => {
+                                  {lesson.videos.map((video, videoIndex) => {
                                     const isPreviewing =
                                       previewVideoId === video.id;
+                                    const videoIds = lesson.videos.map(
+                                      (v) => v.id
+                                    );
                                     return (
                                       <div
                                         key={video.id}
@@ -1527,7 +1921,49 @@ export function CurriculumTreePanel({
                                             </span>
                                           </div>
 
-                                          <div className="flex items-center gap-2">
+                                          <div className="flex flex-wrap items-center gap-1.5">
+                                            <button
+                                              type="button"
+                                              disabled={
+                                                busyKey !== null ||
+                                                videoIndex === 0
+                                              }
+                                              onClick={() =>
+                                                void handleReorderSiblings(
+                                                  "VIDEO",
+                                                  lesson.id,
+                                                  videoIds,
+                                                  videoIndex,
+                                                  -1
+                                                )
+                                              }
+                                              aria-label={`Di chuyển lên video ${video.title}`}
+                                              className="inline-flex min-h-[44px] sm:min-h-[32px] cursor-pointer items-center rounded border border-[#E4E3DD] bg-white px-1.5 py-1 text-[#52525B] hover:bg-[#F2F0EA] disabled:cursor-not-allowed disabled:opacity-40"
+                                            >
+                                              <ArrowUp className="h-3 w-3" />
+                                            </button>
+                                            <button
+                                              type="button"
+                                              disabled={
+                                                busyKey !== null ||
+                                                videoIndex ===
+                                                  lesson.videos.length - 1
+                                              }
+                                              onClick={() =>
+                                                void handleReorderSiblings(
+                                                  "VIDEO",
+                                                  lesson.id,
+                                                  videoIds,
+                                                  videoIndex,
+                                                  1
+                                                )
+                                              }
+                                              aria-label={`Di chuyển xuống video ${video.title}`}
+                                              className="inline-flex min-h-[44px] sm:min-h-[32px] cursor-pointer items-center rounded border border-[#E4E3DD] bg-white px-1.5 py-1 text-[#52525B] hover:bg-[#F2F0EA] disabled:cursor-not-allowed disabled:opacity-40"
+                                            >
+                                              <ArrowDown className="h-3 w-3" />
+                                            </button>
+
                                             <button
                                               type="button"
                                               onClick={() =>
@@ -1544,6 +1980,26 @@ export function CurriculumTreePanel({
                                                 : "Xem thử"}
                                             </button>
 
+                                            <button
+                                              type="button"
+                                              onClick={() => {
+                                                setEditingVideoId((prev) =>
+                                                  prev === video.id
+                                                    ? null
+                                                    : video.id
+                                                );
+                                                setEditVideoTitle(video.title);
+                                                setEditVideoUrl(
+                                                  video.youtubeUrl
+                                                );
+                                              }}
+                                              aria-label={`Sửa video ${video.title}`}
+                                              className="inline-flex min-h-[44px] sm:min-h-[32px] cursor-pointer items-center gap-1 rounded border border-[#E4E3DD] bg-white px-2 py-1 font-medium text-[#18181B] hover:bg-[#F2F0EA]"
+                                            >
+                                              <Pencil className="h-3 w-3 text-[#52525B]" />
+                                              <span>Sửa</span>
+                                            </button>
+
                                             {confirmDelete?.type === "video" &&
                                             confirmDelete.id === video.id ? (
                                               <div className="inline-flex items-center gap-2">
@@ -1557,10 +2013,7 @@ export function CurriculumTreePanel({
                                                 </button>
                                                 <button
                                                   type="button"
-                                                  disabled={
-                                                    busyKey ===
-                                                    `delete-video-${video.id}`
-                                                  }
+                                                  disabled={busyKey !== null}
                                                   onClick={() =>
                                                     setConfirmDelete(null)
                                                   }
@@ -1572,6 +2025,7 @@ export function CurriculumTreePanel({
                                             ) : (
                                               <button
                                                 type="button"
+                                                disabled={busyKey !== null}
                                                 onClick={() =>
                                                   setConfirmDelete({
                                                     type: "video",
@@ -1579,7 +2033,7 @@ export function CurriculumTreePanel({
                                                   })
                                                 }
                                                 aria-label={`Xóa video ${video.title}`}
-                                                className="inline-flex min-h-[44px] sm:min-h-[32px] cursor-pointer items-center rounded border border-[#E4E3DD] bg-white px-2 py-1 text-[#B91C1C] hover:bg-[#FEF2F2]"
+                                                className="inline-flex min-h-[44px] sm:min-h-[32px] cursor-pointer items-center rounded border border-[#E4E3DD] bg-white px-2 py-1 text-[#B91C1C] hover:bg-[#FEF2F2] disabled:cursor-not-allowed disabled:opacity-50"
                                               >
                                                 <Trash2 className="h-3 w-3" />
                                               </button>
@@ -1587,20 +2041,88 @@ export function CurriculumTreePanel({
                                           </div>
                                         </div>
 
-                                          {isPreviewing && (
-                                            <div className="aspect-video w-full max-w-xl overflow-hidden rounded-lg border border-[#E4E3DD] bg-black">
-                                              <iframe
-                                                src={video.youtubeUrl}
-                                                title={video.title}
-                                                className="h-full w-full"
-                                                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                                                allowFullScreen
+                                        {editingVideoId === video.id && (
+                                          <form
+                                            onSubmit={(e) =>
+                                              void handleSaveVideo(e, video.id)
+                                            }
+                                            className="grid gap-3 rounded-lg border border-[#E4E3DD] bg-white p-2.5 sm:grid-cols-[1fr_1fr_auto]"
+                                          >
+                                            <div>
+                                              <label
+                                                htmlFor={`edit-vid-title-${video.id}`}
+                                                className="block text-xs font-medium text-[#18181B]"
+                                              >
+                                                Tiêu đề video
+                                              </label>
+                                              <input
+                                                id={`edit-vid-title-${video.id}`}
+                                                type="text"
+                                                required
+                                                value={editVideoTitle}
+                                                onChange={(e) =>
+                                                  setEditVideoTitle(
+                                                    e.target.value
+                                                  )
+                                                }
+                                                className="mt-1 w-full min-h-[44px] sm:min-h-[36px] rounded-lg border border-[#E4E3DD] bg-white px-2.5 py-1 text-xs text-[#18181B]"
                                               />
                                             </div>
-                                          )}
-                                        </div>
-                                      );
-                                    })}
+                                            <div>
+                                              <label
+                                                htmlFor={`edit-vid-url-${video.id}`}
+                                                className="block text-xs font-medium text-[#18181B]"
+                                              >
+                                                Đường dẫn YouTube
+                                              </label>
+                                              <input
+                                                id={`edit-vid-url-${video.id}`}
+                                                type="url"
+                                                required
+                                                value={editVideoUrl}
+                                                onChange={(e) =>
+                                                  setEditVideoUrl(
+                                                    e.target.value
+                                                  )
+                                                }
+                                                className="mt-1 w-full min-h-[44px] sm:min-h-[36px] rounded-lg border border-[#E4E3DD] bg-white px-2.5 py-1 text-xs text-[#18181B]"
+                                              />
+                                            </div>
+                                            <div className="flex items-end gap-2">
+                                              <button
+                                                type="submit"
+                                                disabled={busyKey !== null}
+                                                className="min-h-[44px] sm:min-h-[36px] cursor-pointer rounded-lg bg-[#1D4ED8] px-3 py-1 text-xs font-medium text-white disabled:opacity-60"
+                                              >
+                                                Lưu
+                                              </button>
+                                              <button
+                                                type="button"
+                                                onClick={() =>
+                                                  setEditingVideoId(null)
+                                                }
+                                                className="min-h-[44px] sm:min-h-[36px] cursor-pointer rounded-lg border border-[#E4E3DD] bg-white px-3 py-1 text-xs font-medium text-[#18181B]"
+                                              >
+                                                Hủy
+                                              </button>
+                                            </div>
+                                          </form>
+                                        )}
+
+                                        {isPreviewing && (
+                                          <div className="aspect-video w-full max-w-xl overflow-hidden rounded-lg border border-[#E4E3DD] bg-black">
+                                            <iframe
+                                              src={video.youtubeUrl}
+                                              title={video.title}
+                                              className="h-full w-full"
+                                              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                                              allowFullScreen
+                                            />
+                                          </div>
+                                        )}
+                                      </div>
+                                    );
+                                  })}
 
                                     {lesson.exams.map((exam) => (
                                       <div
@@ -1662,15 +2184,18 @@ export function CurriculumTreePanel({
                                   </div>
                                 )}
                             </div>
-                          ))}
+                            );
+                          })}
                         </div>
                       )}
                     </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </section>
-          ))}
+            );
+          })}
         </div>
       )}
     </div>

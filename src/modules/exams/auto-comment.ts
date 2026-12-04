@@ -218,8 +218,8 @@ export function generateExamAutoComment(
 
     parts.push(
       essayPhotoCount > 0
-        ? `Phần Tự luận (đã nộp ${essayPhotoCount} ảnh) đang chờ cô chấm để tổng hợp điểm toàn bài.`
-        : "Phần Tự luận đang chờ cô kiểm tra và chấm điểm."
+        ? `Phần Tự luận (đã nộp ${essayPhotoCount} ảnh) đang chờ giáo viên chấm để tổng hợp điểm toàn bài.`
+        : "Phần Tự luận đang chờ giáo viên kiểm tra và chấm điểm."
     );
     return parts.join(" ");
   }

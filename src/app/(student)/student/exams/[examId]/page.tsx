@@ -21,8 +21,13 @@ import {
   type StudentExamSafeAccessDto,
   getStudentExamSafeAccess,
 } from "@/modules/exams/service";
+import { normalizeQuestionsSchemaFromDb } from "@/modules/exams/student-context";
 import { requireActiveTenantShell } from "@/modules/tenant/context";
 import { ExamRoomWorkspace } from "@/app/(student)/student/exams/[examId]/_components/ExamRoomWorkspace";
+import {
+  PaywallExamReviewSection,
+  type PaywallScoreCardBrandContext,
+} from "@/app/(student)/student/exams/[examId]/_components/PaywallExamReviewSection";
 import type {
   AttemptsListClientDto,
   ExamAttemptSessionClientDto,
@@ -68,6 +73,7 @@ function serializeAttemptSession(
     mcqLockedAt: dto.mcqLockedAt ? dto.mcqLockedAt.toISOString() : null,
     submittedAt: dto.submittedAt ? dto.submittedAt.toISOString() : null,
     updatedAt: dto.updatedAt.toISOString(),
+    answersUpdatedAt: dto.answersUpdatedAt.toISOString(),
   };
 }
 
@@ -207,12 +213,26 @@ function PaywallExamNoticePanel({
   backLabel,
   attemptsDto,
   latestTeacherComment,
+  paywallAccess,
+  serializedAttemptsList,
+  initialSubmittedResult,
+  classGroupId,
+  tenantSlug,
+  isCookieTenant,
+  scoreCardContext,
 }: {
   message: string;
   backHref: string;
   backLabel: string;
   attemptsDto: StudentExamAttemptsListDto | null;
   latestTeacherComment: string | null;
+  paywallAccess: StudentExamSafeAccessClientDto | null;
+  serializedAttemptsList: AttemptsListClientDto | null;
+  initialSubmittedResult: SubmittedAttemptResultClientDto | null;
+  classGroupId: string | null;
+  tenantSlug: string;
+  isCookieTenant: boolean;
+  scoreCardContext: PaywallScoreCardBrandContext | null;
 }) {
   const finishedAttempts = (attemptsDto?.attempts ?? []).filter((a) =>
     FINISHED_STATUSES.has(a.status)
@@ -271,7 +291,22 @@ function PaywallExamNoticePanel({
         </div>
       </section>
 
-      {finishedAttempts.length > 0 && attemptsDto && (
+      {finishedAttempts.length > 0 &&
+      attemptsDto &&
+      paywallAccess &&
+      serializedAttemptsList &&
+      initialSubmittedResult &&
+      scoreCardContext ? (
+        <PaywallExamReviewSection
+          paywallAccess={paywallAccess}
+          attemptsList={serializedAttemptsList}
+          initialSubmittedResult={initialSubmittedResult}
+          classGroupId={classGroupId}
+          tenantSlug={tenantSlug}
+          isCookieTenant={isCookieTenant}
+          scoreCardContext={scoreCardContext}
+        />
+      ) : finishedAttempts.length > 0 && attemptsDto ? (
         <section className="overflow-hidden rounded-xl border border-[#E4E3DD] bg-white">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E4E3DD] px-5 py-3.5">
             <h2 className="text-base font-semibold text-[#18181B]">
@@ -338,14 +373,17 @@ function PaywallExamNoticePanel({
             </div>
           )}
         </section>
-      )}
+      ) : null}
     </div>
   );
 }
 
 export default async function StudentExamRoomPage(context: {
   params: Promise<{ examId: string }>;
-  searchParams: Promise<{ classGroupId?: string | string[] }>;
+  searchParams: Promise<{
+    classGroupId?: string | string[];
+    attemptId?: string | string[];
+  }>;
 }) {
   const [{ examId }, query] = await Promise.all([
     context.params,
@@ -355,8 +393,13 @@ export default async function StudentExamRoomPage(context: {
     ? query.classGroupId[0]
     : query.classGroupId;
   const classGroupId = rawClassGroupId?.trim() || undefined;
+  const rawAttemptId = Array.isArray(query.attemptId)
+    ? query.attemptId[0]
+    : query.attemptId;
+  const requestedAttemptId = rawAttemptId?.trim() || undefined;
 
-  const { tenant, session } = await requireActiveTenantShell("/student");
+  const { tenant, isCookieTenant, session, brandName, teacherName } =
+    await requireActiveTenantShell("/student");
 
   if (session.user.role !== UserRole.STUDENT) {
     const isTeacher = session.user.role === UserRole.TEACHER;
@@ -405,6 +448,11 @@ export default async function StudentExamRoomPage(context: {
     if (error instanceof TuitionPaymentRequiredError) {
       let safeAttemptsDto: StudentExamAttemptsListDto | null = null;
       let latestTeacherComment: string | null = null;
+      let paywallAccess: StudentExamSafeAccessClientDto | null = null;
+      let serializedAttemptsList: AttemptsListClientDto | null = null;
+      let initialPaywallSubmittedResult: SubmittedAttemptResultClientDto | null =
+        null;
+      let scoreCardContext: PaywallScoreCardBrandContext | null = null;
 
       try {
         safeAttemptsDto = await listStudentExamAttempts(db, {
@@ -413,18 +461,108 @@ export default async function StudentExamRoomPage(context: {
           examId,
           classGroupId,
         });
-        const latestFinished =
-          safeAttemptsDto.attempts.find((item) =>
-            FINISHED_STATUSES.has(item.status)
-          ) ?? null;
-        if (latestFinished) {
-          const detail = await getStudentExamAttemptDetail(db, {
-            tenantId: tenant.id,
-            userId: session.user.id,
-            attemptId: latestFinished.id,
-          });
+        const finishedAttempts = safeAttemptsDto.attempts.filter((item) =>
+          FINISHED_STATUSES.has(item.status)
+        );
+        const requestedFinished = requestedAttemptId
+          ? finishedAttempts.find((item) => item.id === requestedAttemptId)
+          : undefined;
+        const targetFinished = requestedFinished ?? finishedAttempts[0] ?? null;
+
+        if (targetFinished) {
+          const targetClassId =
+            classGroupId ?? targetFinished.classGroupId ?? null;
+          const [detail, examRow, siteSetting, classGroupRow] =
+            await Promise.all([
+              getStudentExamAttemptDetail(db, {
+                tenantId: tenant.id,
+                userId: session.user.id,
+                attemptId: targetFinished.id,
+              }),
+              db.exam.findFirst({
+                where: { id: examId, tenantId: tenant.id },
+                select: {
+                  isPublicTrial: true,
+                  isFreePreview: true,
+                  courseId: true,
+                  lessonId: true,
+                  hardCutoffAtClose: true,
+                  passScore: true,
+                  trueFalseScoringMode: true,
+                  openAt: true,
+                  closeAt: true,
+                  questionsSchemaJson: true,
+                },
+              }),
+              db.siteSetting.findUnique({
+                where: { tenantId: tenant.id },
+                select: { primaryColor: true },
+              }),
+              targetClassId
+                ? db.classGroup.findFirst({
+                    where: { id: targetClassId, tenantId: tenant.id },
+                    select: { name: true },
+                  })
+                : Promise.resolve(null),
+            ]);
+
           if (detail.kind === "SUBMITTED") {
             latestTeacherComment = detail.result.attempt.teacherComment;
+            initialPaywallSubmittedResult = serializeSubmittedResult(
+              detail.result
+            );
+            serializedAttemptsList = serializeAttemptsList(safeAttemptsDto);
+
+            const bestScore = finishedAttempts.reduce<number | null>(
+              (best, item) => {
+                const score = item.totalScore ?? item.autoScore;
+                if (score === null || !Number.isFinite(score)) return best;
+                return best === null ? score : Math.max(best, score);
+              },
+              null
+            );
+
+            paywallAccess = {
+              id: safeAttemptsDto.examId,
+              title: safeAttemptsDto.title,
+              mode: safeAttemptsDto.mode,
+              isPublicTrial: examRow?.isPublicTrial ?? false,
+              isFreePreview: examRow?.isFreePreview ?? false,
+              courseId: examRow?.courseId ?? null,
+              lessonId: examRow?.lessonId ?? null,
+              durationMinutes: safeAttemptsDto.durationMinutes,
+              hardCutoffAtClose: examRow?.hardCutoffAtClose ?? true,
+              essayUploadGraceMinutes: safeAttemptsDto.essayUploadGraceMinutes,
+              maxAttempts: safeAttemptsDto.maxAttempts,
+              passScore: examRow?.passScore ?? null,
+              trueFalseScoringMode:
+                examRow?.trueFalseScoringMode ?? "PROGRESSIVE_2018",
+              totalMaxScore: safeAttemptsDto.totalMaxScore,
+              questionsSchema: normalizeQuestionsSchemaFromDb(
+                examRow?.questionsSchemaJson ?? null
+              ),
+              availability: "CLOSED",
+              openAt: examRow?.openAt ? examRow.openAt.toISOString() : null,
+              closeAt: examRow?.closeAt ? examRow.closeAt.toISOString() : null,
+              examPdfUrl: null,
+              reveal: initialPaywallSubmittedResult.reveal,
+              attemptProgress: {
+                attemptsUsed: safeAttemptsDto.attemptsUsed,
+                latestOrBestScore: bestScore,
+              },
+              answerKey: initialPaywallSubmittedResult.answerKey,
+              solutionPdfUrl: initialPaywallSubmittedResult.solutionPdfUrl,
+              solutionYoutubeEmbedUrl:
+                initialPaywallSubmittedResult.solutionYoutubeEmbedUrl,
+            };
+
+            scoreCardContext = {
+              brandName,
+              teacherName: teacherName ?? brandName,
+              primaryColor: siteSetting?.primaryColor || "#1d4ed8",
+              studentName: session.user.fullName,
+              classGroupName: classGroupRow?.name ?? null,
+            };
           }
         }
       } catch (historyError) {
@@ -454,6 +592,13 @@ export default async function StudentExamRoomPage(context: {
           backLabel={backLabel}
           attemptsDto={safeAttemptsDto}
           latestTeacherComment={latestTeacherComment}
+          paywallAccess={paywallAccess}
+          serializedAttemptsList={serializedAttemptsList}
+          initialSubmittedResult={initialPaywallSubmittedResult}
+          classGroupId={classGroupId ?? null}
+          tenantSlug={tenant.slug}
+          isCookieTenant={isCookieTenant}
+          scoreCardContext={scoreCardContext}
         />
       );
     }
@@ -475,7 +620,14 @@ export default async function StudentExamRoomPage(context: {
 
   let initialSubmittedResult: SubmittedAttemptResultClientDto | null = null;
   if (!attemptsDto.activeAttempt && attemptsDto.attempts.length > 0) {
+    const requestedFinished = requestedAttemptId
+      ? attemptsDto.attempts.find(
+          (item) =>
+            item.id === requestedAttemptId && FINISHED_STATUSES.has(item.status)
+        )
+      : undefined;
     const latestFinished =
+      requestedFinished ??
       attemptsDto.attempts.find((item) => FINISHED_STATUSES.has(item.status)) ??
       attemptsDto.attempts[0];
     if (latestFinished) {
@@ -493,6 +645,7 @@ export default async function StudentExamRoomPage(context: {
   return (
     <ExamRoomWorkspace
       tenantSlug={tenant.slug}
+      isCookieTenant={isCookieTenant}
       classGroupId={classGroupId ?? null}
       initialAccess={serializeExamAccess(accessDto)}
       initialAttemptsList={serializeAttemptsList(attemptsDto)}

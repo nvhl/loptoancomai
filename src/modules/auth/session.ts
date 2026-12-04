@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import { PrismaClient, UserRole } from "@prisma/client";
+import { Prisma, PrismaClient, UserRole } from "@prisma/client";
 
 export interface AuthenticatedUser {
   id: string;
@@ -25,63 +25,75 @@ export function hashSessionToken(rawToken: string): string {
   return createHash("sha256").update(rawToken).digest("hex");
 }
 
-export async function createSession(
-  db: PrismaClient,
-  params: {
-    userId: string;
-    tenantId: string | null;
-    role: UserRole;
-    userAgent?: string;
-    deviceLabel?: string;
-    ipAddress?: string;
-    now?: Date;
-  }
+export interface CreateSessionParams {
+  userId: string;
+  tenantId: string | null;
+  role: UserRole;
+  userAgent?: string;
+  deviceLabel?: string;
+  ipAddress?: string;
+  now?: Date;
+}
+
+export async function createSessionInTx(
+  tx: Prisma.TransactionClient,
+  params: CreateSessionParams
 ): Promise<{ rawToken: string; expiresAt: Date }> {
   const rawToken = randomBytes(32).toString("hex");
   const tokenHash = hashSessionToken(rawToken);
   const now = params.now ?? new Date();
   const expiresAt = new Date(now.getTime() + SESSION_TTL_MS);
 
-  await db.$transaction(async (tx) => {
-    await tx.session.deleteMany({
-      where: {
-        userId: params.userId,
-        expiresAt: { lte: now },
-      },
-    });
-
-    if (params.role === UserRole.STUDENT) {
-      const remaining = await tx.session.findMany({
-        where: { userId: params.userId },
-        orderBy: [{ lastActiveAt: "desc" }, { createdAt: "desc" }],
-        select: { id: true },
-      });
-
-      if (remaining.length >= MAX_STUDENT_SESSIONS) {
-        const idsToEvict = remaining
-          .slice(MAX_STUDENT_SESSIONS - 1)
-          .map((session) => session.id);
-
-        await tx.session.deleteMany({
-          where: { id: { in: idsToEvict } },
-        });
-      }
-    }
-
-    await tx.session.create({
-      data: {
-        userId: params.userId,
-        tenantId: params.tenantId,
-        tokenHash,
-        userAgent: params.userAgent,
-        deviceLabel: params.deviceLabel,
-        ipAddress: params.ipAddress,
-        lastActiveAt: now,
-        createdAt: now,
-        expiresAt,
-      },
-    });
+  await tx.session.deleteMany({
+    where: {
+      userId: params.userId,
+      expiresAt: { lte: now },
+    },
   });
+
+  if (params.role === UserRole.STUDENT) {
+    const remaining = await tx.session.findMany({
+      where: { userId: params.userId },
+      orderBy: [{ lastActiveAt: "desc" }, { createdAt: "desc" }],
+      select: { id: true },
+    });
+
+    if (remaining.length >= MAX_STUDENT_SESSIONS) {
+      const idsToEvict = remaining
+        .slice(MAX_STUDENT_SESSIONS - 1)
+        .map((session) => session.id);
+
+      await tx.session.deleteMany({
+        where: { id: { in: idsToEvict } },
+      });
+    }
+  }
+
+  await tx.session.create({
+    data: {
+      userId: params.userId,
+      tenantId: params.tenantId,
+      tokenHash,
+      userAgent: params.userAgent,
+      deviceLabel: params.deviceLabel,
+      ipAddress: params.ipAddress,
+      lastActiveAt: now,
+      createdAt: now,
+      expiresAt,
+    },
+  });
+
+  return { rawToken, expiresAt };
+}
+
+export async function createSession(
+  db: PrismaClient,
+  params: CreateSessionParams
+): Promise<{ rawToken: string; expiresAt: Date }> {
+  const now = params.now ?? new Date();
+  const result = await db.$transaction((tx) =>
+    createSessionInTx(tx, { ...params, now })
+  );
 
   // Probabilistic global cleanup of expired sessions (~5% of logins)
   if (Math.random() < 0.05) {
@@ -90,7 +102,7 @@ export async function createSession(
       .catch(() => {});
   }
 
-  return { rawToken, expiresAt };
+  return result;
 }
 
 export async function validateSessionToken(
@@ -174,10 +186,16 @@ export async function validateSessionToken(
   }
 
   if (checkNow.getTime() - session.lastActiveAt.getTime() >= 60_000) {
-    await db.session.update({
-      where: { id: session.sessionId },
+    const updated = await db.session.updateMany({
+      where: {
+        id: session.sessionId,
+        expiresAt: { gt: checkNow },
+      },
       data: { lastActiveAt: checkNow },
     });
+    if (updated.count === 0) {
+      return null;
+    }
   }
 
   return {

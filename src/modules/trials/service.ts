@@ -11,10 +11,11 @@ import {
   gradeExamObjectiveAnswers,
   type ObjectiveGradingItemResult,
 } from "@/modules/exams/grading";
-import type {
-  ExamAnswerKey,
-  ExamQuestionsSchema,
-  StudentAnswersPayload,
+import {
+  studentAnswersPayloadSchema,
+  type ExamAnswerKey,
+  type ExamQuestionsSchema,
+  type StudentAnswersPayload,
 } from "@/modules/exams/schema";
 import {
   normalizeAnswerKeyFromDb,
@@ -79,6 +80,11 @@ function countQuestions(schema: ExamQuestionsSchema): number {
   );
 }
 
+function normalizeTrialAnswers(raw: unknown): StudentAnswersPayload {
+  const parsed = studentAnswersPayloadSchema.safeParse(raw ?? {});
+  return parsed.success ? parsed.data : {};
+}
+
 export interface PublicTrialExamDetailDto {
   id: string;
   tenantId: string;
@@ -102,6 +108,7 @@ export interface TrialSubmissionLockedDto {
   part1Score: number;
   part2Score: number;
   part3Score: number;
+  answers: StudentAnswersPayload;
   itemResults: ObjectiveGradingItemResult[];
   submittedAt: string;
   hasSolutionMaterials: boolean;
@@ -118,8 +125,10 @@ export interface TrialSubmissionUnlockedDto {
   part1Score: number;
   part2Score: number;
   part3Score: number;
+  answers: StudentAnswersPayload;
   itemResults: ObjectiveGradingItemResult[];
   submittedAt: string;
+  hasSolutionMaterials: boolean;
   answerKey: ExamAnswerKey;
   solutionPdfUrl: string | null;
   solutionYoutubeEmbedUrl: string | null;
@@ -285,11 +294,12 @@ export async function submitPublicTrialExam(
     exam.questionsSchemaJson
   );
   const answerKey = normalizeAnswerKeyFromDb(exam.answerKeyJson);
+  const normalizedAnswers = normalizeTrialAnswers(input.answers);
 
   const graded = gradeExamObjectiveAnswers({
     questionsSchema,
     answerKey,
-    studentAnswers: input.answers ?? {},
+    studentAnswers: normalizedAnswers,
     trueFalseScoringMode: exam.trueFalseScoringMode,
   });
 
@@ -304,7 +314,7 @@ export async function submitPublicTrialExam(
       tenantId,
       examId: exam.id,
       accessTokenHash,
-      answersJson: (input.answers ?? {}) as unknown as Prisma.InputJsonValue,
+      answersJson: normalizedAnswers as unknown as Prisma.InputJsonValue,
       autoScore: graded.autoScore,
       totalMaxScore: exam.totalMaxScore,
       itemResultsJson: graded.itemResults as unknown as Prisma.InputJsonValue,
@@ -325,6 +335,7 @@ export async function submitPublicTrialExam(
       part1Score: graded.part1Score,
       part2Score: graded.part2Score,
       part3Score: graded.part3Score,
+      answers: normalizedAnswers,
       itemResults: graded.itemResults,
       submittedAt: submission.submittedAt.toISOString(),
       hasSolutionMaterials: Boolean(
@@ -374,7 +385,14 @@ export async function unlockTrialSubmissionWithLead(
   const tokenHash = hashAccessToken(token);
 
   const submission = await database.trialExamSubmission.findFirst({
-    where: { id: submissionId, tenantId },
+    where: {
+      id: submissionId,
+      tenantId,
+      exam: {
+        isPublicTrial: true,
+        isPublished: true,
+      },
+    },
     include: {
       exam: {
         select: {
@@ -433,10 +451,11 @@ export async function unlockTrialSubmissionWithLead(
     submission.exam.questionsSchemaJson
   );
   const answerKey = normalizeAnswerKeyFromDb(submission.exam.answerKeyJson);
+  const studentAnswers = normalizeTrialAnswers(submission.answersJson);
   const graded = gradeExamObjectiveAnswers({
     questionsSchema,
     answerKey,
-    studentAnswers: (submission.answersJson ?? {}) as StudentAnswersPayload,
+    studentAnswers,
     trueFalseScoringMode: submission.exam.trueFalseScoringMode,
   });
 
@@ -459,8 +478,12 @@ export async function unlockTrialSubmissionWithLead(
     part1Score: graded.part1Score,
     part2Score: graded.part2Score,
     part3Score: graded.part3Score,
+    answers: studentAnswers,
     itemResults: graded.itemResults,
     submittedAt: submission.submittedAt.toISOString(),
+    hasSolutionMaterials: Boolean(
+      submission.exam.solutionPdfKey || submission.exam.solutionYoutubeUrl
+    ),
     answerKey,
     solutionPdfUrl,
     solutionYoutubeEmbedUrl,
@@ -489,7 +512,14 @@ export async function getTrialSubmissionResult(
   }
 
   const submission = await database.trialExamSubmission.findFirst({
-    where: { id: submissionId, tenantId },
+    where: {
+      id: submissionId,
+      tenantId,
+      exam: {
+        isPublicTrial: true,
+        isPublished: true,
+      },
+    },
     include: {
       lead: true,
       exam: {
@@ -518,10 +548,11 @@ export async function getTrialSubmissionResult(
     submission.exam.questionsSchemaJson
   );
   const answerKey = normalizeAnswerKeyFromDb(submission.exam.answerKeyJson);
+  const studentAnswers = normalizeTrialAnswers(submission.answersJson);
   const graded = gradeExamObjectiveAnswers({
     questionsSchema,
     answerKey,
-    studentAnswers: (submission.answersJson ?? {}) as StudentAnswersPayload,
+    studentAnswers,
     trueFalseScoringMode: submission.exam.trueFalseScoringMode,
   });
 
@@ -537,6 +568,7 @@ export async function getTrialSubmissionResult(
       part1Score: graded.part1Score,
       part2Score: graded.part2Score,
       part3Score: graded.part3Score,
+      answers: studentAnswers,
       itemResults: graded.itemResults,
       submittedAt: submission.submittedAt.toISOString(),
       hasSolutionMaterials: Boolean(
@@ -561,8 +593,12 @@ export async function getTrialSubmissionResult(
     part1Score: graded.part1Score,
     part2Score: graded.part2Score,
     part3Score: graded.part3Score,
+    answers: studentAnswers,
     itemResults: graded.itemResults,
     submittedAt: submission.submittedAt.toISOString(),
+    hasSolutionMaterials: Boolean(
+      submission.exam.solutionPdfKey || submission.exam.solutionYoutubeUrl
+    ),
     answerKey,
     solutionPdfUrl,
     solutionYoutubeEmbedUrl: safeYoutubeEmbed(

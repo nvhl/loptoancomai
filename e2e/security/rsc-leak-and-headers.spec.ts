@@ -1,18 +1,23 @@
 import { expect, test, type Page, type Response as PwResponse } from "@playwright/test";
 import {
   ExamMode,
+  InvoiceStatus,
   Prisma,
   SolutionRevealRule,
   TrueFalseScoringMode,
+  UserRole,
 } from "@prisma/client";
 import { SUPER_SESSION_COOKIE_NAME, getTenantSessionCookieName } from "@/modules/auth/cookies";
 import {
   buildSyntheticPngBuffer,
   clearQaRateLimits,
+  createClosedScheduleClassFixture,
+  createSessionCookieForUser,
   getQaRuntime,
   listR2Objects,
   loginSuperAdminViaUi,
   loginTenantUserViaUi,
+  setTenantCookie,
   visitTenantEntry,
   withQaDb,
 } from "../helpers/qa-client";
@@ -21,6 +26,7 @@ import { buildMinimalValidPdf } from "../helpers/qa-seed";
 const CANARY_ANS = "CANARY_ANS_99182";
 const CANARY_SOL_KEY = "CANARY_SOL_KEY_88271";
 const CANARY_YT = "CANARY_YT_99182";
+const CANARY_CLOSED_JOIN_CODE = "CANARY_CLOSED_JOIN_77";
 const CANARIES = [CANARY_ANS, CANARY_SOL_KEY, CANARY_YT] as const;
 
 const CANARY_EXAM_TITLE = "Đề Canary RSC Leak QA";
@@ -212,12 +218,20 @@ test.describe("Security E2E: RSC Flight Leak Scanner, Orphan R2 Cleanup & HTTP H
           studentName: R2_CLEANUP_HONOR_NAME,
         },
       });
+      await db.classGroup.deleteMany({
+        where: {
+          tenantId: runtime.seed.tenantA.id,
+          joinCode: CANARY_CLOSED_JOIN_CODE,
+        },
+      });
       await db.session.deleteMany({
         where: {
           userId: {
             in: [
               runtime.seed.tenantA.teacher.userId,
               runtime.seed.tenantA.students.hs1.userId,
+              runtime.seed.tenantB.teacher.userId,
+              runtime.seed.tenantB.students.hsB.userId,
               runtime.seed.superAdmin.userId,
             ],
           },
@@ -529,13 +543,20 @@ test.describe("Security E2E: RSC Flight Leak Scanner, Orphan R2 Cleanup & HTTP H
       await guestPage.getByRole("button", { name: "A", exact: true }).first().click();
       await guestPage.getByPlaceholder("Nhập đáp số (VD: 12.5)").fill("0");
 
+      await guestPage
+        .getByRole("button", { name: "Nộp bài & Xem điểm ngay" })
+        .click();
+      await expect(guestPage.getByRole("dialog")).toBeVisible();
       await Promise.all([
         guestPage.waitForResponse(
           (res) =>
             res.url().includes(`/api/public/trial-exams/${canaryTrialId}/submit`) &&
             res.status() === 201
         ),
-        guestPage.getByRole("button", { name: "Nộp bài & Xem điểm ngay" }).click(),
+        guestPage
+          .getByRole("dialog")
+          .getByRole("button", { name: "Xác nhận nộp bài" })
+          .click(),
       ]);
 
       await expect(guestPage.locator("body")).toContainText(
@@ -749,6 +770,11 @@ test.describe("Security E2E: RSC Flight Leak Scanner, Orphan R2 Cleanup & HTTP H
         .last();
       await expect(honorCard).toBeVisible();
 
+      await honorCard.getByRole("button", { name: "Xóa mục vinh danh" }).click();
+      const honorDeleteDialog = teacherPage.getByRole("dialog", {
+        name: "Xác nhận xóa mục vinh danh?",
+      });
+      await expect(honorDeleteDialog).toBeVisible();
       await Promise.all([
         teacherPage.waitForResponse(
           (res) =>
@@ -756,7 +782,9 @@ test.describe("Security E2E: RSC Flight Leak Scanner, Orphan R2 Cleanup & HTTP H
             res.request().method() === "DELETE" &&
             res.status() === 200
         ),
-        honorCard.getByRole("button", { name: "Xóa mục vinh danh" }).click(),
+        honorDeleteDialog
+          .getByRole("button", { name: "Xác nhận xóa", exact: true })
+          .click(),
       ]);
 
       // 2D. Verify R2 Mock state via GET /__qa/objects
@@ -866,5 +894,280 @@ test.describe("Security E2E: RSC Flight Leak Scanner, Orphan R2 Cleanup & HTTP H
     } finally {
       await saCtx.close();
     }
+  });
+
+  test("4. Closed class (isEnrolling: false) canary joinCode never leaks in HTML, __next_f RSC payloads, or network responses on / & /lich-hoc", async ({
+    browser,
+  }) => {
+    const runtime = getQaRuntime();
+    const tenantA = runtime.seed.tenantA;
+
+    await withQaDb(runtime.databaseUrl, async (db) => {
+      await createClosedScheduleClassFixture(db, {
+        tenantId: tenantA.id,
+        courseId: tenantA.course.id,
+        joinCode: CANARY_CLOSED_JOIN_CODE,
+        name: "Lớp Canary Đã Đủ Sĩ Số",
+        scheduleText: "Thứ 6, CN • 18:00 – 19:30",
+      });
+    });
+
+    const ctx = await browser.newContext();
+    const page = await ctx.newPage();
+    const captured: CapturedTextResponse[] = [];
+    const pendingReads: Promise<void>[] = [];
+    attachNetworkTextScanner(page, runtime.appUrl, captured, pendingReads);
+
+    try {
+      await page.goto(`/t/${tenantA.slug}?next=/`, {
+        waitUntil: "networkidle",
+      });
+      await expect(page.locator("body")).toContainText("Đã đủ sĩ số");
+
+      const landingHtml = await page.content();
+      expect(landingHtml).toContain("__next_f");
+      expect(
+        landingHtml.includes(CANARY_CLOSED_JOIN_CODE),
+        `Canary closed joinCode "${CANARY_CLOSED_JOIN_CODE}" leaked in / HTML/RSC!`
+      ).toBe(false);
+
+      await page.goto("/lich-hoc", { waitUntil: "networkidle" });
+      await expect(page.locator("body")).toContainText("Đã đủ sĩ số");
+
+      const scheduleHtml = await page.content();
+      expect(scheduleHtml).toContain("__next_f");
+      expect(
+        scheduleHtml.includes(CANARY_CLOSED_JOIN_CODE),
+        `Canary closed joinCode "${CANARY_CLOSED_JOIN_CODE}" leaked in /lich-hoc HTML/RSC!`
+      ).toBe(false);
+
+      await Promise.allSettled(pendingReads);
+      for (const item of captured) {
+        expect(
+          item.body.includes(CANARY_CLOSED_JOIN_CODE),
+          `Canary closed joinCode "${CANARY_CLOSED_JOIN_CODE}" leaked in network response [HTTP ${item.status} ${item.url}]!`
+        ).toBe(false);
+      }
+    } finally {
+      await ctx.close();
+      await withQaDb(runtime.databaseUrl, async (db) => {
+        await db.classGroup.deleteMany({
+          where: {
+            tenantId: tenantA.id,
+            joinCode: CANARY_CLOSED_JOIN_CODE,
+          },
+        });
+      });
+    }
+  });
+
+  test("5. Cross-tenant Tenant A vs Tenant B (loptoancokimnga) & SUPER_ADMIN boundary isolation", async ({
+    browser,
+  }) => {
+    const runtime = getQaRuntime();
+    const tenantA = runtime.seed.tenantA;
+    const tenantB = runtime.seed.tenantB;
+
+    // 5A. Tenant A student with wdh_tenant=loptoancokimnga cannot access Tenant B routes/APIs/R2
+    const studentCrossCtx = await browser.newContext();
+    const studentCrossPage = await studentCrossCtx.newPage();
+    try {
+      await createSessionCookieForUser(studentCrossCtx, runtime, {
+        userId: tenantA.students.hs1.userId,
+        tenantId: tenantA.id,
+        tenantSlug: tenantA.slug,
+        role: UserRole.STUDENT,
+      });
+      // Switch only wdh_tenant to Tenant B while keeping Tenant A session cookie
+      await setTenantCookie(studentCrossCtx, runtime, tenantB.slug);
+
+      await studentCrossPage.goto("/student", { waitUntil: "networkidle" });
+      await expect(studentCrossPage).toHaveURL(/\/login/);
+
+      const examAccessRes = await studentCrossCtx.request.get(
+        `${runtime.appUrl}/api/student/exams/${tenantB.exams.trig11.id}/access?classGroupId=${tenantB.classGroups.class11b1.id}`
+      );
+      expect([401, 403]).toContain(examAccessRes.status());
+
+      const docUrlRes = await studentCrossCtx.request.get(
+        `${runtime.appUrl}/api/student/documents/${tenantB.course.documentId}/url`
+      );
+      expect([401, 403]).toContain(docUrlRes.status());
+
+      const invoiceQrRes = await studentCrossCtx.request.post(
+        `${runtime.appUrl}/api/student/tuition/invoices/${tenantB.invoices.hsBUnpaidInvoiceId}/qr`
+      );
+      expect([401, 403]).toContain(invoiceQrRes.status());
+
+      const presignRes = await studentCrossCtx.request.post(
+        `${runtime.appUrl}/api/storage/presign`,
+        {
+          data: {
+            purpose: "TUITION_RECEIPT",
+            contentType: "image/png",
+            contentLength: 1024,
+          },
+        }
+      );
+      expect([401, 403]).toContain(presignRes.status());
+    } finally {
+      await studentCrossCtx.close();
+    }
+
+    // 5B. Tenant A teacher cannot read/mutate Tenant B resources, forge Tenant B cookie, or access /super-admin
+    const teacherCrossCtx = await browser.newContext();
+    const teacherCrossPage = await teacherCrossCtx.newPage();
+    try {
+      const { rawToken: teacherAToken } = await createSessionCookieForUser(
+        teacherCrossCtx,
+        runtime,
+        {
+          userId: tenantA.teacher.userId,
+          tenantId: tenantA.id,
+          tenantSlug: tenantA.slug,
+          role: UserRole.TEACHER,
+        }
+      );
+
+      // Direct Tenant B ID probes under Tenant A session
+      const getCourseBRes = await teacherCrossCtx.request.get(
+        `${runtime.appUrl}/api/admin/courses/${tenantB.course.id}`
+      );
+      expect([403, 404]).toContain(getCourseBRes.status());
+
+      const patchCourseBRes = await teacherCrossCtx.request.patch(
+        `${runtime.appUrl}/api/admin/courses/${tenantB.course.id}`,
+        { data: { title: "Cross-Tenant Hacked Title" } }
+      );
+      expect([403, 404]).toContain(patchCourseBRes.status());
+
+      const examBAssetsRes = await teacherCrossCtx.request.get(
+        `${runtime.appUrl}/api/admin/exams/${tenantB.exams.trig11.id}/assets`
+      );
+      expect([403, 404]).toContain(examBAssetsRes.status());
+
+      const invoiceBPatchRes = await teacherCrossCtx.request.patch(
+        `${runtime.appUrl}/api/admin/tuition/invoices/${tenantB.invoices.hsBUnpaidInvoiceId}`,
+        { data: { action: "APPROVE" } }
+      );
+      expect([403, 404]).toContain(invoiceBPatchRes.status());
+
+      // Presigned R2 upload key for Tenant A teacher stays strictly under tenants/<tenantA.id>/
+      const presignARes = await teacherCrossCtx.request.post(
+        `${runtime.appUrl}/api/storage/presign`,
+        {
+          data: {
+            purpose: "LESSON_ASSET",
+            contentType: "application/pdf",
+            contentLength: 1024,
+          },
+        }
+      );
+      expect(presignARes.status()).toBe(200);
+      const presignAPayload = (await presignARes.json()) as { key: string };
+      expect(presignAPayload.key.startsWith(`tenants/${tenantA.id}/`)).toBe(
+        true
+      );
+      expect(presignAPayload.key.startsWith(`tenants/${tenantB.id}/`)).toBe(
+        false
+      );
+
+      // Tenant A teacher cannot access /super-admin UI or API
+      await teacherCrossPage.goto("/super-admin", { waitUntil: "networkidle" });
+      expect(teacherCrossPage.url()).not.toMatch(/\/super-admin/);
+
+      const saTenantsRes = await teacherCrossCtx.request.get(
+        `${runtime.appUrl}/api/super-admin/tenants`
+      );
+      expect([401, 403]).toContain(saTenantsRes.status());
+
+      // Switch wdh_tenant to Tenant B AND even copy Tenant A token into wdh_session_loptoancokimnga -> rejected
+      await setTenantCookie(teacherCrossCtx, runtime, tenantB.slug);
+      await teacherCrossCtx.addCookies([
+        {
+          name: getTenantSessionCookieName(tenantB.slug),
+          value: teacherAToken,
+          url: runtime.appUrl,
+          httpOnly: true,
+          sameSite: "Lax",
+        },
+      ]);
+
+      const forgedCourseRes = await teacherCrossCtx.request.get(
+        `${runtime.appUrl}/api/admin/courses/${tenantB.course.id}`
+      );
+      expect([401, 403]).toContain(forgedCourseRes.status());
+
+      const forgedPresignRes = await teacherCrossCtx.request.post(
+        `${runtime.appUrl}/api/storage/presign`,
+        {
+          data: {
+            purpose: "EXAM_PDF",
+            contentType: "application/pdf",
+            contentLength: 1024,
+          },
+        }
+      );
+      expect([401, 403]).toContain(forgedPresignRes.status());
+    } finally {
+      await teacherCrossCtx.close();
+    }
+
+    // 5C. SUPER_ADMIN (wdh_super_session only) cannot access /admin or /student UI or tenant APIs
+    const saBoundaryCtx = await browser.newContext();
+    const saBoundaryPage = await saBoundaryCtx.newPage();
+    try {
+      await createSessionCookieForUser(saBoundaryCtx, runtime, {
+        userId: runtime.seed.superAdmin.userId,
+        tenantId: null,
+        role: UserRole.SUPER_ADMIN,
+      });
+      await setTenantCookie(saBoundaryCtx, runtime, tenantA.slug);
+
+      await saBoundaryPage.goto("/admin", { waitUntil: "networkidle" });
+      expect(saBoundaryPage.url()).not.toMatch(/\/admin$/);
+
+      await saBoundaryPage.goto("/student", { waitUntil: "networkidle" });
+      expect(saBoundaryPage.url()).not.toMatch(/\/student$/);
+
+      const saAdminCoursesRes = await saBoundaryCtx.request.get(
+        `${runtime.appUrl}/api/admin/courses/${tenantA.course.id}`
+      );
+      expect([401, 403]).toContain(saAdminCoursesRes.status());
+
+      const saStudentTuitionRes = await saBoundaryCtx.request.get(
+        `${runtime.appUrl}/api/student/tuition/invoices`
+      );
+      expect([401, 403]).toContain(saStudentTuitionRes.status());
+
+      const saPresignRes = await saBoundaryCtx.request.post(
+        `${runtime.appUrl}/api/storage/presign`,
+        {
+          data: {
+            purpose: "BRAND_ASSET",
+            contentType: "image/png",
+            contentLength: 1024,
+          },
+        }
+      );
+      expect([401, 403]).toContain(saPresignRes.status());
+    } finally {
+      await saBoundaryCtx.close();
+    }
+
+    // Confirm Tenant B DB records remained untouched
+    const tenantBState = await withQaDb(runtime.databaseUrl, async (db) => {
+      const course = await db.course.findUnique({
+        where: { id: tenantB.course.id },
+        select: { title: true },
+      });
+      const invoice = await db.tuitionInvoice.findUnique({
+        where: { id: tenantB.invoices.hsBUnpaidInvoiceId },
+        select: { status: true },
+      });
+      return { course, invoice };
+    });
+    expect(tenantBState.course?.title).toBe(tenantB.course.title);
+    expect(tenantBState.invoice?.status).toBe(InvoiceStatus.UNPAID);
   });
 });

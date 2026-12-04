@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import ExcelJS from "exceljs";
 import {
+  BankRoutingMode,
   BillingMode,
   EnrollmentStatus,
   ExamMode,
@@ -226,6 +227,7 @@ describe("Security: R2 Traversal/Purpose Guards, Stored XSS/URL Guards & CSV/Exc
       classGroupId: createdCourse.defaultClassGroup.id,
       billingMode: BillingMode.MONTHLY,
       tuitionAmount: 400_000,
+      bankRoutingMode: BankRoutingMode.ROTATE_BY_CAP,
     });
     const cg2 = await createClassGroup(db, {
       tenantId: tA.id,
@@ -238,6 +240,7 @@ describe("Security: R2 Traversal/Purpose Guards, Stored XSS/URL Guards & CSV/Exc
       classGroupId: cg2.id,
       billingMode: BillingMode.MONTHLY,
       tuitionAmount: 400_000,
+      bankRoutingMode: BankRoutingMode.ROTATE_BY_CAP,
     });
 
     await Promise.all([

@@ -3,6 +3,7 @@ import {
   Prisma,
   type PrismaClient,
 } from "@prisma/client";
+import { isValidIsoDateString } from "@/lib/date-validation";
 import {
   createPresignedDownloadUrlForTenant,
   deleteObjectFromR2BestEffort,
@@ -86,7 +87,7 @@ export interface PublicScheduleClassItem {
   courseTitle: string;
   gradeLevel: string | null;
   scheduleText: string | null;
-  joinCode: string;
+  joinCode: string | null;
   isEnrolling: boolean;
 }
 
@@ -201,6 +202,73 @@ export function validateBrandingR2Key(tenantId: string, rawKey: string): string 
   return rawKey;
 }
 
+async function isBrandingKeyReferencedInDb(
+  database: PrismaClient,
+  tenantId: string,
+  key: string
+): Promise<boolean> {
+  const [siteSetting, honorRef] = await Promise.all([
+    database.siteSetting.findUnique({
+      where: { tenantId },
+      select: {
+        logoKey: true,
+        teacherAvatarKey: true,
+        zaloQrKey: true,
+        activityGalleryJson: true,
+      },
+    }),
+    database.honorEntry.findFirst({
+      where: { tenantId, avatarKey: key },
+      select: { id: true },
+    }),
+  ]);
+
+  if (honorRef) return true;
+  if (!siteSetting) return false;
+  if (
+    siteSetting.logoKey === key ||
+    siteSetting.teacherAvatarKey === key ||
+    siteSetting.zaloQrKey === key
+  ) {
+    return true;
+  }
+
+  if (Array.isArray(siteSetting.activityGalleryJson)) {
+    for (const item of siteSetting.activityGalleryJson) {
+      if (
+        item &&
+        typeof item === "object" &&
+        !Array.isArray(item) &&
+        (item as Record<string, unknown>).imageKey === key
+      ) {
+        return true;
+      }
+    }
+  }
+
+  return false;
+}
+
+export async function cleanupOrphanedBrandingAssetKey(
+  database: PrismaClient,
+  input: { tenantId: string; assetKey: string }
+): Promise<{ deleted: boolean }> {
+  const tenantId = requireTenantId(input.tenantId);
+  const safeKey = validateBrandingR2Key(tenantId, input.assetKey);
+
+  const referenced = await isBrandingKeyReferencedInDb(
+    database,
+    tenantId,
+    safeKey
+  );
+  if (referenced) {
+    return { deleted: false };
+  }
+
+  await deleteObjectFromR2BestEffort(tenantId, safeKey);
+  return { deleted: true };
+}
+
 async function safeSignBrandingUrl(
   tenantId: string,
   key: string | null | undefined
@@ -259,10 +327,19 @@ export function normalizeActivityGallery(
         typeof obj.caption === "string" ? obj.caption : null,
         200
       ) ?? "";
-    const publishedAt =
-      typeof obj.publishedAt === "string" && !Number.isNaN(Date.parse(obj.publishedAt))
-        ? obj.publishedAt
-        : new Date().toISOString();
+    let publishedAt: string;
+    if (obj.publishedAt === undefined || obj.publishedAt === null) {
+      publishedAt = new Date().toISOString();
+    } else if (
+      typeof obj.publishedAt === "string" &&
+      isValidIsoDateString(obj.publishedAt)
+    ) {
+      publishedAt = obj.publishedAt.trim();
+    } else {
+      throw new BrandingValidationError(
+        "Ngày đăng ảnh hoạt động không hợp lệ."
+      );
+    }
     items.push({ id, imageKey: safeKey, caption, publishedAt });
   }
   return items;
@@ -446,7 +523,7 @@ export async function getPublicTenantHomepageData(
         ? database.examAttempt.findMany({
             where: {
               examId: { in: honorConfig.examIds },
-              exam: { tenantId },
+              exam: { tenantId, isPublished: true },
               status: { in: [AttemptStatus.GRADED, AttemptStatus.SUBMITTED] },
               totalScore: { not: null },
             },
@@ -592,7 +669,7 @@ export async function getPublicTenantHomepageData(
       courseTitle: g.course.title,
       gradeLevel: g.course.gradeLevel,
       scheduleText: g.scheduleText,
-      joinCode: g.joinCode,
+      joinCode: g.isEnrolling ? g.joinCode : null,
       isEnrolling: g.isEnrolling,
     })),
     honorRoll: [...manualHonorItems, ...autoHonorItems],
@@ -676,7 +753,7 @@ export async function getPublicTenantSchedulePageData(
       courseTitle: g.course.title,
       gradeLevel: g.course.gradeLevel,
       scheduleText: g.scheduleText,
-      joinCode: g.joinCode,
+      joinCode: g.isEnrolling ? g.joinCode : null,
       isEnrolling: g.isEnrolling,
     })),
   };
@@ -917,7 +994,7 @@ export async function updateTeacherBrandingConfig(
     const normalized = normalizeHonorRollConfig(input.honorRollConfig);
     if (normalized.examIds.length > 0) {
       const owned = await database.exam.findMany({
-        where: { tenantId, id: { in: normalized.examIds } },
+        where: { tenantId, isPublished: true, id: { in: normalized.examIds } },
         select: { id: true },
       });
       const ownedIds = new Set(owned.map((e) => e.id));
@@ -1043,26 +1120,27 @@ export async function updateTeacherBrandingConfig(
   });
 
   if (priorSetting) {
+    const candidateKeys = new Set<string>();
     if (
       data.logoKey !== undefined &&
       priorSetting.logoKey &&
       priorSetting.logoKey !== data.logoKey
     ) {
-      await deleteObjectFromR2BestEffort(tenantId, priorSetting.logoKey);
+      candidateKeys.add(priorSetting.logoKey);
     }
     if (
       data.teacherAvatarKey !== undefined &&
       priorSetting.teacherAvatarKey &&
       priorSetting.teacherAvatarKey !== data.teacherAvatarKey
     ) {
-      await deleteObjectFromR2BestEffort(tenantId, priorSetting.teacherAvatarKey);
+      candidateKeys.add(priorSetting.teacherAvatarKey);
     }
     if (
       data.zaloQrKey !== undefined &&
       priorSetting.zaloQrKey &&
       priorSetting.zaloQrKey !== data.zaloQrKey
     ) {
-      await deleteObjectFromR2BestEffort(tenantId, priorSetting.zaloQrKey);
+      candidateKeys.add(priorSetting.zaloQrKey);
     }
     if (input.activityGallery !== undefined) {
       const prevGallery = (() => {
@@ -1085,8 +1163,19 @@ export async function updateTeacherBrandingConfig(
       const nextKeys = new Set(nextGallery.map((g) => g.imageKey));
       for (const oldItem of prevGallery) {
         if (!nextKeys.has(oldItem.imageKey)) {
-          await deleteObjectFromR2BestEffort(tenantId, oldItem.imageKey);
+          candidateKeys.add(oldItem.imageKey);
         }
+      }
+    }
+
+    for (const oldKey of candidateKeys) {
+      const stillReferenced = await isBrandingKeyReferencedInDb(
+        database,
+        tenantId,
+        oldKey
+      );
+      if (!stillReferenced) {
+        await deleteObjectFromR2BestEffort(tenantId, oldKey);
       }
     }
   }
@@ -1150,6 +1239,7 @@ export async function updateHonorEntry(
     classLabel?: string | null;
     achievement?: string;
     scoreLabel?: string;
+    avatarKey?: string | null;
     showFullName?: boolean | null;
     sortOrder?: number;
     isPublished?: boolean;
@@ -1159,6 +1249,24 @@ export async function updateHonorEntry(
   const honorId = input.honorId?.trim();
   if (!honorId) {
     throw new BrandingNotFoundError("Không tìm thấy mục bảng vàng.");
+  }
+
+  let previousAvatarKey: string | null = null;
+  let nextAvatarKey: string | null | undefined = undefined;
+  if (input.avatarKey !== undefined) {
+    const existing = await database.honorEntry.findFirst({
+      where: { id: honorId, tenantId },
+      select: { id: true, avatarKey: true },
+    });
+    if (!existing) {
+      throw new BrandingNotFoundError(
+        "Không tìm thấy mục bảng vàng trong không gian của bạn."
+      );
+    }
+    previousAvatarKey = existing.avatarKey;
+    nextAvatarKey = input.avatarKey
+      ? validateBrandingR2Key(tenantId, input.avatarKey)
+      : null;
   }
 
   const updates: Prisma.HonorEntryUpdateManyMutationInput = {};
@@ -1180,6 +1288,9 @@ export async function updateHonorEntry(
     if (!clean) throw new BrandingValidationError("Điểm số không được để trống.");
     updates.scoreLabel = clean;
   }
+  if (nextAvatarKey !== undefined) {
+    updates.avatarKey = nextAvatarKey;
+  }
   if (input.showFullName !== undefined) {
     updates.showFullName = input.showFullName;
   }
@@ -1198,6 +1309,22 @@ export async function updateHonorEntry(
   if (!updated) {
     throw new BrandingNotFoundError("Không tìm thấy mục bảng vàng trong không gian của bạn.");
   }
+
+  if (
+    nextAvatarKey !== undefined &&
+    previousAvatarKey &&
+    previousAvatarKey !== nextAvatarKey
+  ) {
+    const stillReferenced = await isBrandingKeyReferencedInDb(
+      database,
+      tenantId,
+      previousAvatarKey
+    );
+    if (!stillReferenced) {
+      await deleteObjectFromR2BestEffort(tenantId, previousAvatarKey);
+    }
+  }
+
   return updated;
 }
 
@@ -1223,7 +1350,14 @@ export async function deleteHonorEntry(
   }
 
   if (existing.avatarKey) {
-    await deleteObjectFromR2BestEffort(tenantId, existing.avatarKey);
+    const stillReferenced = await isBrandingKeyReferencedInDb(
+      database,
+      tenantId,
+      existing.avatarKey
+    );
+    if (!stillReferenced) {
+      await deleteObjectFromR2BestEffort(tenantId, existing.avatarKey);
+    }
   }
   return { id: input.honorId, deleted: true };
 }

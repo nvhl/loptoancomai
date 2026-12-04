@@ -455,6 +455,19 @@ describe("courses roster, join codes, password reset & Excel import", () => {
       });
       expect(bySchool.map((r) => r.userId)).toEqual([s2.id]);
 
+      await updateStudentParentPhone(db, {
+        tenantId: tenantA.id,
+        classGroupId: classA.id,
+        enrollmentId: e1.id,
+        parentPhone: "0988777666",
+      });
+      const byParentPhone = await listClassEnrollments(db, {
+        tenantId: tenantA.id,
+        classGroupId: classA.id,
+        search: "988777",
+      });
+      expect(byParentPhone.map((r) => r.userId)).toEqual([s1.id]);
+
       const pendingOnly = await listClassEnrollments(db, {
         tenantId: tenantA.id,
         classGroupId: classA.id,
@@ -1149,6 +1162,36 @@ describe("courses roster, join codes, password reset & Excel import", () => {
           parentPhone: "0988000111",
         })
       ).rejects.toThrow(CourseNotFoundError);
+    });
+
+    it("stops scanning trailing empty styled rows via consecutive empty-row and scan caps", async () => {
+      const tenant = await createTenant("empty-row-cap");
+      const { defaultClassGroup } = await createCourse(db, {
+        tenantId: tenant.id,
+        title: "Khóa DoS Guard",
+      });
+
+      const sparseBuffer = await buildWorkbookBuffer((ws) => {
+        ws.addRow(["Họ tên", "Số điện thoại"]);
+        ws.addRow(["Nguyễn An", "0911000001"]);
+        ws.addRow(["Trần Bình", "0911000002"]);
+        // Simulate trailing empty styled cell far down the sheet
+        ws.getCell("A50000").fill = {
+          type: "pattern",
+          pattern: "solid",
+          fgColor: { argb: "FFFFFFFF" },
+        };
+      });
+
+      const res = await importStudentsFromExcelBuffer(db, {
+        tenantId: tenant.id,
+        classGroupId: defaultClassGroup.id,
+        buffer: sparseBuffer,
+      });
+
+      expect(res.totalRows).toBe(2);
+      expect(res.createdCount).toBe(2);
+      expect(res.errors).toEqual([]);
     });
   });
 });

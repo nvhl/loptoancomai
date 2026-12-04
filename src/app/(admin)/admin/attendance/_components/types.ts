@@ -23,7 +23,7 @@ export interface SessionRecordDto {
   studentId: string;
   studentName: string;
   studentPhone: string | null;
-  studentParentPhone?: string | null;
+  studentParentPhone: string | null;
   schoolGrade: string | null;
   status: AttendanceStatus;
   note: string | null;
@@ -40,7 +40,7 @@ export interface SessionDetailDto {
   courseId: string;
   courseTitle: string;
   scheduleText: string | null;
-  zaloGroupUrl?: string | null;
+  zaloGroupUrl: string | null;
   sessionDate: string;
   lesson: {
     id: string;

@@ -119,6 +119,11 @@ describe("trials/service (6B Freemium trial exams, server-side solution lock, le
     expect(result.locked).toBe(true);
     expect(result.autoScore).toBe(8);
     expect(result.itemResults).toHaveLength(4);
+    expect(result.answers).toEqual({
+      part1: { "1": "A", "2": "B" },
+      part2: { "1": [true, false, true, false] },
+      part3: { "1": "12,5" },
+    });
     expect("answerKey" in result).toBe(false);
     expect("solutionYoutubeEmbedUrl" in result).toBe(false);
 
@@ -135,6 +140,7 @@ describe("trials/service (6B Freemium trial exams, server-side solution lock, le
       accessToken,
     });
     expect(stillLocked.locked).toBe(true);
+    expect(stillLocked.answers).toEqual(result.answers);
 
     // Wrong accessToken is rejected
     await expect(
@@ -184,6 +190,7 @@ describe("trials/service (6B Freemium trial exams, server-side solution lock, le
     });
 
     expect(unlocked.locked).toBe(false);
+    expect(unlocked.answers).toEqual(result.answers);
     expect(unlocked.answerKey.part1["2"]).toBe("C");
     expect(unlocked.solutionYoutubeEmbedUrl).toContain("dQw4w9WgXcQ");
     expect(unlocked.lead.phone).toBe("0912345678");
@@ -246,6 +253,141 @@ describe("trials/service (6B Freemium trial exams, server-side solution lock, le
         tenantId: b.tenant.id,
         leadId: unlockedA.lead.id,
         status: TrialLeadStatus.ENROLLED,
+      })
+    ).rejects.toThrow(TrialNotFoundError);
+  });
+
+  it("reports hasSolutionMaterials=false when no PDF/YouTube exists and excludes Part IV from maxAutoScore", async () => {
+    const slug = uniqueSlug("part4-no-mat");
+    const tenant = await db.tenant.create({
+      data: { slug, name: "Lớp Part4", isActive: true },
+    });
+    createdTenantIds.push(tenant.id);
+
+    const exam = await db.exam.create({
+      data: {
+        tenantId: tenant.id,
+        title: "Đề thử có Tự luận & không file giải",
+        examPdfKey: `tenants/${tenant.id}/exams/2026/12/trial-p4.pdf`,
+        solutionPdfKey: null,
+        solutionYoutubeUrl: null,
+        durationMinutes: 90,
+        totalMaxScore: 10,
+        isPublished: true,
+        isPublicTrial: true,
+        questionsSchemaJson: {
+          part1: [{ questionNumber: 1, maxScore: 3 }],
+          part2: [],
+          part3: [{ questionNumber: 1, maxScore: 3 }],
+          part4: [{ questionNumber: 1, maxScore: 4, title: "Chứng minh" }],
+        },
+        answerKeyJson: {
+          part1: { "1": "B" },
+          part2: {},
+          part3: { "1": ["10"] },
+        },
+      },
+    });
+
+    const detail = await getPublicTrialExam(db, {
+      tenantId: tenant.id,
+      examId: exam.id,
+    });
+    expect(detail.hasSolutionMaterials).toBe(false);
+    expect(detail.questionsSchema.part4).toHaveLength(1);
+    expect(detail.questionCount).toBe(3);
+
+    const { accessToken, result } = await submitPublicTrialExam(db, {
+      tenantId: tenant.id,
+      examId: exam.id,
+      answers: { part1: { "1": "B" }, part3: { "1": "10" } },
+    });
+    expect(result.hasSolutionMaterials).toBe(false);
+    expect(result.maxAutoScore).toBe(6);
+    expect(result.totalMaxScore).toBe(10);
+    expect(result.autoScore).toBe(6);
+
+    const unlocked = await unlockTrialSubmissionWithLead(db, {
+      tenantId: tenant.id,
+      submissionId: result.submissionId,
+      accessToken,
+      fullName: "Nguyễn Thi Thử",
+      phone: "0912000111",
+      consentAccepted: true,
+    });
+    expect(unlocked.hasSolutionMaterials).toBe(false);
+    expect(unlocked.solutionPdfUrl).toBeNull();
+    expect(unlocked.solutionYoutubeEmbedUrl).toBeNull();
+
+    const fetched = await getTrialSubmissionResult(db, {
+      tenantId: tenant.id,
+      submissionId: result.submissionId,
+      accessToken,
+    });
+    expect(fetched.locked).toBe(false);
+    expect(fetched.hasSolutionMaterials).toBe(false);
+    expect(fetched.answers).toEqual({
+      part1: { "1": "B" },
+      part3: { "1": "10" },
+    });
+  });
+
+  it("blocks getTrialSubmissionResult and unlockTrialSubmissionWithLead once exam is unpublished or no longer a public trial", async () => {
+    const { tenant, trialExam } = await seedTenantWithTrialExam("unpub-guard");
+
+    const { accessToken, result } = await submitPublicTrialExam(db, {
+      tenantId: tenant.id,
+      examId: trialExam.id,
+      answers: { part1: { "1": "A" } },
+    });
+
+    // 1. Flip isPublished -> false
+    await db.exam.update({
+      where: { id: trialExam.id },
+      data: { isPublished: false },
+    });
+
+    await expect(
+      getTrialSubmissionResult(db, {
+        tenantId: tenant.id,
+        submissionId: result.submissionId,
+        accessToken,
+      })
+    ).rejects.toThrow(TrialNotFoundError);
+
+    await expect(
+      unlockTrialSubmissionWithLead(db, {
+        tenantId: tenant.id,
+        submissionId: result.submissionId,
+        accessToken,
+        fullName: "Nguyễn Văn A",
+        phone: "0912345678",
+        consentAccepted: true,
+      })
+    ).rejects.toThrow(TrialNotFoundError);
+
+    // 2. Restore isPublished -> true, flip isPublicTrial -> false
+    await db.exam.update({
+      where: { id: trialExam.id },
+      data: { isPublished: true, isPublicTrial: false },
+    });
+
+    await expect(
+      getTrialSubmissionResult(db, {
+        tenantId: tenant.id,
+        submissionId: result.submissionId,
+        accessToken,
+      })
+    ).rejects.toThrow(TrialNotFoundError);
+
+    await expect(
+      unlockTrialSubmissionWithLead(db, {
+        tenantId: tenant.id,
+        submissionId: result.submissionId,
+        accessToken,
+        fullName: "Nguyễn Văn A",
+        phone: "0912345678",
+        consentAccepted: true,
       })
     ).rejects.toThrow(TrialNotFoundError);
   });

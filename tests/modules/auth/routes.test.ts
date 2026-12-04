@@ -29,6 +29,8 @@ import { POST as loginPost } from "@/app/api/auth/login/route";
 import { POST as logoutPost } from "@/app/api/auth/logout/route";
 import { POST as changePasswordPost } from "@/app/api/auth/change-password/route";
 import { POST as completeProfilePost } from "@/app/api/auth/complete-profile/route";
+import { POST as completeProfileLinkPost } from "@/app/api/auth/complete-profile/link/route";
+import { POST as completeProfileCancelPost } from "@/app/api/auth/complete-profile/cancel/route";
 import { GET as googleStartGet } from "@/app/api/auth/google/route";
 import { GET as googleCallbackGet } from "@/app/api/auth/google/callback/route";
 import { GET as googleHandoffGet } from "@/app/api/auth/google/handoff/route";
@@ -980,6 +982,432 @@ describe("auth API routes & multi-domain Google OAuth", () => {
       expect(blocked.status).toBe(429);
       expect(Number(blocked.headers.get("Retry-After"))).toBeGreaterThan(0);
       expect(await blocked.json()).toMatchObject({ code: "RATE_LIMITED" });
+    });
+
+    it("supports POST /api/auth/complete-profile/link (including 429 rate limit) and /cancel orphan cleanup", async () => {
+      const tenant = await createTenant({
+        slug: "link-route-co-mai",
+        name: "Cô Mai Link",
+        isActive: true,
+      });
+
+      const importedStudent = await db.user.create({
+        data: {
+          tenantId: tenant.id,
+          phone: "0988111333",
+          passwordHash: await hashPassword("123456"),
+          fullName: "HS Excel Link Route",
+          role: UserRole.STUDENT,
+          mustChangePassword: true,
+        },
+      });
+      const orphanGoogle = await db.user.create({
+        data: {
+          tenantId: tenant.id,
+          googleId: "google-route-link-1",
+          fullName: "Google Orphan",
+          phone: null,
+          role: UserRole.STUDENT,
+        },
+      });
+      const orphanCancel = await db.user.create({
+        data: {
+          tenantId: tenant.id,
+          googleId: "google-route-cancel-1",
+          fullName: "Google Cancel",
+          phone: null,
+          role: UserRole.STUDENT,
+        },
+      });
+      createdUserIds.push(importedStudent.id, orphanGoogle.id, orphanCancel.id);
+
+      const sOrphanLink = await createSession(db, {
+        userId: orphanGoogle.id,
+        tenantId: tenant.id,
+        role: UserRole.STUDENT,
+      });
+      const sOrphanCancel = await createSession(db, {
+        userId: orphanCancel.id,
+        tenantId: tenant.id,
+        role: UserRole.STUDENT,
+      });
+
+      // 1. Wrong password returns 401 and does not link
+      mockCookies.mockResolvedValue({
+        get: (name: string) =>
+          name === getTenantSessionCookieName(tenant.slug)
+            ? { value: sOrphanLink.rawToken }
+            : undefined,
+      });
+
+      const badLinkRes = await completeProfileLinkPost(
+        new Request(
+          `https://${tenant.slug}.webchambai.vn/api/auth/complete-profile/link`,
+          {
+            method: "POST",
+            headers: {
+              host: `${tenant.slug}.webchambai.vn`,
+              "x-forwarded-for": "198.51.100.10",
+              "content-type": "application/json",
+            },
+            body: JSON.stringify({
+              phone: "0988111333",
+              password: "wrong-password",
+              next: "/student/exams/e1",
+            }),
+          }
+        )
+      );
+      expect(badLinkRes.status).toBe(401);
+
+      // 2. Correct password links, rotates cookie, and redirects to /change-password?next=...
+      const goodLinkRes = await completeProfileLinkPost(
+        new Request(
+          `https://${tenant.slug}.webchambai.vn/api/auth/complete-profile/link`,
+          {
+            method: "POST",
+            headers: {
+              host: `${tenant.slug}.webchambai.vn`,
+              "x-forwarded-for": "198.51.100.10",
+              "content-type": "application/json",
+            },
+            body: JSON.stringify({
+              phone: "0988.111.333",
+              password: "123456",
+              next: "/student/exams/e1",
+            }),
+          }
+        )
+      );
+      expect(goodLinkRes.status).toBe(200);
+      const linkBody = (await goodLinkRes.json()) as {
+        user: { id: string; mustChangePassword: boolean };
+        redirectTo: string;
+      };
+      expect(linkBody.user.id).toBe(importedStudent.id);
+      expect(linkBody.user.mustChangePassword).toBe(true);
+      expect(linkBody.redirectTo).toBe(
+        "/change-password?next=%2Fstudent%2Fexams%2Fe1"
+      );
+
+      const rotatedToken = extractCookieValueFromSetCookie(
+        goodLinkRes.headers.get("set-cookie"),
+        getTenantSessionCookieName(tenant.slug)
+      );
+      expect(rotatedToken).toBeTruthy();
+      const rotatedSession = await validateSessionToken(db, rotatedToken!, {
+        expectedTenantId: tenant.id,
+      });
+      expect(rotatedSession?.user.id).toBe(importedStudent.id);
+      expect(
+        await db.user.findUnique({ where: { id: orphanGoogle.id } })
+      ).toBeNull();
+
+      // 3. Cancel endpoint deletes orphan user and clears cookie
+      mockCookies.mockResolvedValue({
+        get: (name: string) =>
+          name === getTenantSessionCookieName(tenant.slug)
+            ? { value: sOrphanCancel.rawToken }
+            : undefined,
+      });
+      const cancelRes = await completeProfileCancelPost(
+        new Request(
+          `https://${tenant.slug}.webchambai.vn/api/auth/complete-profile/cancel`,
+          {
+            method: "POST",
+            headers: {
+              host: `${tenant.slug}.webchambai.vn`,
+              "content-type": "application/json",
+            },
+            body: JSON.stringify({ next: "/student/tuition" }),
+          }
+        )
+      );
+      expect(cancelRes.status).toBe(200);
+      expect(await cancelRes.json()).toEqual({
+        ok: true,
+        deletedOrphanUser: true,
+        redirectTo: "/login?next=%2Fstudent%2Ftuition",
+      });
+      expect(
+        await db.user.findUnique({ where: { id: orphanCancel.id } })
+      ).toBeNull();
+
+      // 4. Rate limit on /complete-profile/link (10 / 300s)
+      const orphanRl = await db.user.create({
+        data: {
+          tenantId: tenant.id,
+          googleId: "google-route-rl",
+          fullName: "Google RL",
+          phone: null,
+          role: UserRole.STUDENT,
+        },
+      });
+      createdUserIds.push(orphanRl.id);
+      const sOrphanRl = await createSession(db, {
+        userId: orphanRl.id,
+        tenantId: tenant.id,
+        role: UserRole.STUDENT,
+      });
+      mockCookies.mockResolvedValue({
+        get: (name: string) =>
+          name === getTenantSessionCookieName(tenant.slug)
+            ? { value: sOrphanRl.rawToken }
+            : undefined,
+      });
+      const makeRlReq = () =>
+        completeProfileLinkPost(
+          new Request(
+            `https://${tenant.slug}.webchambai.vn/api/auth/complete-profile/link`,
+            {
+              method: "POST",
+              headers: {
+                host: `${tenant.slug}.webchambai.vn`,
+                "x-forwarded-for": "198.51.100.77",
+                "content-type": "application/json",
+              },
+              body: JSON.stringify({
+                phone: "0988111333",
+                password: "wrong",
+              }),
+            }
+          )
+        );
+      for (let i = 0; i < 10; i++) {
+        expect((await makeRlReq()).status).toBe(401);
+      }
+      const rateBlocked = await makeRlReq();
+      expect(rateBlocked.status).toBe(429);
+
+      // 5. Rate limit on POST /api/auth/complete-profile (10 / 300s)
+      const orphanCpRl = await db.user.create({
+        data: {
+          tenantId: tenant.id,
+          googleId: "google-route-cp-rl",
+          fullName: "Google CP RL",
+          phone: null,
+          role: UserRole.STUDENT,
+        },
+      });
+      createdUserIds.push(orphanCpRl.id);
+      const sOrphanCpRl = await createSession(db, {
+        userId: orphanCpRl.id,
+        tenantId: tenant.id,
+        role: UserRole.STUDENT,
+      });
+      mockCookies.mockResolvedValue({
+        get: (name: string) =>
+          name === getTenantSessionCookieName(tenant.slug)
+            ? { value: sOrphanCpRl.rawToken }
+            : undefined,
+      });
+
+      const makeCompleteProfileRlReq = (index: number) =>
+        completeProfilePost(
+          new Request(
+            `https://${tenant.slug}.webchambai.vn/api/auth/complete-profile`,
+            {
+              method: "POST",
+              headers: {
+                host: `${tenant.slug}.webchambai.vn`,
+                "x-forwarded-for": "198.51.100.88",
+                "content-type": "application/json",
+              },
+              body: JSON.stringify({
+                fullName: "Google CP RL",
+                phone: `0988000${String(index).padStart(3, "0")}`,
+              }),
+            }
+          )
+        );
+
+      // Submit invalid phone or conflict-free payload up to limit 10 (invalid phone triggers 400 after rate limit passes)
+      for (let i = 0; i < 10; i++) {
+        const res = await completeProfilePost(
+          new Request(
+            `https://${tenant.slug}.webchambai.vn/api/auth/complete-profile`,
+            {
+              method: "POST",
+              headers: {
+                host: `${tenant.slug}.webchambai.vn`,
+                "x-forwarded-for": "198.51.100.88",
+                "content-type": "application/json",
+              },
+              body: JSON.stringify({
+                fullName: "Google CP RL",
+                phone: "123",
+              }),
+            }
+          )
+        );
+        expect(res.status).toBe(400);
+      }
+
+      const cpBlocked = await makeCompleteProfileRlReq(999);
+      expect(cpBlocked.status).toBe(429);
+      expect(Number(cpBlocked.headers.get("Retry-After"))).toBeGreaterThan(0);
+      expect(await cpBlocked.json()).toMatchObject({ code: "RATE_LIMITED" });
+    });
+
+    it("preserves sanitized ?next= and ?joinCode= across login, register, and Google OAuth flows", async () => {
+      const tenant = await createTenant({
+        slug: "next-flow-co-lan",
+        name: "Cô Lan Next",
+        customDomain: "lopcolan.vn",
+        isActive: true,
+      });
+
+      // Register with joinCode -> redirects to /student?joinCode=...
+      const regRes = await registerPost(
+        new Request(`https://${tenant.slug}.webchambai.vn/api/auth/register`, {
+          method: "POST",
+          headers: {
+            host: `${tenant.slug}.webchambai.vn`,
+            "content-type": "application/json",
+          },
+          body: JSON.stringify({
+            fullName: "HS Join Code",
+            phone: "0912345888",
+            password: "Password123",
+            joinCode: "toan12a",
+          }),
+        })
+      );
+      expect(regRes.status).toBe(201);
+      const regJson = (await regRes.json()) as {
+        user: { id: string };
+        redirectTo: string;
+      };
+      createdUserIds.push(regJson.user.id);
+      expect(regJson.redirectTo).toBe("/student?joinCode=TOAN12A");
+
+      // Login with valid relative next -> returns it; unsafe or cross-role next -> blocked
+      const loginOk = await loginPost(
+        new Request(`https://${tenant.slug}.webchambai.vn/api/auth/login`, {
+          method: "POST",
+          headers: {
+            host: `${tenant.slug}.webchambai.vn`,
+            "content-type": "application/json",
+          },
+          body: JSON.stringify({
+            phone: "0912345888",
+            password: "Password123",
+            next: "/student/exams/exam-99",
+          }),
+        })
+      );
+      expect(loginOk.status).toBe(200);
+      expect(((await loginOk.json()) as { redirectTo: string }).redirectTo).toBe(
+        "/student/exams/exam-99"
+      );
+
+      const loginEvil = await loginPost(
+        new Request(`https://${tenant.slug}.webchambai.vn/api/auth/login`, {
+          method: "POST",
+          headers: {
+            host: `${tenant.slug}.webchambai.vn`,
+            "content-type": "application/json",
+          },
+          body: JSON.stringify({
+            phone: "0912345888",
+            password: "Password123",
+            next: "/admin/courses",
+          }),
+        })
+      );
+      expect(loginEvil.status).toBe(200);
+      expect(
+        ((await loginEvil.json()) as { redirectTo: string }).redirectTo
+      ).toBe("/student");
+
+      const loginDotBypass = await loginPost(
+        new Request(`https://${tenant.slug}.webchambai.vn/api/auth/login`, {
+          method: "POST",
+          headers: {
+            host: `${tenant.slug}.webchambai.vn`,
+            "content-type": "application/json",
+          },
+          body: JSON.stringify({
+            phone: "0912345888",
+            password: "Password123",
+            next: "/.//evil.com",
+          }),
+        })
+      );
+      expect(loginDotBypass.status).toBe(200);
+      expect(
+        ((await loginDotBypass.json()) as { redirectTo: string }).redirectTo
+      ).toBe("/student");
+
+      // Google OAuth cross-domain handoff preserves nextPath into /complete-profile?next=...
+      const startRes = await googleStartGet(
+        new Request(
+          "https://lopcolan.vn/api/auth/google?next=%2Fstudent%2Ftuition",
+          {
+            headers: {
+              "x-forwarded-host": "lopcolan.vn",
+              "x-forwarded-proto": "https",
+            },
+          }
+        )
+      );
+      const authUrl = new URL(startRes.headers.get("location")!);
+      const signedState = authUrl.searchParams.get("state")!;
+      const nonceCookie = extractCookieValueFromSetCookie(
+        startRes.headers.get("set-cookie"),
+        OAUTH_STATE_COOKIE_NAME
+      );
+
+      globalThis.fetch = vi.fn(async (input) => {
+        const url = String(input);
+        if (url === "https://oauth2.googleapis.com/token") {
+          return new Response(JSON.stringify({ access_token: "acc-next" }), {
+            status: 200,
+          });
+        }
+        if (url === "https://www.googleapis.com/oauth2/v3/userinfo") {
+          return new Response(
+            JSON.stringify({ sub: "g-next-handoff", name: "HS Next OAuth" }),
+            { status: 200 }
+          );
+        }
+        throw new Error(`Unexpected fetch: ${url}`);
+      }) as typeof fetch;
+
+      const cbRes = await googleCallbackGet(
+        new Request(
+          `https://webchambai.vn/api/auth/google/callback?code=c1&state=${encodeURIComponent(signedState)}`,
+          {
+            headers: {
+              "x-forwarded-host": "webchambai.vn",
+              "x-forwarded-proto": "https",
+            },
+          }
+        )
+      );
+      const handoffUrl = cbRes.headers.get("location")!;
+      const handoffRes = await googleHandoffGet(
+        new Request(handoffUrl, {
+          headers: {
+            "x-forwarded-host": "lopcolan.vn",
+            "x-forwarded-proto": "https",
+            cookie: `${OAUTH_STATE_COOKIE_NAME}=${nonceCookie}`,
+          },
+        })
+      );
+      expect(handoffRes.status).toBe(307);
+      expect(handoffRes.headers.get("location")).toBe(
+        "https://lopcolan.vn/complete-profile?next=%2Fstudent%2Ftuition"
+      );
+
+      const sessionToken = extractCookieValueFromSetCookie(
+        handoffRes.headers.get("set-cookie"),
+        getTenantSessionCookieName(tenant.slug)
+      );
+      const validated = await validateSessionToken(db, sessionToken!, {
+        expectedTenantId: tenant.id,
+      });
+      if (validated) createdUserIds.push(validated.user.id);
     });
   });
 });

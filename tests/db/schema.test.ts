@@ -535,9 +535,21 @@ describe("Prisma schema & PostgreSQL multi-tenant database", () => {
       },
     });
 
+    const now = new Date("2026-12-01T10:00:00Z");
+    const attemptWithAnswersTs = await db.examAttempt.create({
+      data: {
+        examId: exam.id,
+        userId: teacher.id,
+        classGroupId: classGroup.id,
+        answersUpdatedAt: now,
+      },
+    });
+
     expect(enrollment.status).toBe(EnrollmentStatus.ACTIVE);
     expect(invoice.tenantId).toBe(tenant.id);
     expect(honor.tenantId).toBe(tenant.id);
     expect(attempt.status).toBe(AttemptStatus.IN_PROGRESS);
+    expect(attempt.answersUpdatedAt).toBeNull();
+    expect(attemptWithAnswersTs.answersUpdatedAt).toEqual(now);
   });
 });

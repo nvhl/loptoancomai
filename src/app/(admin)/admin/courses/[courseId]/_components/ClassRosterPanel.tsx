@@ -1,10 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import { BankRoutingMode, BillingMode, EnrollmentStatus } from "@prisma/client";
 import {
   Check,
   CheckCheck,
+  ChevronLeft,
+  ChevronRight,
   Clock,
   Copy,
   Download,
@@ -16,6 +19,7 @@ import {
   Phone,
   Plus,
   Search,
+  Trash2,
   Upload,
   Wallet,
 } from "lucide-react";
@@ -24,8 +28,13 @@ import {
   type ClassGroupDetailDto,
   type EnrollmentItemDto,
   type ExcelImportResultDto,
+  ROSTER_PAGE_SIZE,
   extractApiError,
+  formatIsoToVnDateInput,
   formatShortViDate,
+  getVnDateInputValue,
+  paginateItems,
+  parseVnDateInputToEndOfDayIso,
 } from "@/app/(admin)/admin/courses/_components/types";
 
 interface ClassRosterPanelProps {
@@ -116,7 +125,13 @@ export function ClassRosterPanel({
     useState<BankRoutingMode>(BankRoutingMode.FIXED);
   const [editFixedBankAccountId, setEditFixedBankAccountId] = useState("");
   const [bankAccounts, setBankAccounts] = useState<BankAccountOption[]>([]);
+  const [loadingBankAccounts, setLoadingBankAccounts] = useState(false);
+  const [bankAccountsError, setBankAccountsError] = useState<string | null>(
+    null
+  );
   const [savingEditGroup, setSavingEditGroup] = useState(false);
+  const [confirmDeleteGroup, setConfirmDeleteGroup] = useState(false);
+  const [deletingGroup, setDeletingGroup] = useState(false);
 
   // Manual access & parentPhone inline state
   const [manualAccessEnrollmentId, setManualAccessEnrollmentId] = useState<
@@ -134,12 +149,16 @@ export function ClassRosterPanel({
   const [statusFilter, setStatusFilter] = useState<"" | EnrollmentStatus>("");
   const [searchInput, setSearchInput] = useState("");
   const [appliedSearch, setAppliedSearch] = useState("");
+  const [currentPage, setCurrentPage] = useState(1);
 
   // Row & bulk actions
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [confirmResetUserId, setConfirmResetUserId] = useState<string | null>(
     null
   );
+  const [confirmSuspendEnrollmentId, setConfirmSuspendEnrollmentId] = useState<
+    string | null
+  >(null);
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
 
   // Excel import
@@ -148,6 +167,7 @@ export function ClassRosterPanel({
   const [importingExcel, setImportingExcel] = useState(false);
   const [importReport, setImportReport] =
     useState<ExcelImportResultDto | null>(null);
+  const excelInputRef = useRef<HTMLInputElement | null>(null);
 
   // Feedback banners
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -230,6 +250,17 @@ export function ClassRosterPanel({
     },
     []
   );
+
+  useEffect(() => {
+    if (searchInput === appliedSearch) return;
+    const timer = setTimeout(() => {
+      setCurrentPage(1);
+      setConfirmSuspendEnrollmentId(null);
+      setConfirmResetUserId(null);
+      setAppliedSearch(searchInput);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [searchInput, appliedSearch]);
 
   useEffect(() => {
     if (!activeGroup?.id) {
@@ -316,6 +347,28 @@ export function ClassRosterPanel({
     if (!activeGroup) return;
     setErrorMessage(null);
     setFeedbackMessage(null);
+
+    if (
+      editBillingMode !== BillingMode.FREE &&
+      editBankRoutingMode === BankRoutingMode.FIXED
+    ) {
+      if (!editFixedBankAccountId) {
+        setErrorMessage(
+          "Vui lòng chọn tài khoản ngân hàng cố định đang hoạt động khi bật thu học phí."
+        );
+        return;
+      }
+      const selectedBank = bankAccounts.find(
+        (bank) => bank.id === editFixedBankAccountId
+      );
+      if (selectedBank && !selectedBank.isActive) {
+        setErrorMessage(
+          "Tài khoản ngân hàng cố định đang tạm tắt. Vui lòng chọn tài khoản đang hoạt động hoặc bật lại trong mục Học phí."
+        );
+        return;
+      }
+    }
+
     setSavingEditGroup(true);
 
     try {
@@ -360,6 +413,39 @@ export function ClassRosterPanel({
     }
   }
 
+  async function handleDeleteClassGroup() {
+    if (!activeGroup || deletingGroup) return;
+    setErrorMessage(null);
+    setFeedbackMessage(null);
+    setDeletingGroup(true);
+
+    try {
+      const deletedName = activeGroup.name;
+      const res = await fetch(`/api/admin/class-groups/${activeGroup.id}`, {
+        method: "DELETE",
+      });
+      if (!res.ok) {
+        setErrorMessage(
+          await extractApiError(
+            res,
+            `Không thể xóa ca học "${deletedName}".`
+          )
+        );
+        return;
+      }
+      setConfirmDeleteGroup(false);
+      setShowEditGroup(false);
+      await onCourseRefresh();
+      setFeedbackMessage(`Đã xóa ca học "${deletedName}".`);
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error ? err.message : "Lỗi khi xóa ca học."
+      );
+    } finally {
+      setDeletingGroup(false);
+    }
+  }
+
   async function handleSaveParentPhone(enrollmentId: string) {
     if (!activeGroup) return;
     setErrorMessage(null);
@@ -397,17 +483,33 @@ export function ClassRosterPanel({
   }
 
   async function loadBankAccountsForPicker() {
+    setLoadingBankAccounts(true);
+    setBankAccountsError(null);
     try {
       const res = await fetch("/api/admin/bank-accounts", {
         cache: "no-store",
       });
-      if (!res.ok) return;
+      if (!res.ok) {
+        setBankAccountsError(
+          await extractApiError(
+            res,
+            "Không thể tải danh sách tài khoản ngân hàng."
+          )
+        );
+        return;
+      }
       const data = (await res.json()) as {
         bankAccounts: BankAccountOption[];
       };
       setBankAccounts(data.bankAccounts ?? []);
-    } catch {
-      // Ignore silent bank picker load error
+    } catch (err) {
+      setBankAccountsError(
+        err instanceof Error
+          ? err.message
+          : "Mất kết nối khi tải danh sách tài khoản ngân hàng."
+      );
+    } finally {
+      setLoadingBankAccounts(false);
     }
   }
 
@@ -602,6 +704,9 @@ export function ClassRosterPanel({
       const report = (await res.json()) as ExcelImportResultDto;
       setImportReport(report);
       setExcelFile(null);
+      if (excelInputRef.current) {
+        excelInputRef.current.value = "";
+      }
       await Promise.all([
         onCourseRefresh(),
         loadEnrollments(activeGroup.id, statusFilter, appliedSearch),
@@ -616,6 +721,38 @@ export function ClassRosterPanel({
     } finally {
       setImportingExcel(false);
     }
+  }
+
+  const pagination = useMemo(
+    () => paginateItems(enrollments, currentPage, ROSTER_PAGE_SIZE),
+    [enrollments, currentPage]
+  );
+
+  const activeBankCount = useMemo(
+    () => bankAccounts.filter((bank) => bank.isActive).length,
+    [bankAccounts]
+  );
+
+  function resetGroupTransientUi() {
+    setShowEditGroup(false);
+    setShowExcelPanel(false);
+    setExcelFile(null);
+    if (excelInputRef.current) {
+      excelInputRef.current.value = "";
+    }
+    setImportReport(null);
+    setConfirmResetUserId(null);
+    setConfirmSuspendEnrollmentId(null);
+    setConfirmDeleteGroup(false);
+    setManualAccessEnrollmentId(null);
+    setManualAccessDateInput("");
+    setEditingParentPhoneId(null);
+    setStatusFilter("");
+    setSearchInput("");
+    setAppliedSearch("");
+    setCurrentPage(1);
+    setErrorMessage(null);
+    setFeedbackMessage(null);
   }
 
   return (
@@ -636,11 +773,7 @@ export function ClassRosterPanel({
                 aria-selected={selected}
                 onClick={() => {
                   setSelectedGroupId(group.id);
-                  setShowEditGroup(false);
-                  setImportReport(null);
-                  setConfirmResetUserId(null);
-                  setErrorMessage(null);
-                  setFeedbackMessage(null);
+                  resetGroupTransientUi();
                 }}
                 className={`inline-flex min-h-[44px] cursor-pointer items-center gap-2 rounded-lg border px-3.5 py-2 text-sm font-medium transition-colors duration-150 ${
                   selected
@@ -649,7 +782,11 @@ export function ClassRosterPanel({
                 }`}
               >
                 <span>{group.name}</span>
-                <span className="font-mono tabular-nums text-xs opacity-80">
+                <span
+                  className={`font-mono tabular-nums text-xs ${
+                    selected ? "text-[#1E40AF]" : "text-[#52525B]"
+                  }`}
+                >
                   {group.joinCode}
                 </span>
                 {group.pendingCount > 0 && (
@@ -991,6 +1128,48 @@ export function ClassRosterPanel({
                   {showExcelPanel ? "Ẩn nhập Excel" : "Nhập từ Excel"}
                 </span>
               </button>
+
+              {confirmDeleteGroup ? (
+                <div className="inline-flex items-center gap-2 rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-2.5 py-1">
+                  <span className="text-xs font-medium text-[#B91C1C]">
+                    Xóa ca học?
+                  </span>
+                  <button
+                    type="button"
+                    disabled={deletingGroup}
+                    onClick={() => void handleDeleteClassGroup()}
+                    className="inline-flex min-h-[44px] sm:min-h-[34px] cursor-pointer items-center gap-1 rounded bg-[#B91C1C] px-2.5 py-1 text-xs font-medium text-white disabled:opacity-60"
+                  >
+                    {deletingGroup && (
+                      <Loader2 className="h-3 w-3 animate-spin" />
+                    )}
+                    <span>Xác nhận</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={deletingGroup}
+                    onClick={() => setConfirmDeleteGroup(false)}
+                    className="min-h-[44px] sm:min-h-[34px] cursor-pointer px-2 py-1 text-xs font-medium text-[#52525B]"
+                  >
+                    Hủy
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  disabled={deletingGroup}
+                  onClick={() => {
+                    setErrorMessage(null);
+                    setFeedbackMessage(null);
+                    setConfirmDeleteGroup(true);
+                  }}
+                  aria-label={`Xóa ca học ${activeGroup.name}`}
+                  className="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm font-medium text-[#B91C1C] hover:bg-[#FEF2F2] disabled:opacity-60"
+                >
+                  <Trash2 className="h-4 w-4" />
+                  <span>Xóa ca học</span>
+                </button>
+              )}
             </div>
           </div>
 
@@ -1202,19 +1381,60 @@ export function ClassRosterPanel({
                         <select
                           id="edit-fixed-bank"
                           value={editFixedBankAccountId}
+                          disabled={loadingBankAccounts}
                           onChange={(e) =>
                             setEditFixedBankAccountId(e.target.value)
                           }
-                          className="mt-1.5 w-full min-h-[44px] rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm text-[#18181B]"
+                          className="mt-1.5 w-full min-h-[44px] rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm text-[#18181B] disabled:bg-[#F8F7F4]"
                         >
                           <option value="">-- Chọn tài khoản ngân hàng --</option>
                           {bankAccounts.map((bank) => (
-                            <option key={bank.id} value={bank.id}>
+                            <option
+                              key={bank.id}
+                              value={bank.id}
+                              disabled={
+                                !bank.isActive &&
+                                bank.id !== editFixedBankAccountId
+                              }
+                            >
                               {bank.bankShortName} · {bank.accountNumber}
                               {!bank.isActive ? " (Đang tắt)" : ""}
                             </option>
                           ))}
                         </select>
+                        {loadingBankAccounts && (
+                          <p className="mt-1 text-xs text-[#52525B]">
+                            Đang tải danh sách tài khoản ngân hàng...
+                          </p>
+                        )}
+                        {bankAccountsError && (
+                          <div
+                            role="alert"
+                            className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-[#B91C1C]"
+                          >
+                            <span>{bankAccountsError}</span>
+                            <button
+                              type="button"
+                              onClick={() => void loadBankAccountsForPicker()}
+                              className="cursor-pointer font-semibold underline"
+                            >
+                              Thử lại
+                            </button>
+                          </div>
+                        )}
+                        {!loadingBankAccounts &&
+                          !bankAccountsError &&
+                          activeBankCount === 0 && (
+                            <p className="mt-1.5 text-xs text-[#B45309]">
+                              Chưa có tài khoản ngân hàng đang hoạt động.{" "}
+                              <Link
+                                href="/admin/tuition"
+                                className="font-semibold text-[#1D4ED8] underline"
+                              >
+                                Thiết lập tại mục Học phí
+                              </Link>
+                            </p>
+                          )}
                       </div>
                     )}
                   </>
@@ -1306,6 +1526,7 @@ export function ClassRosterPanel({
                     Chọn file .xlsx
                   </label>
                   <input
+                    ref={excelInputRef}
                     id="excel-upload-input"
                     type="file"
                     accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -1391,28 +1612,42 @@ export function ClassRosterPanel({
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
+                  setCurrentPage(1);
+                  setConfirmSuspendEnrollmentId(null);
+                  setConfirmResetUserId(null);
                   setAppliedSearch(searchInput);
                 }}
-                className="relative flex items-center"
+                className="flex items-center gap-2"
               >
-                <Search className="pointer-events-none absolute left-3 h-4 w-4 text-[#52525B]" />
-                <label htmlFor="roster-search" className="sr-only">
-                  Tìm học sinh
-                </label>
-                <input
-                  id="roster-search"
-                  type="search"
-                  value={searchInput}
-                  onChange={(e) => {
-                    const next = e.target.value;
-                    setSearchInput(next);
-                    if (next === "") {
-                      setAppliedSearch("");
-                    }
-                  }}
-                  placeholder="Tìm tên, SĐT, trường/lớp..."
-                  className="min-h-[44px] w-60 rounded-lg border border-[#E4E3DD] bg-white pl-9 pr-3 py-2 text-sm text-[#18181B] placeholder:text-[#52525B]/70"
-                />
+                <div className="relative flex items-center">
+                  <Search className="pointer-events-none absolute left-3 h-4 w-4 text-[#52525B]" />
+                  <label htmlFor="roster-search" className="sr-only">
+                    Tìm học sinh
+                  </label>
+                  <input
+                    id="roster-search"
+                    type="search"
+                    value={searchInput}
+                    onChange={(e) => {
+                      const next = e.target.value;
+                      setSearchInput(next);
+                      if (next === "") {
+                        setCurrentPage(1);
+                        setConfirmSuspendEnrollmentId(null);
+                        setConfirmResetUserId(null);
+                        setAppliedSearch("");
+                      }
+                    }}
+                    placeholder="Tìm tên, SĐT, trường/lớp..."
+                    className="min-h-[44px] w-56 sm:w-60 rounded-lg border border-[#E4E3DD] bg-white pl-9 pr-3 py-2 text-sm text-[#18181B] placeholder:text-[#71717A]"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  className="inline-flex min-h-[44px] shrink-0 cursor-pointer items-center rounded-lg border border-[#E4E3DD] bg-[#F8F7F4] px-3.5 py-2 text-sm font-medium text-[#18181B] hover:bg-[#F2F0EA]"
+                >
+                  Tìm
+                </button>
               </form>
 
               <div>
@@ -1422,9 +1657,13 @@ export function ClassRosterPanel({
                 <select
                   id="roster-status-filter"
                   value={statusFilter}
-                  onChange={(e) =>
-                    setStatusFilter(e.target.value as "" | EnrollmentStatus)
-                  }
+                  onChange={(e) => {
+                    setCurrentPage(1);
+                    setConfirmSuspendEnrollmentId(null);
+                    setConfirmResetUserId(null);
+                    setAppliedSearch(searchInput);
+                    setStatusFilter(e.target.value as "" | EnrollmentStatus);
+                  }}
                   className="min-h-[44px] rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm text-[#18181B]"
                 >
                   <option value="">Tất cả trạng thái</option>
@@ -1484,9 +1723,11 @@ export function ClassRosterPanel({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#E4E3DD]">
-                  {enrollments.map((item) => {
+                  {pagination.items.map((item) => {
                     const isConfirmingReset =
                       confirmResetUserId === item.userId;
+                    const isConfirmingSuspend =
+                      confirmSuspendEnrollmentId === item.id;
                     const isEditingManualAccess =
                       manualAccessEnrollmentId === item.id;
                     const hasActiveManualAccess =
@@ -1525,7 +1766,7 @@ export function ClassRosterPanel({
                                   setParentPhoneDraft(e.target.value)
                                 }
                                 placeholder="SĐT phụ huynh"
-                                className="min-h-[36px] w-32 rounded border border-[#E4E3DD] bg-white px-2 font-mono text-xs text-[#18181B]"
+                                className="min-h-[44px] w-32 rounded border border-[#E4E3DD] bg-white px-2 font-mono text-xs text-[#18181B] sm:min-h-[36px]"
                               />
                               <button
                                 type="button"
@@ -1533,14 +1774,14 @@ export function ClassRosterPanel({
                                 onClick={() =>
                                   void handleSaveParentPhone(item.id)
                                 }
-                                className="min-h-[36px] rounded bg-[#1D4ED8] px-2 text-xs font-medium text-white hover:bg-[#1E40AF] disabled:opacity-50"
+                                className="min-h-[44px] rounded bg-[#1D4ED8] px-2 text-xs font-medium text-white hover:bg-[#1E40AF] disabled:opacity-50 sm:min-h-[36px]"
                               >
                                 Lưu
                               </button>
                               <button
                                 type="button"
                                 onClick={() => setEditingParentPhoneId(null)}
-                                className="min-h-[36px] px-1.5 text-xs text-[#52525B]"
+                                className="min-h-[44px] px-1.5 text-xs text-[#52525B] sm:min-h-[36px]"
                               >
                                 Hủy
                               </button>
@@ -1611,19 +1852,49 @@ export function ClassRosterPanel({
                             )}
 
                             {item.status !== EnrollmentStatus.SUSPENDED ? (
-                              <button
-                                type="button"
-                                disabled={rowBusy}
-                                onClick={() =>
-                                  handleUpdateEnrollmentStatus(
-                                    item.id,
-                                    EnrollmentStatus.SUSPENDED
-                                  )
-                                }
-                                className="inline-flex min-h-[44px] sm:min-h-[36px] cursor-pointer items-center rounded-md border border-[#E4E3DD] bg-white px-2.5 py-1 text-xs font-medium text-[#B91C1C] hover:bg-[#FEF2F2] disabled:opacity-60"
-                              >
-                                Tạm khóa
-                              </button>
+                              isConfirmingSuspend ? (
+                                <div className="inline-flex items-center gap-2 rounded-md border border-[#FECACA] bg-[#FEF2F2] px-2 py-1">
+                                  <span className="text-xs font-medium text-[#B91C1C]">
+                                    Tạm khóa?
+                                  </span>
+                                  <button
+                                    type="button"
+                                    disabled={rowBusy}
+                                    onClick={() => {
+                                      setConfirmSuspendEnrollmentId(null);
+                                      void handleUpdateEnrollmentStatus(
+                                        item.id,
+                                        EnrollmentStatus.SUSPENDED
+                                      );
+                                    }}
+                                    className="min-h-[44px] sm:min-h-[36px] cursor-pointer rounded bg-[#B91C1C] px-2.5 py-1 text-xs font-medium text-white hover:bg-[#991B1B] disabled:opacity-60"
+                                  >
+                                    Xác nhận
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={rowBusy}
+                                    onClick={() =>
+                                      setConfirmSuspendEnrollmentId(null)
+                                    }
+                                    className="min-h-[44px] sm:min-h-[36px] cursor-pointer rounded px-2 py-1 text-xs font-medium text-[#52525B] hover:text-[#18181B]"
+                                  >
+                                    Hủy
+                                  </button>
+                                </div>
+                              ) : (
+                                <button
+                                  type="button"
+                                  disabled={rowBusy}
+                                  onClick={() => {
+                                    setConfirmResetUserId(null);
+                                    setConfirmSuspendEnrollmentId(item.id);
+                                  }}
+                                  className="inline-flex min-h-[44px] sm:min-h-[36px] cursor-pointer items-center rounded-md border border-[#E4E3DD] bg-white px-2.5 py-1 text-xs font-medium text-[#B91C1C] hover:bg-[#FEF2F2] disabled:opacity-60"
+                                >
+                                  Tạm khóa
+                                </button>
+                              )
                             ) : (
                               <button
                                 type="button"
@@ -1657,13 +1928,16 @@ export function ClassRosterPanel({
                                     type="button"
                                     disabled={rowBusy || !manualAccessDateInput}
                                     onClick={() => {
-                                      const dt = new Date(
-                                        `${manualAccessDateInput}T23:59:59+07:00`
+                                      const iso = parseVnDateInputToEndOfDayIso(
+                                        manualAccessDateInput
                                       );
-                                      void handleSaveManualAccess(
-                                        item.id,
-                                        dt.toISOString()
-                                      );
+                                      if (!iso) {
+                                        setErrorMessage(
+                                          "Ngày hết hạn mở tạm không hợp lệ."
+                                        );
+                                        return;
+                                      }
+                                      void handleSaveManualAccess(item.id, iso);
                                     }}
                                     className="min-h-[44px] cursor-pointer rounded bg-[#1D4ED8] px-2.5 py-1 text-xs font-medium text-white hover:bg-[#1E40AF] disabled:opacity-50 sm:min-h-[36px]"
                                   >
@@ -1700,12 +1974,11 @@ export function ClassRosterPanel({
                                   disabled={rowBusy}
                                   onClick={() => {
                                     const defaultDate = item.manualAccessUntil
-                                      ? item.manualAccessUntil.slice(0, 10)
-                                      : new Date(
-                                          Date.now() + 7 * 86_400_000
+                                      ? formatIsoToVnDateInput(
+                                          item.manualAccessUntil,
+                                          7
                                         )
-                                          .toISOString()
-                                          .slice(0, 10);
+                                      : getVnDateInputValue(7);
                                     setManualAccessDateInput(defaultDate);
                                     setManualAccessEnrollmentId(item.id);
                                   }}
@@ -1747,9 +2020,10 @@ export function ClassRosterPanel({
                               <button
                                 type="button"
                                 disabled={rowBusy}
-                                onClick={() =>
-                                  setConfirmResetUserId(item.userId)
-                                }
+                                onClick={() => {
+                                  setConfirmSuspendEnrollmentId(null);
+                                  setConfirmResetUserId(item.userId);
+                                }}
                                 aria-label={`Đặt lại mật khẩu cho ${item.student.fullName}`}
                                 className="inline-flex min-h-[44px] sm:min-h-[36px] cursor-pointer items-center gap-1.5 rounded-md border border-[#E4E3DD] bg-white px-2.5 py-1 text-xs font-medium text-[#18181B] hover:bg-[#F2F0EA] disabled:opacity-60"
                               >
@@ -1766,6 +2040,49 @@ export function ClassRosterPanel({
               </table>
             )}
           </div>
+
+          {!loadingRoster && pagination.totalItems > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#E4E3DD] bg-[#F8F7F4]/60 px-5 py-3 text-xs text-[#52525B]">
+              <p className="tabular-nums">
+                Hiển thị {pagination.startIndex + 1}–{pagination.endIndex} /{" "}
+                {pagination.totalItems} học sinh
+              </p>
+              {pagination.totalPages > 1 && (
+                <nav
+                  aria-label="Phân trang danh sách học sinh"
+                  className="flex flex-wrap items-center gap-1.5"
+                >
+                  <button
+                    type="button"
+                    disabled={pagination.currentPage <= 1}
+                    onClick={() =>
+                      setCurrentPage((p) => Math.max(1, p - 1))
+                    }
+                    className="inline-flex min-h-[44px] sm:min-h-[34px] cursor-pointer items-center gap-1 rounded-md border border-[#E4E3DD] bg-white px-2.5 py-1 font-medium text-[#18181B] hover:bg-[#F2F0EA] disabled:cursor-not-allowed disabled:opacity-45"
+                  >
+                    <ChevronLeft className="h-3.5 w-3.5" />
+                    <span>Trang trước</span>
+                  </button>
+                  <span className="tabular-nums px-2 font-medium text-[#18181B]">
+                    Trang {pagination.currentPage} / {pagination.totalPages}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={pagination.currentPage >= pagination.totalPages}
+                    onClick={() =>
+                      setCurrentPage((p) =>
+                        Math.min(pagination.totalPages, p + 1)
+                      )
+                    }
+                    className="inline-flex min-h-[44px] sm:min-h-[34px] cursor-pointer items-center gap-1 rounded-md border border-[#E4E3DD] bg-white px-2.5 py-1 font-medium text-[#18181B] hover:bg-[#F2F0EA] disabled:cursor-not-allowed disabled:opacity-45"
+                  >
+                    <span>Trang sau</span>
+                    <ChevronRight className="h-3.5 w-3.5" />
+                  </button>
+                </nav>
+              )}
+            </div>
+          )}
         </section>
       )}
     </div>

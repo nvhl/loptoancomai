@@ -2,9 +2,13 @@ import { describe, expect, it } from "vitest";
 import {
   applyOptimisticGradingCounts,
   applyOptimisticSubmissionGrade,
+  areGradingInputsDirty,
   buildInitialPart4Inputs,
+  findNextSubmissionAttemptId,
   findNextWaitingAttemptId,
   formatExamScore,
+  getPageForAttemptId,
+  paginateSubmissions,
   shouldIgnoreViewerShortcut,
   validatePart4ScoreInputs,
   type TeacherSubmissionDetailClientDto,
@@ -290,6 +294,102 @@ describe("teacher essay grading pure helpers", () => {
           "SUBMITTED"
         )
       ).toEqual({ waitingEssay: 0, graded: 2, total: 2 });
+    });
+  });
+
+  describe("findNextSubmissionAttemptId, areGradingInputsDirty & pagination helpers", () => {
+    it("advances across WAITING_ESSAY, ALL (prioritizing WAITING_ESSAY then sequential), and GRADED queues", () => {
+      const mixed = [
+        { attemptId: "w1", status: "WAITING_ESSAY" as const },
+        { attemptId: "s1", status: "SUBMITTED" as const },
+        { attemptId: "g1", status: "GRADED" as const },
+      ];
+      expect(findNextSubmissionAttemptId(mixed, "w1", "WAITING_ESSAY")).toBeNull();
+      expect(findNextSubmissionAttemptId(mixed, "w1", "ALL")).toBe("s1");
+      expect(findNextSubmissionAttemptId(mixed, "s1", "ALL")).toBe("w1");
+      expect(findNextSubmissionAttemptId(mixed, "g1", "ALL")).toBe("w1");
+
+      const noWaiting = [
+        { attemptId: "s1", status: "SUBMITTED" as const },
+        { attemptId: "s2", status: "SUBMITTED" as const },
+        { attemptId: "g1", status: "GRADED" as const },
+      ];
+      expect(findNextSubmissionAttemptId(noWaiting, "s1", "ALL")).toBe("s2");
+      expect(findNextSubmissionAttemptId(noWaiting, "s2", "ALL")).toBe("g1");
+      expect(findNextSubmissionAttemptId(noWaiting, "g1", "ALL")).toBeNull();
+      expect(findNextSubmissionAttemptId(noWaiting, "s1", "GRADED")).toBe("s2");
+      expect(findNextSubmissionAttemptId(noWaiting, "g1", "GRADED")).toBeNull();
+      expect(findNextSubmissionAttemptId([], "s1", "ALL")).toBeNull();
+    });
+
+    it("detects dirty Part IV scores and teacherComment while ignoring open attempts", () => {
+      const baseDetail: TeacherSubmissionDetailClientDto = {
+        attemptId: "a1",
+        examId: "e1",
+        examTitle: "Đề 1",
+        status: "WAITING_ESSAY",
+        student: { id: "s1", fullName: "HS A", phone: null, schoolGrade: null },
+        classGroup: null,
+        startedAt: "2026-12-01T00:00:00.000Z",
+        submittedAt: "2026-12-01T00:30:00.000Z",
+        mcqLockedAt: null,
+        autoScore: 7,
+        maxAutoScore: 7,
+        essayScore: null,
+        maxEssayScore: 3,
+        totalScore: null,
+        totalMaxScore: 10,
+        tabSwitchCount: 0,
+        hasPart4: true,
+        part4Questions: [
+          { questionNumber: 1, maxScore: 2 },
+          { questionNumber: 2, maxScore: 1 },
+        ],
+        essayScores: { "1": 1.5 },
+        teacherComment: "Khá tốt",
+        essayPhotoKeys: [],
+        essayPhotoUrls: [],
+      };
+
+      expect(
+        areGradingInputsDirty(baseDetail, { "1": "1.5", "2": "" }, "Khá tốt")
+      ).toBe(false);
+      expect(
+        areGradingInputsDirty(baseDetail, { "1": "1.75", "2": "" }, "Khá tốt")
+      ).toBe(true);
+      expect(
+        areGradingInputsDirty(baseDetail, { "1": "1.5", "2": "" }, "Khá tốt!")
+      ).toBe(true);
+      expect(
+        areGradingInputsDirty(
+          { ...baseDetail, status: "IN_PROGRESS" },
+          { "1": "2", "2": "1" },
+          "Thay đổi"
+        )
+      ).toBe(false);
+      expect(areGradingInputsDirty(null, { "1": "1" }, "abc")).toBe(false);
+    });
+
+    it("paginates submission queues cleanly and resolves attempt page index", () => {
+      const items = Array.from({ length: 45 }, (_, idx) => ({
+        attemptId: `a${idx + 1}`,
+      }));
+
+      const page1 = paginateSubmissions(items, 1, 20);
+      expect(page1.totalPages).toBe(3);
+      expect(page1.currentPage).toBe(1);
+      expect(page1.items).toHaveLength(20);
+      expect(page1.items[0]?.attemptId).toBe("a1");
+
+      const page3 = paginateSubmissions(items, 99, 20);
+      expect(page3.currentPage).toBe(3);
+      expect(page3.items).toHaveLength(5);
+      expect(page3.items[0]?.attemptId).toBe("a41");
+
+      expect(getPageForAttemptId(items, "a1", 20)).toBe(1);
+      expect(getPageForAttemptId(items, "a21", 20)).toBe(2);
+      expect(getPageForAttemptId(items, "a45", 20)).toBe(3);
+      expect(getPageForAttemptId(items, "missing", 20)).toBe(1);
     });
   });
 });

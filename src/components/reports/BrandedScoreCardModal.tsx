@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toPng } from "html-to-image";
 import { Award, Download, Loader2, X } from "lucide-react";
 
@@ -28,9 +28,35 @@ export function BrandedScoreCardModal({
   onClose: () => void;
 }) {
   const cardRef = useRef<HTMLDivElement | null>(null);
+  const closeBtnRef = useRef<HTMLButtonElement | null>(null);
   const exportingRef = useRef(false);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
   const [exporting, setExporting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [isZaloWebView, setIsZaloWebView] = useState(false);
+  const [exportedImageUrl, setExportedImageUrl] = useState<string | null>(null);
+
+  useEffect(() => {
+    setIsZaloWebView(/Zalo/i.test(navigator.userAgent));
+  }, []);
+
+  useEffect(() => {
+    setExportedImageUrl(null);
+    setError(null);
+    if (!payload) return;
+
+    closeBtnRef.current?.focus();
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        onCloseRef.current();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [payload]);
 
   if (!payload) return null;
 
@@ -56,6 +82,7 @@ export function BrandedScoreCardModal({
         cacheBust: true,
         backgroundColor: "#F8F7F4",
       });
+      setExportedImageUrl(dataUrl);
       const safeName = `${payload.studentName}-${payload.examTitle}`
         .normalize("NFD")
         .replace(/[\u0300-\u036f]/g, "")
@@ -78,14 +105,19 @@ export function BrandedScoreCardModal({
       role="dialog"
       aria-modal="true"
       aria-label="Xuất phiếu điểm gửi Zalo"
+      onClick={onClose}
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
     >
-      <div className="max-h-[92vh] w-full max-w-md overflow-y-auto rounded-2xl border border-[#E4E3DD] bg-white p-5 shadow-xl">
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="max-h-[92vh] w-full max-w-md overflow-y-auto rounded-2xl border border-[#E4E3DD] bg-white p-5 shadow-xl"
+      >
         <div className="mb-4 flex items-center justify-between">
           <h3 className="text-base font-bold text-[#18181B]">
             Phiếu Báo Điểm (Ảnh Zalo)
           </h3>
           <button
+            ref={closeBtnRef}
             type="button"
             onClick={onClose}
             className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-[#E4E3DD] text-[#52525B] hover:bg-[#F8F7F4] sm:min-h-[36px] sm:min-w-[36px]"
@@ -183,8 +215,31 @@ export function BrandedScoreCardModal({
         </div>
 
         {error && (
-          <p className="mt-3 rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-3 py-2 text-xs text-[#B91C1C]">
+          <p
+            role="alert"
+            className="mt-3 rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-3 py-2 text-xs text-[#B91C1C]"
+          >
             {error}
+          </p>
+        )}
+
+        {isZaloWebView && exportedImageUrl && (
+          <div className="mt-3 space-y-2 rounded-xl border border-[#FDE68A] bg-[#FFFBEB] p-3">
+            <p className="text-xs font-medium text-[#92400E]">
+              Nếu Zalo không tự lưu file tải về, hãy nhấn giữ vào ảnh bên dưới để Lưu ảnh hoặc gửi trực tiếp:
+            </p>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={exportedImageUrl}
+              alt="Ảnh phiếu điểm PNG đã xuất"
+              className="mx-auto max-h-60 w-auto rounded-lg border border-[#E4E3DD] bg-white object-contain"
+            />
+          </div>
+        )}
+
+        {isZaloWebView && !exportedImageUrl && (
+          <p className="mt-3 rounded-xl border border-[#FDE68A] bg-[#FFFBEB] px-3 py-2 text-xs text-[#92400E]">
+            Đang mở trong Zalo: sau khi bấm Tải ảnh, bạn có thể nhấn giữ ảnh xem trước để lưu trực tiếp về máy.
           </p>
         )}
 

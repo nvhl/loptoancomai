@@ -1,33 +1,9 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
+import { sanitizeNextPath } from "@/modules/auth/guards";
 import { TENANT_COOKIE_NAME } from "@/modules/tenant/resolve";
 
 const TENANT_COOKIE_MAX_AGE_SECONDS = 30 * 24 * 60 * 60;
-
-function sanitizeNextPath(rawNext: string | null): string {
-  if (!rawNext) {
-    return "/";
-  }
-
-  if (
-    !rawNext.startsWith("/") ||
-    rawNext.startsWith("//") ||
-    rawNext.includes("\\") ||
-    /[\r\n\0]/.test(rawNext)
-  ) {
-    return "/";
-  }
-
-  try {
-    const parsed = new URL(rawNext, "http://placeholder.local");
-    if (parsed.origin !== "http://placeholder.local") {
-      return "/";
-    }
-    return rawNext;
-  } catch {
-    return "/";
-  }
-}
 
 function resolveRequestOrigin(request: Request): string {
   const requestUrl = new URL(request.url);
@@ -65,7 +41,10 @@ export async function GET(
   const { slug: rawSlug } = await context.params;
   const normalizedSlug = rawSlug.trim().toLowerCase();
   const requestUrl = new URL(request.url);
-  const safeNext = sanitizeNextPath(requestUrl.searchParams.get("next"));
+  const safeNext =
+    sanitizeNextPath(requestUrl.searchParams.get("next"), {
+      allowAuthPaths: true,
+    }) ?? "/";
   const origin = resolveRequestOrigin(request);
   const isSecure =
     process.env.NODE_ENV === "production" && origin.startsWith("https://");
