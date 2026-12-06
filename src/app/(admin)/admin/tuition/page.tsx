@@ -1,4 +1,3 @@
-import { InvoiceStatus } from "@prisma/client";
 import { db } from "@/lib/db";
 import { listTeacherCourses } from "@/modules/courses/service";
 import { requireActiveTenantShell } from "@/modules/tenant/context";
@@ -26,7 +25,7 @@ export default async function AdminTuitionPage() {
     listBillingCycles(db, { tenantId: tenant.id }),
     listTeacherTuitionInvoices(db, {
       tenantId: tenant.id,
-      status: InvoiceStatus.PENDING_REVIEW,
+      status: "ALL",
     }),
   ]);
 

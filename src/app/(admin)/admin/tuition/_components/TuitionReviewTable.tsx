@@ -93,7 +93,7 @@ export function TuitionReviewTable({
   onFiltersChange,
   onRefresh,
 }: TuitionReviewTableProps) {
-  const [viewMode, setViewMode] = useState<"cards" | "table">("cards");
+  const [viewMode, setViewMode] = useState<"cards" | "table">("table");
   const [searchDraft, setSearchDraft] = useState(filters.search);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [busyKey, setBusyKey] = useState<string | null>(null);
@@ -709,10 +709,10 @@ export function TuitionReviewTable({
               }
               className="min-h-[44px] w-full min-w-0 max-w-full rounded-lg border border-[#C2CDD9] bg-white px-3 py-2 text-sm text-[#0F172A] sm:min-h-[38px]"
             >
+              <option value="ALL">Tất cả trạng thái</option>
               <option value={InvoiceStatus.PENDING_REVIEW}>
                 Chờ duyệt minh chứng (Vàng)
               </option>
-              <option value="ALL">Tất cả trạng thái</option>
               <option value="DEBT">Đang nợ / Ghi nợ học phí</option>
               <option value={InvoiceStatus.UNPAID}>
                 Chưa thanh toán (Trắng)
@@ -789,18 +789,6 @@ export function TuitionReviewTable({
             <div className="grid w-full grid-cols-2 gap-1 rounded-lg bg-[#E5EBF3] p-1 sm:inline-flex sm:w-auto">
               <button
                 type="button"
-                onClick={() => setViewMode("cards")}
-                className={`inline-flex min-h-[44px] cursor-pointer items-center justify-center gap-1.5 rounded-md px-2.5 py-1 text-xs transition-all sm:min-h-[32px] ${
-                  viewMode === "cards"
-                    ? "bg-white font-semibold text-[#0F172A] shadow-xs"
-                    : "font-medium text-[#475569] hover:text-[#0F172A]"
-                }`}
-              >
-                <LayoutGrid className="h-3.5 w-3.5" />
-                <span>Thẻ màu</span>
-              </button>
-              <button
-                type="button"
                 onClick={() => setViewMode("table")}
                 className={`inline-flex min-h-[44px] cursor-pointer items-center justify-center gap-1.5 rounded-md px-2.5 py-1 text-xs transition-all sm:min-h-[32px] ${
                   viewMode === "table"
@@ -810,6 +798,18 @@ export function TuitionReviewTable({
               >
                 <Table2 className="h-3.5 w-3.5" />
                 <span>Bảng duyệt</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode("cards")}
+                className={`inline-flex min-h-[44px] cursor-pointer items-center justify-center gap-1.5 rounded-md px-2.5 py-1 text-xs transition-all sm:min-h-[32px] ${
+                  viewMode === "cards"
+                    ? "bg-white font-semibold text-[#0F172A] shadow-xs"
+                    : "font-medium text-[#475569] hover:text-[#0F172A]"
+                }`}
+              >
+                <LayoutGrid className="h-3.5 w-3.5" />
+                <span>Thẻ màu</span>
               </button>
             </div>
           </div>

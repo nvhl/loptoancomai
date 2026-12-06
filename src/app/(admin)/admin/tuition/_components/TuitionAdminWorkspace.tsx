@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { InvoiceStatus } from "@prisma/client";
 import { Building2, CalendarDays, ClipboardCheck, RotateCw } from "lucide-react";
 import { BankAccountsPanel } from "./BankAccountsPanel";
 import { BillingCyclesPanel } from "./BillingCyclesPanel";
@@ -49,7 +48,7 @@ export function TuitionAdminWorkspace({
     classGroupId: "",
     billingCycleId: "",
     billingMode: "",
-    status: InvoiceStatus.PENDING_REVIEW,
+    status: "ALL",
     search: "",
   });
 
