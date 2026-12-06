@@ -16,6 +16,7 @@ export type PaywallReason =
   | "MANUAL_ACCESS"
   | "SETTLED_ALL"
   | "WITHIN_GRACE"
+  | "DEFERRED_DEBT"
   | "FIRST_PAYMENT_REQUIRED"
   | "ONE_TIME_UNPAID"
   | "MONTHLY_PAST_DUE";
@@ -33,6 +34,25 @@ export interface PaywallInvoiceSnapshot {
   billingCycleId?: string | null;
   dueDate: Date | null;
   graceDays: number;
+  isDeferred?: boolean;
+  debtDueDate?: Date | null;
+}
+
+/**
+ * Determine whether an unsettled invoice is currently covered by a teacher-granted
+ * debt deferral (`isDeferred = true`, optionally bounded by `debtDueDate`).
+ */
+export function isInvoiceDeferredCurrently(
+  inv: { isDeferred?: boolean; debtDueDate?: Date | null },
+  now: Date = new Date()
+): boolean {
+  if (!inv.isDeferred) {
+    return false;
+  }
+  if (!inv.debtDueDate) {
+    return true;
+  }
+  return now.getTime() <= inv.debtDueDate.getTime();
 }
 
 /**
@@ -115,11 +135,41 @@ export function evaluateClassPaywallFromRecords(input: {
 
   // MONTHLY mode
   if (settledInvoices.length === 0) {
-    if (unsettledInvoices.length > 0 || input.hasAnyBillingCycles) {
+    if (unsettledInvoices.length > 0) {
+      const allUnsettledDeferred = unsettledInvoices.every((inv) =>
+        isInvoiceDeferredCurrently(inv, now)
+      );
+      if (allUnsettledDeferred) {
+        let nearestDeferredDue: Date | null = null;
+        for (const inv of unsettledInvoices) {
+          if (
+            inv.debtDueDate &&
+            (nearestDeferredDue === null ||
+              inv.debtDueDate.getTime() < nearestDeferredDue.getTime())
+          ) {
+            nearestDeferredDue = inv.debtDueDate;
+          }
+        }
+        return {
+          unlocked: true,
+          reason: "DEFERRED_DEBT",
+          overdueInvoiceId: null,
+          graceEndsAt: nearestDeferredDue,
+        };
+      }
       return {
         unlocked: false,
         reason: "FIRST_PAYMENT_REQUIRED",
         overdueInvoiceId: unsettledInvoices[0]?.id ?? null,
+        graceEndsAt: null,
+      };
+    }
+
+    if (input.hasAnyBillingCycles) {
+      return {
+        unlocked: false,
+        reason: "FIRST_PAYMENT_REQUIRED",
+        overdueInvoiceId: null,
         graceEndsAt: null,
       };
     }
@@ -143,26 +193,57 @@ export function evaluateClassPaywallFromRecords(input: {
 
   let earliestOverdue: { id: string; graceEndsAt: Date } | null = null;
   let nearestGraceEndsAt: Date | null = null;
+  let hasActiveDeferredDebt = false;
 
   for (const inv of unsettledInvoices) {
-    if (inv.dueDate === null) {
+    if (isInvoiceDeferredCurrently(inv, now)) {
+      hasActiveDeferredDebt = true;
+      if (
+        inv.debtDueDate &&
+        (nearestGraceEndsAt === null ||
+          inv.debtDueDate.getTime() < nearestGraceEndsAt.getTime())
+      ) {
+        nearestGraceEndsAt = inv.debtDueDate;
+      }
       continue;
     }
-    const graceDays = Number.isInteger(inv.graceDays) && inv.graceDays >= 0 ? inv.graceDays : 5;
-    const graceEndsAt = new Date(inv.dueDate.getTime() + graceDays * MS_PER_DAY);
 
-    if (now.getTime() > graceEndsAt.getTime()) {
+    if (inv.dueDate === null) {
+      if (inv.isDeferred && inv.debtDueDate && now.getTime() > inv.debtDueDate.getTime()) {
+        if (
+          earliestOverdue === null ||
+          inv.debtDueDate.getTime() < earliestOverdue.graceEndsAt.getTime()
+        ) {
+          earliestOverdue = { id: inv.id, graceEndsAt: inv.debtDueDate };
+        }
+      }
+      continue;
+    }
+
+    const graceDays =
+      Number.isInteger(inv.graceDays) && inv.graceDays >= 0 ? inv.graceDays : 5;
+    const baseGraceEndsAt = new Date(
+      inv.dueDate.getTime() + graceDays * MS_PER_DAY
+    );
+    const effectiveDeadline =
+      inv.isDeferred &&
+      inv.debtDueDate &&
+      inv.debtDueDate.getTime() > baseGraceEndsAt.getTime()
+        ? inv.debtDueDate
+        : baseGraceEndsAt;
+
+    if (now.getTime() > effectiveDeadline.getTime()) {
       if (
         earliestOverdue === null ||
-        graceEndsAt.getTime() < earliestOverdue.graceEndsAt.getTime()
+        effectiveDeadline.getTime() < earliestOverdue.graceEndsAt.getTime()
       ) {
-        earliestOverdue = { id: inv.id, graceEndsAt };
+        earliestOverdue = { id: inv.id, graceEndsAt: effectiveDeadline };
       }
     } else if (
       nearestGraceEndsAt === null ||
-      graceEndsAt.getTime() < nearestGraceEndsAt.getTime()
+      effectiveDeadline.getTime() < nearestGraceEndsAt.getTime()
     ) {
-      nearestGraceEndsAt = graceEndsAt;
+      nearestGraceEndsAt = effectiveDeadline;
     }
   }
 
@@ -177,7 +258,7 @@ export function evaluateClassPaywallFromRecords(input: {
 
   return {
     unlocked: true,
-    reason: "WITHIN_GRACE",
+    reason: hasActiveDeferredDebt ? "DEFERRED_DEBT" : "WITHIN_GRACE",
     overdueInvoiceId: null,
     graceEndsAt: nearestGraceEndsAt,
   };
@@ -251,6 +332,8 @@ export async function getStudentClassPaywallState(
         id: true,
         status: true,
         billingCycleId: true,
+        isDeferred: true,
+        debtDueDate: true,
         billingCycle: {
           select: {
             dueDate: true,
@@ -294,6 +377,8 @@ export async function getStudentClassPaywallState(
       billingCycleId: inv.billingCycleId,
       dueDate: inv.billingCycle?.dueDate ?? null,
       graceDays: inv.billingCycle?.graceDays ?? 5,
+      isDeferred: inv.isDeferred,
+      debtDueDate: inv.debtDueDate,
     })),
     now,
   });

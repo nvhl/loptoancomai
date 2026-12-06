@@ -17,6 +17,7 @@ import {
   type TuitionDbClient,
   getVnPeriodMonth,
   normalizePinnedHistoryFromDb,
+  pinBankAccountForBatch,
   pinBankAccountForInvoice,
 } from "./bank-routing";
 import {
@@ -106,12 +107,32 @@ export interface BillingCycleSummaryDto {
   };
 }
 
+export interface TuitionPaymentBatchSummaryDto {
+  id: string;
+  transferCode: string;
+  totalAmount: number;
+  status: InvoiceStatus;
+  invoiceCount: number;
+  invoiceIds: string[];
+  itemLabels: string[];
+  receiptImageKey: string | null;
+  receiptImageUrl: string | null;
+  rejectReason: string | null;
+}
+
 export interface TeacherTuitionInvoiceDto extends TuitionStatusBreakdown {
   id: string;
   tenantId: string;
   transferCode: string;
   amount: number;
+  paidAmount: number;
+  remainingAmount: number;
   status: InvoiceStatus;
+  isDeferred: boolean;
+  debtDueDate: Date | null;
+  debtNote: string | null;
+  paymentBatchId: string | null;
+  paymentBatch: TuitionPaymentBatchSummaryDto | null;
   receiptImageKey: string | null;
   receiptImageUrl: string | null;
   rejectReason: string | null;
@@ -157,15 +178,25 @@ export interface TeacherTuitionInvoiceSummary {
   pendingReview: number;
   approved: number;
   rejected: number;
+  debtCount: number;
+  deferredCount: number;
   totalAmountExpected: number;
   totalAmountConfirmed: number;
+  totalDebtAmount: number;
 }
 
 export interface StudentTuitionInvoiceDto extends TuitionStatusBreakdown {
   id: string;
   transferCode: string;
   amount: number;
+  paidAmount: number;
+  remainingAmount: number;
   status: InvoiceStatus;
+  isDeferred: boolean;
+  debtDueDate: Date | null;
+  debtNote: string | null;
+  paymentBatchId: string | null;
+  paymentBatch: TuitionPaymentBatchSummaryDto | null;
   receiptImageKey: string | null;
   receiptImageUrl: string | null;
   rejectReason: string | null;
@@ -202,6 +233,8 @@ export interface StudentInvoiceQrResult {
     id: string;
     transferCode: string;
     amount: number;
+    paidAmount: number;
+    remainingAmount: number;
     status: InvoiceStatus;
     classGroupName: string;
     courseTitle: string;
@@ -213,6 +246,42 @@ export interface StudentInvoiceQrResult {
   pinnedHistory: PinnedBankHistoryEntry[];
   vietQrPayload: string;
   qrDataUrl: string;
+}
+
+export interface StudentBatchQrResult {
+  batch: {
+    id: string;
+    transferCode: string;
+    totalAmount: number;
+    status: InvoiceStatus;
+    invoices: Array<{
+      id: string;
+      transferCode: string;
+      amount: number;
+      paidAmount: number;
+      remainingAmount: number;
+      title: string;
+      classGroupName: string;
+      courseTitle: string;
+      periodMonth: string | null;
+    }>;
+  };
+  bankAccount: BankAccountRecord;
+  qrPinnedAt: Date;
+  pinnedHistory: PinnedBankHistoryEntry[];
+  vietQrPayload: string;
+  qrDataUrl: string;
+}
+
+export function computeRemainingAmount(
+  amount: number,
+  paidAmount: number,
+  status: InvoiceStatus
+): number {
+  if (SETTLED_INVOICE_STATUSES.has(status)) {
+    return 0;
+  }
+  return Math.max(0, amount - Math.max(0, paidAmount));
 }
 
 /**
@@ -386,8 +455,10 @@ async function createInvoiceWithUniqueTransferCode(
     classGroupId: string;
     billingCycleId: string | null;
     amount: number;
+    adjustmentNote?: string | null;
   }
 ) {
+  const isFreeOverride = data.amount === 0;
   for (let attempt = 0; attempt < 4; attempt++) {
     const transferCode = await generateUniqueTransferCode(tx);
     try {
@@ -399,7 +470,10 @@ async function createInvoiceWithUniqueTransferCode(
           billingCycleId: data.billingCycleId,
           transferCode,
           amount: data.amount,
-          status: InvoiceStatus.UNPAID,
+          paidAmount: 0,
+          status: isFreeOverride ? InvoiceStatus.WAIVED : InvoiceStatus.UNPAID,
+          approvedAt: isFreeOverride ? new Date() : null,
+          adjustmentNote: data.adjustmentNote ?? null,
           bankAccountId: null,
         },
         select: {
@@ -432,6 +506,67 @@ async function createInvoiceWithUniqueTransferCode(
     "TRANSFER_CODE_CONFLICT",
     409
   );
+}
+
+async function generateUniqueBatchTransferCode(
+  tx: Prisma.TransactionClient
+): Promise<string> {
+  for (let attempt = 0; attempt < 16; attempt++) {
+    const suffix = generateTransferCodeCandidate().replace(/^HP\s*/i, "");
+    const candidate = `HP GOP ${suffix}`.slice(0, 25).trim();
+    const [existingBatch, existingInv] = await Promise.all([
+      tx.tuitionPaymentBatch.findUnique({
+        where: { transferCode: candidate },
+        select: { id: true },
+      }),
+      tx.tuitionInvoice.findUnique({
+        where: { transferCode: candidate },
+        select: { id: true },
+      }),
+    ]);
+    if (!existingBatch && !existingInv) {
+      return candidate;
+    }
+  }
+  throw new TuitionValidationError(
+    "Không thể sinh mã nộp gộp duy nhất. Vui lòng thử lại.",
+    "TRANSFER_CODE_GENERATION_FAILED",
+    500
+  );
+}
+
+async function detachInvoiceFromUnpaidBatch(
+  tx: Prisma.TransactionClient,
+  tenantId: string,
+  invoiceId: string,
+  currentBatchId: string | null
+) {
+  if (!currentBatchId) return;
+  const batch = await tx.tuitionPaymentBatch.findFirst({
+    where: { id: currentBatchId, tenantId },
+    select: { id: true, status: true },
+  });
+  if (!batch) return;
+
+  if (
+    batch.status === InvoiceStatus.UNPAID ||
+    batch.status === InvoiceStatus.REJECTED
+  ) {
+    // Detach ALL invoices from this stale unpaid/rejected batch and delete it
+    await tx.tuitionInvoice.updateMany({
+      where: { tenantId, paymentBatchId: batch.id },
+      data: { paymentBatchId: null },
+    });
+    await tx.tuitionPaymentBatch.deleteMany({
+      where: { id: batch.id, tenantId },
+    });
+  } else {
+    // Only detach this single invoice if batch is already submitted/approved
+    await tx.tuitionInvoice.updateMany({
+      where: { id: invoiceId, tenantId },
+      data: { paymentBatchId: null },
+    });
+  }
 }
 
 async function safeSignReceiptUrl(
@@ -663,17 +798,33 @@ export async function createBillingCycleAndInvoices(
         },
       },
       orderBy: [{ joinedAt: "asc" }],
-      select: { userId: true },
+      select: {
+        userId: true,
+        customTuitionAmount: true,
+        customTuitionNote: true,
+      },
     });
 
     const createdInvoices = [];
     for (const enrollment of activeEnrollments) {
+      const effectiveAmount =
+        enrollment.customTuitionAmount !== null
+          ? enrollment.customTuitionAmount
+          : billingCycle.amount;
+      const effectiveNote =
+        enrollment.customTuitionAmount !== null
+          ? enrollment.customTuitionNote ??
+            (effectiveAmount === 0
+              ? "Miễn học phí (mức riêng)"
+              : "Mức học phí riêng của học sinh")
+          : null;
       const inv = await createInvoiceWithUniqueTransferCode(tx, {
         tenantId,
         userId: enrollment.userId,
         classGroupId: classGroup.id,
         billingCycleId: billingCycle.id,
-        amount: billingCycle.amount,
+        amount: effectiveAmount,
+        adjustmentNote: effectiveNote,
       });
       createdInvoices.push(inv);
     }
@@ -980,6 +1131,8 @@ export async function ensureStudentTuitionInvoices(
       select: {
         classGroupId: true,
         joinedAt: true,
+        customTuitionAmount: true,
+        customTuitionNote: true,
         classGroup: {
           select: {
             id: true,
@@ -1032,13 +1185,24 @@ export async function ensureStudentTuitionInvoices(
       const classInvoices = invoicesByClass.get(group.id) ?? [];
 
       if (group.billingMode === BillingMode.ONE_TIME) {
-        if (classInvoices.length === 0 && group.tuitionAmount > 0) {
+        const effectiveAmount =
+          enrollment.customTuitionAmount !== null
+            ? enrollment.customTuitionAmount
+            : group.tuitionAmount;
+        if (
+          classInvoices.length === 0 &&
+          (effectiveAmount > 0 || enrollment.customTuitionAmount === 0)
+        ) {
           await createInvoiceWithUniqueTransferCode(tx, {
             tenantId,
             userId: student.id,
             classGroupId: group.id,
             billingCycleId: null,
-            amount: group.tuitionAmount,
+            amount: effectiveAmount,
+            adjustmentNote:
+              enrollment.customTuitionAmount !== null
+                ? enrollment.customTuitionNote ?? "Mức học phí riêng của học sinh"
+                : null,
           });
           createdCount += 1;
         }
@@ -1071,12 +1235,20 @@ export async function ensureStudentTuitionInvoices(
           if (lockedCycles.length === 0) {
             continue;
           }
+          const effectiveAmount =
+            enrollment.customTuitionAmount !== null
+              ? enrollment.customTuitionAmount
+              : latestCycle.amount;
           await createInvoiceWithUniqueTransferCode(tx, {
             tenantId,
             userId: student.id,
             classGroupId: group.id,
             billingCycleId: latestCycle.id,
-            amount: latestCycle.amount,
+            amount: effectiveAmount,
+            adjustmentNote:
+              enrollment.customTuitionAmount !== null
+                ? enrollment.customTuitionNote ?? "Mức học phí riêng của học sinh"
+                : null,
           });
           createdCount += 1;
         }
@@ -1123,7 +1295,31 @@ export async function listStudentTuitionInvoices(
         id: true,
         transferCode: true,
         amount: true,
+        paidAmount: true,
         status: true,
+        isDeferred: true,
+        debtDueDate: true,
+        debtNote: true,
+        paymentBatchId: true,
+        paymentBatch: {
+          select: {
+            id: true,
+            transferCode: true,
+            totalAmount: true,
+            status: true,
+            receiptImageKey: true,
+            rejectReason: true,
+            invoices: {
+              where: { tenantId },
+              orderBy: [{ createdAt: "asc" }],
+              select: {
+                id: true,
+                billingCycle: { select: { title: true } },
+                classGroup: { select: { name: true } },
+              },
+            },
+          },
+        },
         receiptImageKey: true,
         rejectReason: true,
         adjustmentNote: true,
@@ -1171,30 +1367,61 @@ export async function listStudentTuitionInvoices(
   ]);
 
   const invoices: StudentTuitionInvoiceDto[] = await Promise.all(
-    rows.map(async (row) => ({
-      id: row.id,
-      transferCode: row.transferCode,
-      amount: row.amount,
-      status: row.status,
-      ...deriveTuitionStatusBreakdown(row.status),
-      receiptImageKey: row.receiptImageKey,
-      receiptImageUrl: await safeSignReceiptUrl(tenantId, row.receiptImageKey),
-      rejectReason: row.rejectReason,
-      adjustmentNote: row.adjustmentNote,
-      qrPinnedAt: row.qrPinnedAt,
-      approvedAt: row.approvedAt,
-      createdAt: row.createdAt,
-      updatedAt: row.updatedAt,
-      classGroup: {
-        id: row.classGroup.id,
-        name: row.classGroup.name,
-        courseId: row.classGroup.courseId,
-        courseTitle: row.classGroup.course.title,
-        billingMode: row.classGroup.billingMode,
-      },
-      billingCycle: row.billingCycle,
-      bankAccount: row.bankAccount,
-    }))
+    rows.map(async (row) => {
+      const batchReceiptUrl = row.paymentBatch?.receiptImageKey
+        ? await safeSignReceiptUrl(tenantId, row.paymentBatch.receiptImageKey)
+        : null;
+      return {
+        id: row.id,
+        transferCode: row.transferCode,
+        amount: row.amount,
+        paidAmount: row.paidAmount,
+        remainingAmount: computeRemainingAmount(
+          row.amount,
+          row.paidAmount,
+          row.status
+        ),
+        status: row.status,
+        isDeferred: row.isDeferred,
+        debtDueDate: row.debtDueDate,
+        debtNote: row.debtNote,
+        paymentBatchId: row.paymentBatchId,
+        paymentBatch: row.paymentBatch
+          ? {
+              id: row.paymentBatch.id,
+              transferCode: row.paymentBatch.transferCode,
+              totalAmount: row.paymentBatch.totalAmount,
+              status: row.paymentBatch.status,
+              invoiceCount: row.paymentBatch.invoices.length,
+              invoiceIds: row.paymentBatch.invoices.map((i) => i.id),
+              itemLabels: row.paymentBatch.invoices.map(
+                (i) => i.billingCycle?.title ?? i.classGroup.name
+              ),
+              receiptImageKey: row.paymentBatch.receiptImageKey,
+              receiptImageUrl: batchReceiptUrl,
+              rejectReason: row.paymentBatch.rejectReason,
+            }
+          : null,
+        ...deriveTuitionStatusBreakdown(row.status),
+        receiptImageKey: row.receiptImageKey,
+        receiptImageUrl: await safeSignReceiptUrl(tenantId, row.receiptImageKey),
+        rejectReason: row.rejectReason,
+        adjustmentNote: row.adjustmentNote,
+        qrPinnedAt: row.qrPinnedAt,
+        approvedAt: row.approvedAt,
+        createdAt: row.createdAt,
+        updatedAt: row.updatedAt,
+        classGroup: {
+          id: row.classGroup.id,
+          name: row.classGroup.name,
+          courseId: row.classGroup.courseId,
+          courseTitle: row.classGroup.course.title,
+          billingMode: row.classGroup.billingMode,
+        },
+        billingCycle: row.billingCycle,
+        bankAccount: row.bankAccount,
+      };
+    })
   );
 
   const classPaywalls: Record<string, PaywallEvaluationResult> = {};
@@ -1241,6 +1468,7 @@ export async function getStudentInvoiceQr(
         userId: true,
         transferCode: true,
         amount: true,
+        paidAmount: true,
         status: true,
         classGroup: {
           select: {
@@ -1268,6 +1496,18 @@ export async function getStudentInvoiceQr(
     );
   }
 
+  const remainingAmount = computeRemainingAmount(
+    invoice.amount,
+    invoice.paidAmount,
+    invoice.status
+  );
+  if (remainingAmount <= 0) {
+    throw new TuitionValidationError(
+      "Khoản học phí này không còn số dư cần thanh toán.",
+      "ZERO_REMAINING_AMOUNT"
+    );
+  }
+
   const pinned = await pinBankAccountForInvoice(database, {
     tenantId,
     invoiceId: invoice.id,
@@ -1277,7 +1517,7 @@ export async function getStudentInvoiceQr(
   const vietQrPayload = buildVietQrPayload({
     bankBin: pinned.bankAccount.bankBin,
     accountNumber: pinned.bankAccount.accountNumber,
-    amount: invoice.amount,
+    amount: remainingAmount,
     purpose: invoice.transferCode,
   });
   const qrDataUrl = await renderVietQrDataUrl(vietQrPayload);
@@ -1287,6 +1527,8 @@ export async function getStudentInvoiceQr(
       id: invoice.id,
       transferCode: invoice.transferCode,
       amount: invoice.amount,
+      paidAmount: invoice.paidAmount,
+      remainingAmount,
       status: invoice.status,
       classGroupName: invoice.classGroup.name,
       courseTitle: invoice.classGroup.course.title,
@@ -1335,6 +1577,7 @@ export async function submitTuitionReceipt(
         status: true,
         receiptImageKey: true,
         billingCycleId: true,
+        paymentBatchId: true,
       },
     });
 
@@ -1384,6 +1627,8 @@ export async function submitTuitionReceipt(
       );
     }
 
+    await detachInvoiceFromUnpaidBatch(tx, tenantId, invoice.id, invoice.paymentBatchId);
+
     const [row] = await tx.tuitionInvoice.updateManyAndReturn({
       where: {
         id: invoiceId,
@@ -1393,6 +1638,7 @@ export async function submitTuitionReceipt(
       },
       data: {
         receiptImageKey: safeKey,
+        paymentBatchId: null,
         status: InvoiceStatus.PENDING_REVIEW,
         rejectReason: null,
       },
@@ -1560,7 +1806,7 @@ export async function listTeacherTuitionInvoices(
     classGroupId?: string;
     billingCycleId?: string;
     billingMode?: BillingMode;
-    status?: InvoiceStatus | "SETTLED" | "ALL";
+    status?: InvoiceStatus | "SETTLED" | "DEBT" | "ALL";
     search?: string;
   }
 ): Promise<{
@@ -1571,6 +1817,7 @@ export async function listTeacherTuitionInvoices(
   const classGroupId = input.classGroupId?.trim() || undefined;
   const billingCycleId = input.billingCycleId?.trim() || undefined;
   const search = input.search?.trim() || undefined;
+  const now = new Date();
 
   const baseScopeWhere: Prisma.TuitionInvoiceWhereInput = {
     tenantId,
@@ -1581,6 +1828,11 @@ export async function listTeacherTuitionInvoices(
       ? {
           OR: [
             { transferCode: { contains: search, mode: "insensitive" } },
+            {
+              paymentBatch: {
+                transferCode: { contains: search, mode: "insensitive" },
+              },
+            },
             { user: { fullName: { contains: search, mode: "insensitive" } } },
             { user: { phone: { contains: search, mode: "insensitive" } } },
             { classGroup: { name: { contains: search, mode: "insensitive" } } },
@@ -1601,6 +1853,17 @@ export async function listTeacherTuitionInvoices(
           ],
         },
       };
+    } else if (input.status === "DEBT") {
+      statusWhere = {
+        status: {
+          in: [InvoiceStatus.UNPAID, InvoiceStatus.REJECTED],
+        },
+        OR: [
+          { isDeferred: true },
+          { paidAmount: { gt: 0 } },
+          { billingCycle: { dueDate: { lt: now } } },
+        ],
+      };
     } else {
       statusWhere = { status: input.status };
     }
@@ -1612,12 +1875,14 @@ export async function listTeacherTuitionInvoices(
       select: {
         status: true,
         amount: true,
+        paidAmount: true,
+        isDeferred: true,
+        billingCycle: { select: { dueDate: true } },
       },
     }),
     database.tuitionInvoice.findMany({
       where: {
-        ...baseScopeWhere,
-        ...statusWhere,
+        AND: [baseScopeWhere, statusWhere],
       },
       orderBy: [{ updatedAt: "desc" }, { createdAt: "desc" }],
       select: {
@@ -1625,7 +1890,31 @@ export async function listTeacherTuitionInvoices(
         tenantId: true,
         transferCode: true,
         amount: true,
+        paidAmount: true,
         status: true,
+        isDeferred: true,
+        debtDueDate: true,
+        debtNote: true,
+        paymentBatchId: true,
+        paymentBatch: {
+          select: {
+            id: true,
+            transferCode: true,
+            totalAmount: true,
+            status: true,
+            receiptImageKey: true,
+            rejectReason: true,
+            invoices: {
+              where: { tenantId },
+              orderBy: [{ createdAt: "asc" }],
+              select: {
+                id: true,
+                billingCycle: { select: { title: true } },
+                classGroup: { select: { name: true } },
+              },
+            },
+          },
+        },
         receiptImageKey: true,
         rejectReason: true,
         adjustmentNote: true,
@@ -1680,8 +1969,11 @@ export async function listTeacherTuitionInvoices(
     pendingReview: 0,
     approved: 0,
     rejected: 0,
+    debtCount: 0,
+    deferredCount: 0,
     totalAmountExpected: 0,
     totalAmountConfirmed: 0,
+    totalDebtAmount: 0,
   };
 
   for (const row of scopeSummaryRows) {
@@ -1700,37 +1992,92 @@ export async function listTeacherTuitionInvoices(
         summary.totalAmountConfirmed += row.amount;
       }
     }
+
+    if (
+      row.status === InvoiceStatus.UNPAID ||
+      row.status === InvoiceStatus.REJECTED
+    ) {
+      const remaining = computeRemainingAmount(
+        row.amount,
+        row.paidAmount,
+        row.status
+      );
+      if (row.paidAmount > 0) {
+        summary.totalAmountConfirmed += row.paidAmount;
+      }
+      const isOverdue =
+        row.billingCycle?.dueDate != null &&
+        row.billingCycle.dueDate.getTime() < now.getTime();
+      if (row.isDeferred) {
+        summary.deferredCount += 1;
+      }
+      if (row.isDeferred || row.paidAmount > 0 || isOverdue) {
+        summary.debtCount += 1;
+        summary.totalDebtAmount += remaining;
+      }
+    }
   }
 
   const invoices: TeacherTuitionInvoiceDto[] = await Promise.all(
-    rows.map(async (row) => ({
-      id: row.id,
-      tenantId: row.tenantId,
-      transferCode: row.transferCode,
-      amount: row.amount,
-      status: row.status,
-      ...deriveTuitionStatusBreakdown(row.status),
-      receiptImageKey: row.receiptImageKey,
-      receiptImageUrl: await safeSignReceiptUrl(tenantId, row.receiptImageKey),
-      rejectReason: row.rejectReason,
-      adjustmentNote: row.adjustmentNote,
-      qrPinnedAt: row.qrPinnedAt,
-      approvedAt: row.approvedAt,
-      createdAt: row.createdAt,
-      updatedAt: row.updatedAt,
-      pinnedHistory: normalizePinnedHistoryFromDb(row.pinnedHistoryJson),
-      student: row.user,
-      classGroup: {
-        id: row.classGroup.id,
-        name: row.classGroup.name,
-        courseId: row.classGroup.courseId,
-        courseTitle: row.classGroup.course.title,
-        billingMode: row.classGroup.billingMode,
-        bankRoutingMode: row.classGroup.bankRoutingMode,
-      },
-      billingCycle: row.billingCycle,
-      bankAccount: row.bankAccount,
-    }))
+    rows.map(async (row) => {
+      const batchReceiptUrl = row.paymentBatch?.receiptImageKey
+        ? await safeSignReceiptUrl(tenantId, row.paymentBatch.receiptImageKey)
+        : null;
+      return {
+        id: row.id,
+        tenantId: row.tenantId,
+        transferCode: row.transferCode,
+        amount: row.amount,
+        paidAmount: row.paidAmount,
+        remainingAmount: computeRemainingAmount(
+          row.amount,
+          row.paidAmount,
+          row.status
+        ),
+        status: row.status,
+        isDeferred: row.isDeferred,
+        debtDueDate: row.debtDueDate,
+        debtNote: row.debtNote,
+        paymentBatchId: row.paymentBatchId,
+        paymentBatch: row.paymentBatch
+          ? {
+              id: row.paymentBatch.id,
+              transferCode: row.paymentBatch.transferCode,
+              totalAmount: row.paymentBatch.totalAmount,
+              status: row.paymentBatch.status,
+              invoiceCount: row.paymentBatch.invoices.length,
+              invoiceIds: row.paymentBatch.invoices.map((i) => i.id),
+              itemLabels: row.paymentBatch.invoices.map(
+                (i) => i.billingCycle?.title ?? i.classGroup.name
+              ),
+              receiptImageKey: row.paymentBatch.receiptImageKey,
+              receiptImageUrl: batchReceiptUrl,
+              rejectReason: row.paymentBatch.rejectReason,
+            }
+          : null,
+        ...deriveTuitionStatusBreakdown(row.status),
+        receiptImageKey: row.receiptImageKey,
+        receiptImageUrl: await safeSignReceiptUrl(tenantId, row.receiptImageKey),
+        rejectReason: row.rejectReason,
+        adjustmentNote: row.adjustmentNote,
+        qrPinnedAt: row.qrPinnedAt,
+        approvedAt: row.approvedAt,
+        createdAt: row.createdAt,
+        updatedAt: row.updatedAt,
+        pinnedHistory: normalizePinnedHistoryFromDb(row.pinnedHistoryJson),
+        student: row.user,
+        classGroup: {
+          id: row.classGroup.id,
+          name: row.classGroup.name,
+          courseId: row.classGroup.courseId,
+          courseTitle: row.classGroup.course.title,
+          billingMode: row.classGroup.billingMode,
+          bankRoutingMode: row.classGroup.bankRoutingMode,
+        },
+        billingCycle: row.billingCycle,
+        bankAccount: row.bankAccount,
+      };
+    })
   );
 
   return { invoices, summary };
@@ -1786,9 +2133,11 @@ export async function approveTuitionInvoices(
       },
       select: {
         id: true,
+        amount: true,
         status: true,
         bankAccountId: true,
         billingCycleId: true,
+        paymentBatchId: true,
         classGroup: {
           select: {
             bankRoutingMode: true,
@@ -1887,6 +2236,9 @@ export async function approveTuitionInvoices(
         },
         data: {
           status: InvoiceStatus.APPROVED,
+          paidAmount: inv.amount,
+          isDeferred: false,
+          debtDueDate: null,
           approvedAt: now,
           rejectReason: null,
           ...(fallbackBankId ? { bankAccountId: fallbackBankId } : {}),
@@ -1897,6 +2249,34 @@ export async function approveTuitionInvoices(
         approvedIds.push(inv.id);
       } else {
         skippedIds.push(inv.id);
+      }
+    }
+
+    // Sync any linked paymentBatch if all its invoices are now settled
+    const touchedBatchIds = Array.from(
+      new Set(
+        invoices
+          .map((i) => i.paymentBatchId)
+          .filter((id): id is string => id !== null)
+      )
+    );
+    for (const batchId of touchedBatchIds) {
+      const remainingUnsettled = await tx.tuitionInvoice.count({
+        where: {
+          tenantId,
+          paymentBatchId: batchId,
+          status: { notIn: Array.from(SETTLED_INVOICE_STATUSES) },
+        },
+      });
+      if (remainingUnsettled === 0) {
+        await tx.tuitionPaymentBatch.updateMany({
+          where: { id: batchId, tenantId },
+          data: {
+            status: InvoiceStatus.APPROVED,
+            approvedAt: now,
+            rejectReason: null,
+          },
+        });
       }
     }
 
@@ -2021,7 +2401,12 @@ export async function settleTuitionInvoiceManually(
   const updated = await database.$transaction(async (tx) => {
     const existing = await tx.tuitionInvoice.findFirst({
       where: { id: invoiceId, tenantId },
-      select: { id: true, billingCycleId: true },
+      select: {
+        id: true,
+        amount: true,
+        billingCycleId: true,
+        paymentBatchId: true,
+      },
     });
     if (!existing) {
       throw new TuitionNotFoundError(
@@ -2039,10 +2424,21 @@ export async function settleTuitionInvoiceManually(
       }
     }
 
+    await detachInvoiceFromUnpaidBatch(
+      tx,
+      tenantId,
+      existing.id,
+      existing.paymentBatchId
+    );
+
     const [row] = await tx.tuitionInvoice.updateManyAndReturn({
       where: { id: invoiceId, tenantId },
       data: {
         status: input.status,
+        paidAmount:
+          input.status === InvoiceStatus.PAID_OFFLINE ? existing.amount : 0,
+        isDeferred: false,
+        debtDueDate: null,
         approvedAt: now,
         rejectReason: null,
       },
@@ -2050,7 +2446,9 @@ export async function settleTuitionInvoiceManually(
         id: true,
         transferCode: true,
         amount: true,
+        paidAmount: true,
         status: true,
+        isDeferred: true,
         rejectReason: true,
         approvedAt: true,
         updatedAt: true,
@@ -2068,6 +2466,11 @@ export async function settleTuitionInvoiceManually(
 
   return {
     ...updated,
+    remainingAmount: computeRemainingAmount(
+      updated.amount,
+      updated.paidAmount,
+      updated.status
+    ),
     ...deriveTuitionStatusBreakdown(updated.status),
   };
 }
@@ -2129,6 +2532,7 @@ export async function reopenTuitionInvoice(
       },
       data: {
         status: nextStatus,
+        paidAmount: 0,
         approvedAt: null,
         rejectReason: `[Điều chỉnh bởi giáo viên] ${reason}`,
       },
@@ -2161,9 +2565,10 @@ export async function reopenTuitionInvoice(
 }
 
 /**
- * Adjust the VND amount and note of an unsettled individual tuition invoice.
- * Clears an active UNPAID bank QR pin when the amount changes so the next
- * VietQR payload and bank rotation cap reflect the updated figure cleanly.
+ * Adjust the VND amount (and optional note) of ANY individual tuition invoice —
+ * including UNPAID, PENDING_REVIEW, REJECTED, and settled (APPROVED/PAID_OFFLINE/WAIVED)
+ * invoices so the teacher can freely customize a student's tuition at any time.
+ * Optionally persists the new amount as `Enrollment.customTuitionAmount` for future months.
  */
 export async function adjustTuitionInvoice(
   database: PrismaClient,
@@ -2171,7 +2576,8 @@ export async function adjustTuitionInvoice(
     tenantId: string;
     invoiceId: string;
     amount: number;
-    adjustmentNote: string;
+    adjustmentNote?: string | null;
+    applyToFutureMonths?: boolean;
   }
 ) {
   const tenantId = requireTenantId(input.tenantId);
@@ -2181,33 +2587,219 @@ export async function adjustTuitionInvoice(
   );
 
   const amount = Number(input.amount);
-  if (!Number.isInteger(amount) || amount < 1000 || amount > 100_000_000) {
+  if (
+    !Number.isInteger(amount) ||
+    amount < 0 ||
+    (amount > 0 && amount < 1000) ||
+    amount > 100_000_000
+  ) {
     throw new TuitionValidationError(
-      "Số tiền điều chỉnh phải là số nguyên từ 1.000 đ đến 100.000.000 đ.",
+      "Số tiền điều chỉnh phải là 0 đ hoặc từ 1.000 đ đến 100.000.000 đ.",
       "INVALID_AMOUNT"
     );
   }
 
-  const adjustmentNote =
-    typeof input.adjustmentNote === "string" ? input.adjustmentNote.trim() : "";
-  if (adjustmentNote.length < 2 || adjustmentNote.length > 300) {
-    throw new TuitionValidationError(
-      "Vui lòng nhập ghi chú điều chỉnh học phí (2–300 ký tự).",
-      "ADJUSTMENT_NOTE_REQUIRED"
-    );
+  let adjustmentNote: string | null = null;
+  if (typeof input.adjustmentNote === "string") {
+    const trimmed = input.adjustmentNote.trim();
+    if (trimmed.length > 300) {
+      throw new TuitionValidationError(
+        "Ghi chú điều chỉnh học phí tối đa 300 ký tự.",
+        "ADJUSTMENT_NOTE_TOO_LONG"
+      );
+    }
+    adjustmentNote = trimmed.length > 0 ? trimmed : null;
   }
 
   const updated = await database.$transaction(async (tx) => {
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`tuition-invoice:${tenantId}:${invoiceId}`}))`;
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`tuition-invoice:${tenantId}:${invoiceId}`})::bigint)`;
+
+    const existing = await tx.tuitionInvoice.findFirst({
+      where: { id: invoiceId, tenantId },
+      select: {
+        id: true,
+        userId: true,
+        classGroupId: true,
+        amount: true,
+        paidAmount: true,
+        status: true,
+        bankAccountId: true,
+        qrPinnedAt: true,
+        paymentBatchId: true,
+      },
+    });
+
+    if (!existing) {
+      throw new TuitionNotFoundError(
+        "Không tìm thấy hóa đơn học phí trong không gian của bạn."
+      );
+    }
+
+    const amountChanged = existing.amount !== amount;
+    const isUnsettled = !SETTLED_INVOICE_STATUSES.has(existing.status);
+    const shouldResetQrPin =
+      (existing.status === InvoiceStatus.UNPAID ||
+        existing.status === InvoiceStatus.REJECTED) &&
+      amountChanged;
+
+    if (shouldResetQrPin && existing.paymentBatchId) {
+      await detachInvoiceFromUnpaidBatch(
+        tx,
+        tenantId,
+        existing.id,
+        existing.paymentBatchId
+      );
+    }
+
+    // Compute updated paidAmount & status cleanly
+    let nextPaidAmount = existing.paidAmount;
+    let nextStatus = existing.status;
+    let nextApprovedAt: Date | null | undefined = undefined;
+
+    if (amount === 0) {
+      nextPaidAmount = 0;
+      if (isUnsettled) {
+        nextStatus = InvoiceStatus.WAIVED;
+        nextApprovedAt = new Date();
+      }
+    } else if (
+      existing.status === InvoiceStatus.APPROVED ||
+      existing.status === InvoiceStatus.PAID_OFFLINE
+    ) {
+      nextPaidAmount = amount;
+    } else if (existing.paidAmount > amount) {
+      nextPaidAmount = amount;
+    }
+
+    const [row] = await tx.tuitionInvoice.updateManyAndReturn({
+      where: {
+        id: invoiceId,
+        tenantId,
+      },
+      data: {
+        amount,
+        paidAmount: nextPaidAmount,
+        status: nextStatus,
+        ...(nextApprovedAt !== undefined ? { approvedAt: nextApprovedAt } : {}),
+        ...(input.adjustmentNote !== undefined ? { adjustmentNote } : {}),
+        ...(shouldResetQrPin
+          ? { bankAccountId: null, qrPinnedAt: null, paymentBatchId: null }
+          : {}),
+      },
+      select: {
+        id: true,
+        transferCode: true,
+        amount: true,
+        paidAmount: true,
+        adjustmentNote: true,
+        status: true,
+        isDeferred: true,
+        debtDueDate: true,
+        debtNote: true,
+        rejectReason: true,
+        qrPinnedAt: true,
+        approvedAt: true,
+        updatedAt: true,
+      },
+    });
+
+    if (!row) {
+      throw new TuitionValidationError(
+        "Trạng thái hóa đơn đã thay đổi, vui lòng tải lại.",
+        "INVOICE_STATUS_CONFLICT",
+        409
+      );
+    }
+
+    if (input.applyToFutureMonths === true) {
+      await tx.enrollment.updateMany({
+        where: {
+          userId: existing.userId,
+          classGroupId: existing.classGroupId,
+          classGroup: { tenantId },
+        },
+        data: {
+          customTuitionAmount: amount,
+          customTuitionNote: adjustmentNote,
+        },
+      });
+    }
+
+    return row;
+  });
+
+  return {
+    ...updated,
+    remainingAmount: computeRemainingAmount(
+      updated.amount,
+      updated.paidAmount,
+      updated.status
+    ),
+    ...deriveTuitionStatusBreakdown(updated.status),
+  };
+}
+
+/**
+ * Mark/unmark an unsettled invoice as deferred monthly debt (`isDeferred`) and/or
+ * record a partial payment (`0 <= paidAmount < amount`) so the student can keep
+ * studying while carrying a clear remaining balance to pay later or bundle.
+ */
+export async function deferOrRecordPartialTuitionInvoice(
+  database: PrismaClient,
+  input: {
+    tenantId: string;
+    invoiceId: string;
+    isDeferred: boolean;
+    debtDueDate?: Date | null;
+    debtNote?: string | null;
+    paidAmount?: number;
+  }
+) {
+  const tenantId = requireTenantId(input.tenantId);
+  const invoiceId = requireEntityId(
+    input.invoiceId,
+    "Không tìm thấy hóa đơn học phí trong không gian của bạn."
+  );
+
+  if (
+    input.debtDueDate !== undefined &&
+    input.debtDueDate !== null &&
+    (!(input.debtDueDate instanceof Date) ||
+      Number.isNaN(input.debtDueDate.getTime()))
+  ) {
+    throw new TuitionValidationError(
+      "Ngày hẹn trả nợ không hợp lệ.",
+      "INVALID_DEBT_DUE_DATE"
+    );
+  }
+
+  let cleanDebtNote: string | null | undefined = undefined;
+  if (input.debtNote !== undefined) {
+    if (input.debtNote === null) {
+      cleanDebtNote = null;
+    } else {
+      const trimmed = input.debtNote.trim();
+      if (trimmed.length > 300) {
+        throw new TuitionValidationError(
+          "Ghi chú ghi nợ tối đa 300 ký tự.",
+          "DEBT_NOTE_TOO_LONG"
+        );
+      }
+      cleanDebtNote = trimmed.length > 0 ? trimmed : null;
+    }
+  }
+
+  const updated = await database.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`tuition-invoice:${tenantId}:${invoiceId}`})::bigint)`;
 
     const existing = await tx.tuitionInvoice.findFirst({
       where: { id: invoiceId, tenantId },
       select: {
         id: true,
         amount: true,
+        paidAmount: true,
         status: true,
-        bankAccountId: true,
-        qrPinnedAt: true,
+        paymentBatchId: true,
       },
     });
 
@@ -2219,13 +2811,42 @@ export async function adjustTuitionInvoice(
 
     if (SETTLED_INVOICE_STATUSES.has(existing.status)) {
       throw new TuitionValidationError(
-        "Không thể điều chỉnh số tiền của hóa đơn đã xác nhận thanh toán. Hãy mở lại trạng thái trước.",
+        "Hóa đơn đã tất toán không thể ghi nợ. Hãy mở lại trạng thái trước nếu cần.",
         "INVALID_INVOICE_TRANSITION"
       );
     }
 
-    const shouldResetQrPin =
-      existing.status === InvoiceStatus.UNPAID && existing.amount !== amount;
+    let nextPaidAmount = existing.paidAmount;
+    if (input.paidAmount !== undefined) {
+      const parsedPaid = Number(input.paidAmount);
+      if (!Number.isInteger(parsedPaid) || parsedPaid < 0) {
+        throw new TuitionValidationError(
+          "Số tiền đã đóng một phần phải là số nguyên không âm.",
+          "INVALID_PAID_AMOUNT"
+        );
+      }
+      if (parsedPaid >= existing.amount) {
+        throw new TuitionValidationError(
+          "Số tiền đã đóng bằng hoặc lớn hơn tổng học phí — hãy chọn \"Thu tiền mặt / Xác nhận thanh toán\" thay vì ghi nợ.",
+          "PARTIAL_AMOUNT_COVERS_FULL"
+        );
+      }
+      nextPaidAmount = parsedPaid;
+    }
+
+    const paidChanged = nextPaidAmount !== existing.paidAmount;
+    if (
+      paidChanged &&
+      (existing.status === InvoiceStatus.UNPAID ||
+        existing.status === InvoiceStatus.REJECTED)
+    ) {
+      await detachInvoiceFromUnpaidBatch(
+        tx,
+        tenantId,
+        existing.id,
+        existing.paymentBatchId
+      );
+    }
 
     const [row] = await tx.tuitionInvoice.updateManyAndReturn({
       where: {
@@ -2234,16 +2855,30 @@ export async function adjustTuitionInvoice(
         status: { notIn: Array.from(SETTLED_INVOICE_STATUSES) },
       },
       data: {
-        amount,
-        adjustmentNote,
-        ...(shouldResetQrPin ? { bankAccountId: null, qrPinnedAt: null } : {}),
+        isDeferred: Boolean(input.isDeferred),
+        debtDueDate: input.isDeferred ? (input.debtDueDate ?? null) : null,
+        ...(cleanDebtNote !== undefined
+          ? { debtNote: cleanDebtNote }
+          : !input.isDeferred
+            ? { debtNote: null }
+            : {}),
+        paidAmount: nextPaidAmount,
+        ...(paidChanged &&
+        (existing.status === InvoiceStatus.UNPAID ||
+          existing.status === InvoiceStatus.REJECTED)
+          ? { bankAccountId: null, qrPinnedAt: null, paymentBatchId: null }
+          : {}),
       },
       select: {
         id: true,
         transferCode: true,
         amount: true,
-        adjustmentNote: true,
+        paidAmount: true,
         status: true,
+        isDeferred: true,
+        debtDueDate: true,
+        debtNote: true,
+        adjustmentNote: true,
         rejectReason: true,
         qrPinnedAt: true,
         approvedAt: true,
@@ -2264,8 +2899,556 @@ export async function adjustTuitionInvoice(
 
   return {
     ...updated,
+    remainingAmount: computeRemainingAmount(
+      updated.amount,
+      updated.paidAmount,
+      updated.status
+    ),
     ...deriveTuitionStatusBreakdown(updated.status),
   };
+}
+
+/**
+ * Create (or reuse an exact matching unpaid) bundled multi-month payment batch
+ * for a student, pin a bank account, and return a single VietQR payload for the
+ * combined remaining balance across all selected invoices.
+ */
+export async function createOrGetStudentPaymentBatchQr(
+  database: PrismaClient,
+  input: {
+    tenantId: string;
+    userId: string;
+    invoiceIds: string[];
+    now?: Date;
+  }
+): Promise<StudentBatchQrResult> {
+  const tenantId = requireTenantId(input.tenantId);
+  const student = await verifyActiveStudent(database, tenantId, input.userId);
+  const now = input.now ?? new Date();
+
+  const uniqueIds = Array.from(
+    new Set(
+      (input.invoiceIds ?? [])
+        .filter((id): id is string => typeof id === "string")
+        .map((id) => id.trim())
+        .filter((id) => id.length > 0)
+    )
+  ).sort();
+
+  if (uniqueIds.length < 2) {
+    throw new TuitionValidationError(
+      "Vui lòng chọn ít nhất 2 khoản học phí để nộp gộp.",
+      "BATCH_MIN_TWO_INVOICES"
+    );
+  }
+  if (uniqueIds.length > 24) {
+    throw new TuitionValidationError(
+      "Chỉ có thể nộp gộp tối đa 24 khoản học phí trong một lượt.",
+      "BATCH_TOO_MANY_INVOICES"
+    );
+  }
+
+  const batchLockKey = `tuition-batch:${tenantId}:${student.id}`;
+
+  const prepared = await database.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${batchLockKey})::bigint)`;
+
+    const invoices = await tx.tuitionInvoice.findMany({
+      where: {
+        tenantId,
+        id: { in: uniqueIds },
+      },
+      orderBy: [{ createdAt: "asc" }],
+      select: {
+        id: true,
+        userId: true,
+        transferCode: true,
+        amount: true,
+        paidAmount: true,
+        status: true,
+        paymentBatchId: true,
+        classGroup: {
+          select: {
+            id: true,
+            name: true,
+            course: { select: { title: true } },
+          },
+        },
+        billingCycle: {
+          select: {
+            title: true,
+            periodMonth: true,
+          },
+        },
+      },
+    });
+
+    if (invoices.length !== uniqueIds.length) {
+      throw new TuitionNotFoundError(
+        "Một hoặc nhiều khoản học phí không tồn tại."
+      );
+    }
+
+    for (const inv of invoices) {
+      if (inv.userId !== student.id) {
+        throw new TuitionAccessError(
+          "Bạn chỉ được nộp gộp các khoản học phí của chính mình."
+        );
+      }
+      if (
+        inv.status !== InvoiceStatus.UNPAID &&
+        inv.status !== InvoiceStatus.REJECTED
+      ) {
+        throw new TuitionValidationError(
+          "Chỉ có thể nộp gộp các khoản học phí chưa thanh toán hoặc bị từ chối.",
+          "INVALID_INVOICE_STATUS"
+        );
+      }
+      const rem = computeRemainingAmount(inv.amount, inv.paidAmount, inv.status);
+      if (rem <= 0) {
+        throw new TuitionValidationError(
+          "Có khoản học phí không còn số dư cần đóng trong danh sách gộp.",
+          "ZERO_REMAINING_AMOUNT"
+        );
+      }
+    }
+
+    const totalAmount = invoices.reduce(
+      (sum, inv) =>
+        sum + computeRemainingAmount(inv.amount, inv.paidAmount, inv.status),
+      0
+    );
+
+    // Check if an existing UNPAID/REJECTED batch already matches this exact invoice set & total
+    const sharedBatchId = invoices[0]?.paymentBatchId;
+    if (
+      sharedBatchId &&
+      invoices.every((inv) => inv.paymentBatchId === sharedBatchId)
+    ) {
+      const existingBatch = await tx.tuitionPaymentBatch.findFirst({
+        where: {
+          id: sharedBatchId,
+          tenantId,
+          userId: student.id,
+          status: { in: [InvoiceStatus.UNPAID, InvoiceStatus.REJECTED] },
+        },
+        select: {
+          id: true,
+          transferCode: true,
+          totalAmount: true,
+          status: true,
+          _count: { select: { invoices: true } },
+        },
+      });
+      if (
+        existingBatch &&
+        existingBatch._count.invoices === invoices.length &&
+        existingBatch.totalAmount === totalAmount
+      ) {
+        return { batch: existingBatch, invoices };
+      }
+    }
+
+    // Detach any old unpaid/rejected batches linked to these invoices
+    const oldBatchIds = Array.from(
+      new Set(
+        invoices
+          .map((i) => i.paymentBatchId)
+          .filter((id): id is string => id !== null)
+      )
+    );
+    for (const oldId of oldBatchIds) {
+      const oldBatch = await tx.tuitionPaymentBatch.findFirst({
+        where: { id: oldId, tenantId },
+        select: { id: true, status: true },
+      });
+      if (
+        oldBatch &&
+        (oldBatch.status === InvoiceStatus.UNPAID ||
+          oldBatch.status === InvoiceStatus.REJECTED)
+      ) {
+        await tx.tuitionInvoice.updateMany({
+          where: { tenantId, paymentBatchId: oldBatch.id },
+          data: { paymentBatchId: null },
+        });
+        await tx.tuitionPaymentBatch.deleteMany({
+          where: { id: oldBatch.id, tenantId },
+        });
+      }
+    }
+
+    const transferCode = await generateUniqueBatchTransferCode(tx);
+    const createdBatch = await tx.tuitionPaymentBatch.create({
+      data: {
+        tenantId,
+        userId: student.id,
+        transferCode,
+        totalAmount,
+        status: InvoiceStatus.UNPAID,
+      },
+      select: {
+        id: true,
+        transferCode: true,
+        totalAmount: true,
+        status: true,
+      },
+    });
+
+    await tx.tuitionInvoice.updateMany({
+      where: {
+        tenantId,
+        userId: student.id,
+        id: { in: uniqueIds },
+      },
+      data: {
+        paymentBatchId: createdBatch.id,
+      },
+    });
+
+    return { batch: createdBatch, invoices };
+  });
+
+  const pinned = await pinBankAccountForBatch(database, {
+    tenantId,
+    batchId: prepared.batch.id,
+    now,
+  });
+
+  const vietQrPayload = buildVietQrPayload({
+    bankBin: pinned.bankAccount.bankBin,
+    accountNumber: pinned.bankAccount.accountNumber,
+    amount: prepared.batch.totalAmount,
+    purpose: prepared.batch.transferCode,
+  });
+  const qrDataUrl = await renderVietQrDataUrl(vietQrPayload);
+
+  return {
+    batch: {
+      id: prepared.batch.id,
+      transferCode: prepared.batch.transferCode,
+      totalAmount: prepared.batch.totalAmount,
+      status: prepared.batch.status,
+      invoices: prepared.invoices.map((inv) => ({
+        id: inv.id,
+        transferCode: inv.transferCode,
+        amount: inv.amount,
+        paidAmount: inv.paidAmount,
+        remainingAmount: computeRemainingAmount(
+          inv.amount,
+          inv.paidAmount,
+          inv.status
+        ),
+        title:
+          inv.billingCycle?.title ??
+          `Học phí khóa: ${inv.classGroup.course.title}`,
+        classGroupName: inv.classGroup.name,
+        courseTitle: inv.classGroup.course.title,
+        periodMonth: inv.billingCycle?.periodMonth ?? null,
+      })),
+    },
+    bankAccount: pinned.bankAccount,
+    qrPinnedAt: pinned.qrPinnedAt,
+    pinnedHistory: pinned.pinnedHistory,
+    vietQrPayload,
+    qrDataUrl,
+  };
+}
+
+/**
+ * Submit a single receipt image for an entire bundled multi-month payment batch,
+ * moving the batch and all its linked invoices atomically to PENDING_REVIEW.
+ */
+export async function submitStudentPaymentBatchReceipt(
+  database: PrismaClient,
+  input: {
+    tenantId: string;
+    userId: string;
+    batchId: string;
+    receiptImageKey: string;
+  }
+) {
+  const tenantId = requireTenantId(input.tenantId);
+  const student = await verifyActiveStudent(database, tenantId, input.userId);
+  const batchId = requireEntityId(
+    input.batchId,
+    "Không tìm thấy gói nộp gộp học phí."
+  );
+  const safeKey = validateReceiptR2Key(tenantId, input.receiptImageKey);
+  const lockKey = `tuition-receipt:${tenantId}:${safeKey}`;
+
+  return database.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey})::bigint)`;
+
+    const batch = await tx.tuitionPaymentBatch.findFirst({
+      where: { id: batchId, tenantId },
+      select: {
+        id: true,
+        userId: true,
+        transferCode: true,
+        totalAmount: true,
+        status: true,
+        bankAccountId: true,
+        qrPinnedAt: true,
+        pinnedHistoryJson: true,
+        invoices: {
+          where: { tenantId, userId: student.id },
+          select: { id: true, status: true },
+        },
+      },
+    });
+
+    if (!batch) {
+      throw new TuitionNotFoundError("Không tìm thấy gói nộp gộp học phí.");
+    }
+    if (batch.userId !== student.id) {
+      throw new TuitionAccessError(
+        "Bạn không có quyền gửi minh chứng cho gói nộp gộp của học sinh khác."
+      );
+    }
+    if (
+      batch.status !== InvoiceStatus.UNPAID &&
+      batch.status !== InvoiceStatus.REJECTED
+    ) {
+      throw new TuitionValidationError(
+        "Chỉ có thể gửi ảnh minh chứng cho gói nộp gộp chưa thanh toán hoặc bị từ chối.",
+        "INVALID_INVOICE_STATUS"
+      );
+    }
+    if (batch.invoices.length < 2) {
+      throw new TuitionValidationError(
+        "Gói nộp gộp không còn đủ hóa đơn hợp lệ. Vui lòng tạo lại mã VietQR gộp.",
+        "INVALID_BATCH_STATE"
+      );
+    }
+    if (
+      batch.invoices.some(
+        (inv) =>
+          inv.status !== InvoiceStatus.UNPAID &&
+          inv.status !== InvoiceStatus.REJECTED
+      )
+    ) {
+      throw new TuitionValidationError(
+        "Một khoản học phí trong gói gộp đã thay đổi trạng thái. Vui lòng tải lại trang.",
+        "INVOICE_STATUS_CONFLICT",
+        409
+      );
+    }
+
+    // Block reusing a receipt image already attached to any invoice outside this batch
+    const duplicateOutsideBatch = await tx.tuitionInvoice.findFirst({
+      where: {
+        tenantId,
+        receiptImageKey: safeKey,
+        OR: [{ paymentBatchId: null }, { paymentBatchId: { not: batch.id } }],
+      },
+      select: { id: true },
+    });
+    if (duplicateOutsideBatch) {
+      throw new TuitionValidationError(
+        "Ảnh minh chứng này đã được sử dụng cho một khoản học phí khác.",
+        "DUPLICATE_RECEIPT_IMAGE",
+        409
+      );
+    }
+
+    await tx.tuitionPaymentBatch.updateMany({
+      where: { id: batch.id, tenantId, userId: student.id },
+      data: {
+        status: InvoiceStatus.PENDING_REVIEW,
+        receiptImageKey: safeKey,
+        rejectReason: null,
+      },
+    });
+
+    await tx.tuitionInvoice.updateMany({
+      where: {
+        tenantId,
+        userId: student.id,
+        paymentBatchId: batch.id,
+        status: { in: [InvoiceStatus.UNPAID, InvoiceStatus.REJECTED] },
+      },
+      data: {
+        status: InvoiceStatus.PENDING_REVIEW,
+        receiptImageKey: safeKey,
+        rejectReason: null,
+        ...(batch.bankAccountId
+          ? {
+              bankAccountId: batch.bankAccountId,
+              qrPinnedAt: batch.qrPinnedAt,
+              ...(batch.pinnedHistoryJson !== null
+                ? {
+                    pinnedHistoryJson:
+                      batch.pinnedHistoryJson as Prisma.InputJsonValue,
+                  }
+                : {}),
+            }
+          : {}),
+      },
+    });
+
+    return {
+      batchId: batch.id,
+      transferCode: batch.transferCode,
+      totalAmount: batch.totalAmount,
+      invoiceCount: batch.invoices.length,
+      status: InvoiceStatus.PENDING_REVIEW,
+      ...deriveTuitionStatusBreakdown(InvoiceStatus.PENDING_REVIEW),
+    };
+  });
+}
+
+/**
+ * Approve an entire bundled multi-month payment batch and settle all its invoices in one click.
+ */
+export async function approveTuitionPaymentBatch(
+  database: PrismaClient,
+  input: {
+    tenantId: string;
+    batchId: string;
+    now?: Date;
+  }
+) {
+  const tenantId = requireTenantId(input.tenantId);
+  const batchId = requireEntityId(
+    input.batchId,
+    "Không tìm thấy gói nộp gộp trong không gian của bạn."
+  );
+  const now = input.now ?? new Date();
+
+  return database.$transaction(async (tx) => {
+    const batch = await tx.tuitionPaymentBatch.findFirst({
+      where: { id: batchId, tenantId },
+      select: {
+        id: true,
+        transferCode: true,
+        totalAmount: true,
+        bankAccountId: true,
+        invoices: {
+          where: { tenantId },
+          select: { id: true, amount: true, status: true, bankAccountId: true },
+        },
+      },
+    });
+
+    if (!batch) {
+      throw new TuitionNotFoundError(
+        "Không tìm thấy gói nộp gộp trong không gian của bạn."
+      );
+    }
+
+    const approvedIds: string[] = [];
+    for (const inv of batch.invoices) {
+      if (SETTLED_INVOICE_STATUSES.has(inv.status)) continue;
+      const res = await tx.tuitionInvoice.updateMany({
+        where: {
+          id: inv.id,
+          tenantId,
+          status: { notIn: Array.from(SETTLED_INVOICE_STATUSES) },
+        },
+        data: {
+          status: InvoiceStatus.APPROVED,
+          paidAmount: inv.amount,
+          isDeferred: false,
+          debtDueDate: null,
+          approvedAt: now,
+          rejectReason: null,
+          ...(inv.bankAccountId === null && batch.bankAccountId
+            ? { bankAccountId: batch.bankAccountId }
+            : {}),
+        },
+      });
+      if (res.count > 0) approvedIds.push(inv.id);
+    }
+
+    await tx.tuitionPaymentBatch.updateMany({
+      where: { id: batch.id, tenantId },
+      data: {
+        status: InvoiceStatus.APPROVED,
+        approvedAt: now,
+        rejectReason: null,
+      },
+    });
+
+    return {
+      batchId: batch.id,
+      approvedCount: approvedIds.length,
+      approvedIds,
+    };
+  });
+}
+
+/**
+ * Reject an entire bundled multi-month payment batch with one reason.
+ */
+export async function rejectTuitionPaymentBatch(
+  database: PrismaClient,
+  input: {
+    tenantId: string;
+    batchId: string;
+    rejectReason: string;
+  }
+) {
+  const tenantId = requireTenantId(input.tenantId);
+  const batchId = requireEntityId(
+    input.batchId,
+    "Không tìm thấy gói nộp gộp trong không gian của bạn."
+  );
+
+  const reason =
+    typeof input.rejectReason === "string" ? input.rejectReason.trim() : "";
+  if (reason.length < 2 || reason.length > 500) {
+    throw new TuitionValidationError(
+      "Vui lòng nhập lý do từ chối minh chứng (2–500 ký tự).",
+      "REJECT_REASON_REQUIRED"
+    );
+  }
+
+  return database.$transaction(async (tx) => {
+    const batch = await tx.tuitionPaymentBatch.findFirst({
+      where: { id: batchId, tenantId },
+      select: { id: true, status: true },
+    });
+
+    if (!batch) {
+      throw new TuitionNotFoundError(
+        "Không tìm thấy gói nộp gộp trong không gian của bạn."
+      );
+    }
+    if (batch.status !== InvoiceStatus.PENDING_REVIEW) {
+      throw new TuitionValidationError(
+        "Chỉ có thể từ chối gói nộp gộp đang chờ duyệt.",
+        "INVALID_INVOICE_TRANSITION"
+      );
+    }
+
+    await tx.tuitionPaymentBatch.updateMany({
+      where: { id: batch.id, tenantId },
+      data: {
+        status: InvoiceStatus.REJECTED,
+        rejectReason: reason,
+        approvedAt: null,
+      },
+    });
+
+    const updated = await tx.tuitionInvoice.updateMany({
+      where: {
+        tenantId,
+        paymentBatchId: batch.id,
+        status: InvoiceStatus.PENDING_REVIEW,
+      },
+      data: {
+        status: InvoiceStatus.REJECTED,
+        rejectReason: reason,
+        approvedAt: null,
+      },
+    });
+
+    return {
+      batchId: batch.id,
+      rejectedCount: updated.count,
+      rejectReason: reason,
+    };
+  });
 }
 
 /**

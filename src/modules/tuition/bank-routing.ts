@@ -612,6 +612,252 @@ export async function deleteBankAccount(
   });
 }
 
+export interface PinBatchBankAccountResult {
+  batchId: string;
+  bankAccount: BankAccountRecord;
+  qrPinnedAt: Date;
+  pinnedHistory: PinnedBankHistoryEntry[];
+  wasReused: boolean;
+}
+
+/**
+ * Atomically pin (or reuse a valid <72h pin for) a BankAccount on a bundled
+ * multi-month TuitionPaymentBatch using the tenant-scoped advisory lock.
+ */
+export async function pinBankAccountForBatch(
+  database: PrismaClient,
+  input: {
+    tenantId: string;
+    batchId: string;
+    now?: Date;
+  }
+): Promise<PinBatchBankAccountResult> {
+  const tenantId = requireTenantId(input.tenantId);
+  const batchId =
+    typeof input.batchId === "string" ? input.batchId.trim() : "";
+  if (!batchId) {
+    throw new TuitionNotFoundError("Không tìm thấy gói nộp gộp học phí.");
+  }
+
+  const now = input.now ?? new Date();
+  const lockKey = `tuition-pin:${tenantId}`;
+
+  return database.$transaction(
+    async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey})::bigint)`;
+
+      const batch = await tx.tuitionPaymentBatch.findFirst({
+        where: { id: batchId, tenantId },
+        select: {
+          id: true,
+          totalAmount: true,
+          status: true,
+          bankAccountId: true,
+          qrPinnedAt: true,
+          pinnedHistoryJson: true,
+          bankAccount: { select: BANK_ACCOUNT_SELECT },
+          invoices: {
+            where: { tenantId },
+            select: {
+              id: true,
+              classGroup: {
+                select: {
+                  bankRoutingMode: true,
+                  fixedBankAccountId: true,
+                },
+              },
+            },
+          },
+        },
+      });
+
+      if (!batch) {
+        throw new TuitionNotFoundError("Không tìm thấy gói nộp gộp học phí.");
+      }
+
+      if (
+        batch.status === InvoiceStatus.APPROVED ||
+        batch.status === InvoiceStatus.PAID_OFFLINE ||
+        batch.status === InvoiceStatus.WAIVED
+      ) {
+        throw new TuitionValidationError(
+          "Gói nộp gộp này đã được xác nhận thanh toán.",
+          "INVOICE_ALREADY_SETTLED"
+        );
+      }
+
+      const existingHistory = normalizePinnedHistoryFromDb(
+        batch.pinnedHistoryJson
+      );
+
+      if (
+        batch.status === InvoiceStatus.PENDING_REVIEW &&
+        batch.bankAccount &&
+        batch.qrPinnedAt
+      ) {
+        return {
+          batchId: batch.id,
+          bankAccount: batch.bankAccount,
+          qrPinnedAt: batch.qrPinnedAt,
+          pinnedHistory: existingHistory,
+          wasReused: true,
+        };
+      }
+
+      // If every invoice in the bundle points to the exact same FIXED bank account, honor it.
+      const fixedBankIds = Array.from(
+        new Set(
+          batch.invoices
+            .map((inv) =>
+              inv.classGroup.bankRoutingMode === BankRoutingMode.FIXED
+                ? inv.classGroup.fixedBankAccountId
+                : null
+            )
+            .filter((id): id is string => id !== null)
+        )
+      );
+      const allSameFixed =
+        batch.invoices.length > 0 &&
+        batch.invoices.every(
+          (inv) =>
+            inv.classGroup.bankRoutingMode === BankRoutingMode.FIXED &&
+            inv.classGroup.fixedBankAccountId === fixedBankIds[0]
+        ) &&
+        fixedBankIds.length === 1;
+
+      if (allSameFixed) {
+        const fixedBank = await tx.bankAccount.findFirst({
+          where: { id: fixedBankIds[0], tenantId, isActive: true },
+          select: BANK_ACCOUNT_SELECT,
+        });
+        if (!fixedBank) {
+          throw new TuitionValidationError(
+            "Tài khoản ngân hàng cố định của lớp hiện không hoạt động.",
+            "FIXED_BANK_ACCOUNT_UNAVAILABLE"
+          );
+        }
+
+        if (batch.bankAccountId === fixedBank.id && batch.qrPinnedAt) {
+          return {
+            batchId: batch.id,
+            bankAccount: fixedBank,
+            qrPinnedAt: batch.qrPinnedAt,
+            pinnedHistory: existingHistory,
+            wasReused: true,
+          };
+        }
+
+        const nextHistory: PinnedBankHistoryEntry[] = [
+          ...existingHistory,
+          {
+            bankAccountId: fixedBank.id,
+            bankShortName: fixedBank.bankShortName,
+            accountNumber: fixedBank.accountNumber,
+            accountHolder: fixedBank.accountHolder,
+            pinnedAt: now.toISOString(),
+          },
+        ];
+
+        await tx.tuitionPaymentBatch.updateMany({
+          where: { id: batch.id, tenantId },
+          data: {
+            bankAccountId: fixedBank.id,
+            qrPinnedAt: now,
+            pinnedHistoryJson: nextHistory as unknown as Prisma.InputJsonValue,
+          },
+        });
+
+        return {
+          batchId: batch.id,
+          bankAccount: fixedBank,
+          qrPinnedAt: now,
+          pinnedHistory: nextHistory,
+          wasReused: false,
+        };
+      }
+
+      // Reuse active < 72h bank pin when still valid
+      if (
+        batch.bankAccount &&
+        batch.qrPinnedAt &&
+        batch.bankAccount.isActive &&
+        now.getTime() - batch.qrPinnedAt.getTime() < QR_PIN_TTL_MS
+      ) {
+        return {
+          batchId: batch.id,
+          bankAccount: batch.bankAccount,
+          qrPinnedAt: batch.qrPinnedAt,
+          pinnedHistory: existingHistory,
+          wasReused: true,
+        };
+      }
+
+      const [activeAccounts, loads] = await Promise.all([
+        tx.bankAccount.findMany({
+          where: { tenantId, isActive: true },
+          orderBy: [{ priorityOrder: "asc" }, { createdAt: "asc" }],
+          select: BANK_ACCOUNT_SELECT,
+        }),
+        getMonthlyBankLoads(tx, tenantId, now),
+      ]);
+
+      if (activeAccounts.length === 0) {
+        throw new TuitionValidationError(
+          "Chưa có tài khoản ngân hàng nào đang hoạt động để nhận học phí.",
+          "NO_ACTIVE_BANK_ACCOUNT"
+        );
+      }
+
+      const selectedId = selectBankAccountForRotateByCap(
+        activeAccounts.map((account) => ({
+          id: account.id,
+          monthlyTargetCap: account.monthlyTargetCap,
+          priorityOrder: account.priorityOrder,
+          currentLoad: loads.get(account.id)?.totalTrackedLoad ?? 0,
+        })),
+        batch.totalAmount
+      );
+
+      const selectedBank = activeAccounts.find((a) => a.id === selectedId);
+      if (!selectedBank) {
+        throw new TuitionValidationError(
+          "Không thể chọn tài khoản ngân hàng nhận học phí.",
+          "NO_ACTIVE_BANK_ACCOUNT"
+        );
+      }
+
+      const nextHistory: PinnedBankHistoryEntry[] = [
+        ...existingHistory,
+        {
+          bankAccountId: selectedBank.id,
+          bankShortName: selectedBank.bankShortName,
+          accountNumber: selectedBank.accountNumber,
+          accountHolder: selectedBank.accountHolder,
+          pinnedAt: now.toISOString(),
+        },
+      ];
+
+      await tx.tuitionPaymentBatch.updateMany({
+        where: { id: batch.id, tenantId },
+        data: {
+          bankAccountId: selectedBank.id,
+          qrPinnedAt: now,
+          pinnedHistoryJson: nextHistory as unknown as Prisma.InputJsonValue,
+        },
+      });
+
+      return {
+        batchId: batch.id,
+        bankAccount: selectedBank,
+        qrPinnedAt: now,
+        pinnedHistory: nextHistory,
+        wasReused: false,
+      };
+    },
+    { maxWait: 20_000, timeout: 30_000 }
+  );
+}
+
 /**
  * Atomically pin (or reuse a valid <72h pin for) a BankAccount on a TuitionInvoice
  * using a tenant-scoped PostgreSQL advisory lock so concurrent students do not
