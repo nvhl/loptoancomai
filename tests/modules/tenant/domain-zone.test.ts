@@ -185,7 +185,7 @@ describe("3-zone domain isolation (SUPER_ADMIN_DOMAIN, BASE_DOMAIN, customDomain
     ).toBe(false);
   });
 
-  it("enforces edge middleware 404 rewrites/JSON across all 3 real domain zones while keeping localhost open", () => {
+  it("enforces edge middleware HTTP 404 across all 3 real domain zones while keeping localhost open", async () => {
     function runMw(url: string, host: string) {
       const req = new NextRequest(url, { headers: { host } });
       return middleware(req);
@@ -197,7 +197,6 @@ describe("3-zone domain isolation (SUPER_ADMIN_DOMAIN, BASE_DOMAIN, customDomain
         `https://wdh-admin.nvhl.id.vn${allowedPath}`,
         "wdh-admin.nvhl.id.vn"
       );
-      expect(res.headers.get("x-middleware-rewrite")).toBeNull();
       expect(res.status).toBe(200);
     }
 
@@ -214,9 +213,9 @@ describe("3-zone domain isolation (SUPER_ADMIN_DOMAIN, BASE_DOMAIN, customDomain
         `https://wdh-admin.nvhl.id.vn${blockedPage}`,
         "wdh-admin.nvhl.id.vn"
       );
-      expect(res.headers.get("x-middleware-rewrite")).toContain(
-        "/__wdh_not_found__"
-      );
+      expect(res.status).toBe(404);
+      expect(res.headers.get("content-type")).toContain("text/html");
+      expect(await res.text()).toContain("Không tìm thấy trang");
     }
 
     for (const blockedApi of [
@@ -231,6 +230,7 @@ describe("3-zone domain isolation (SUPER_ADMIN_DOMAIN, BASE_DOMAIN, customDomain
         "wdh-admin.nvhl.id.vn"
       );
       expect(res.status).toBe(404);
+      expect(res.headers.get("content-type")).toContain("application/json");
     }
 
     // 2. BASE_DOMAIN (wdh.nvhl.id.vn)
@@ -243,9 +243,7 @@ describe("3-zone domain isolation (SUPER_ADMIN_DOMAIN, BASE_DOMAIN, customDomain
         `https://wdh.nvhl.id.vn${blockedSa}`,
         "wdh.nvhl.id.vn"
       );
-      expect(res.headers.get("x-middleware-rewrite")).toContain(
-        "/__wdh_not_found__"
-      );
+      expect(res.status).toBe(404);
     }
     expect(
       runMw(
@@ -254,10 +252,8 @@ describe("3-zone domain isolation (SUPER_ADMIN_DOMAIN, BASE_DOMAIN, customDomain
       ).status
     ).toBe(404);
     expect(
-      runMw("https://wdh.nvhl.id.vn/t/co-moi", "wdh.nvhl.id.vn").headers.get(
-        "x-middleware-rewrite"
-      )
-    ).toBeNull();
+      runMw("https://wdh.nvhl.id.vn/t/co-moi", "wdh.nvhl.id.vn").status
+    ).toBe(200);
 
     // 3. Tenant customDomain (loptoancomai.io.vn)
     for (const blockedOnCustom of [
@@ -270,9 +266,7 @@ describe("3-zone domain isolation (SUPER_ADMIN_DOMAIN, BASE_DOMAIN, customDomain
         `https://loptoancomai.io.vn${blockedOnCustom}`,
         "loptoancomai.io.vn"
       );
-      expect(res.headers.get("x-middleware-rewrite")).toContain(
-        "/__wdh_not_found__"
-      );
+      expect(res.status).toBe(404);
     }
 
     // 4. Localhost dev/test fallback
@@ -284,7 +278,6 @@ describe("3-zone domain isolation (SUPER_ADMIN_DOMAIN, BASE_DOMAIN, customDomain
       "/admin",
     ]) {
       const res = runMw(`http://127.0.0.1:3100${localPath}`, "127.0.0.1:3100");
-      expect(res.headers.get("x-middleware-rewrite")).toBeNull();
       expect(res.status).toBe(200);
     }
   });

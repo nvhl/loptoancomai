@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import {
+  buildNotFoundHtmlDocument,
   isPathAllowedOnSuperAdminZone,
   isSuperAdminSurfaceBlockedOnHost,
   isTenantPathEntryBlockedOnHost,
@@ -14,7 +15,16 @@ function respondNotFound(request: NextRequest): NextResponse {
       { status: 404, headers: { "Cache-Control": "no-store" } }
     );
   }
-  return NextResponse.rewrite(new URL("/__wdh_not_found__", request.url));
+  return new NextResponse(
+    request.method === "HEAD" ? null : buildNotFoundHtmlDocument(),
+    {
+      status: 404,
+      headers: {
+        "Content-Type": "text/html; charset=utf-8",
+        "Cache-Control": "no-store",
+      },
+    }
+  );
 }
 
 export function middleware(request: NextRequest) {
@@ -92,7 +102,5 @@ export function middleware(request: NextRequest) {
 }
 
 export const config = {
-  matcher: [
-    "/((?!_next/static|_next/image|favicon\\.ico|icon(?:\\..*)?|__wdh_not_found__).*)",
-  ],
+  matcher: ["/((?!_next/static|_next/image|favicon\\.ico|icon(?:\\..*)?).*)"],
 };
