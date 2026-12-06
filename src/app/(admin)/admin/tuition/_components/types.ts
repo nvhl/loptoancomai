@@ -60,11 +60,31 @@ export interface PinnedHistoryEntryDto {
   pinnedAt: string;
 }
 
+export interface TuitionPaymentBatchSummaryDto {
+  id: string;
+  transferCode: string;
+  totalAmount: number;
+  status: InvoiceStatus;
+  invoiceCount: number;
+  invoiceIds: string[];
+  itemLabels: string[];
+  receiptImageKey: string | null;
+  receiptImageUrl: string | null;
+  rejectReason: string | null;
+}
+
 export interface AdminTuitionInvoiceDto {
   id: string;
   transferCode: string;
   amount: number;
+  paidAmount: number;
+  remainingAmount: number;
   status: InvoiceStatus;
+  isDeferred: boolean;
+  debtDueDate: string | null;
+  debtNote: string | null;
+  paymentBatchId: string | null;
+  paymentBatch: TuitionPaymentBatchSummaryDto | null;
   paymentStatus: TuitionPaymentStatus;
   reviewStatus: TuitionReviewStatus;
   cardColor: TuitionCardColor;
@@ -113,8 +133,11 @@ export interface AdminTuitionSummaryDto {
   pendingReview: number;
   approved: number;
   rejected: number;
+  debtCount: number;
+  deferredCount: number;
   totalAmountExpected: number;
   totalAmountConfirmed: number;
+  totalDebtAmount: number;
 }
 
 export const PAYMENT_STATUS_LABELS: Record<TuitionPaymentStatus, string> = {

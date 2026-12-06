@@ -129,6 +129,8 @@ export interface EnrollmentItemDto {
   classGroupId: string;
   status: EnrollmentStatus;
   manualAccessUntil: string | null;
+  customTuitionAmount?: number | null;
+  customTuitionNote?: string | null;
   joinedAt: string;
   student: {
     id: string;

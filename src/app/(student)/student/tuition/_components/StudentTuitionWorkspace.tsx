@@ -7,10 +7,12 @@ import { InvoiceStatus } from "@prisma/client";
 import {
   AlertTriangle,
   ArrowLeft,
+  CalendarClock,
   CheckCircle2,
   Clock,
   ExternalLink,
   Eye,
+  Layers,
   Loader2,
   QrCode,
   RefreshCw,
@@ -50,6 +52,14 @@ const CARD_SURFACE_CLASS: Record<StudentInvoiceDto["cardColor"], string> = {
   GREEN: "border-[#A7F3D0] bg-white",
 };
 
+function isPayableInvoice(inv: StudentInvoiceDto): boolean {
+  return (
+    (inv.status === InvoiceStatus.UNPAID ||
+      inv.status === InvoiceStatus.REJECTED) &&
+    inv.remainingAmount > 0
+  );
+}
+
 export function StudentTuitionWorkspace({
   initialInvoices,
 }: StudentTuitionWorkspaceProps) {
@@ -60,6 +70,8 @@ export function StudentTuitionWorkspace({
     useState<StudentInvoiceDto | null>(null);
   const [receiptPreview, setReceiptPreview] =
     useState<ReceiptPreviewState | null>(null);
+  const [selectedBatchIds, setSelectedBatchIds] = useState<string[]>([]);
+  const [showBatchModal, setShowBatchModal] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [refreshError, setRefreshError] = useState<string | null>(null);
   const [feedbackMessage, setFeedbackMessage] = useState<string | null>(null);
@@ -97,17 +109,52 @@ export function StudentTuitionWorkspace({
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [receiptPreview]);
 
+  const payableInvoices = useMemo(
+    () => invoices.filter(isPayableInvoice),
+    [invoices]
+  );
+
+  const selectedInvoices = useMemo(
+    () => payableInvoices.filter((inv) => selectedBatchIds.includes(inv.id)),
+    [payableInvoices, selectedBatchIds]
+  );
+
+  const selectedTotalAmount = useMemo(
+    () => selectedInvoices.reduce((sum, inv) => sum + inv.remainingAmount, 0),
+    [selectedInvoices]
+  );
+
   const stats = useMemo(() => {
     let unpaidOrRejected = 0;
     let pending = 0;
     let confirmed = 0;
+    let totalDueVnd = 0;
     for (const inv of invoices) {
       if (inv.reviewStatus === "APPROVED") confirmed += 1;
       else if (inv.reviewStatus === "PENDING_REVIEW") pending += 1;
-      else unpaidOrRejected += 1;
+      else {
+        unpaidOrRejected += 1;
+        totalDueVnd += inv.remainingAmount;
+      }
     }
-    return { unpaidOrRejected, pending, confirmed };
+    return { unpaidOrRejected, pending, confirmed, totalDueVnd };
   }, [invoices]);
+
+  function toggleBatchSelect(invoiceId: string) {
+    setSelectedBatchIds((prev) =>
+      prev.includes(invoiceId)
+        ? prev.filter((id) => id !== invoiceId)
+        : [...prev, invoiceId]
+    );
+  }
+
+  function toggleSelectAllPayable() {
+    if (selectedInvoices.length === payableInvoices.length) {
+      setSelectedBatchIds([]);
+    } else {
+      setSelectedBatchIds(payableInvoices.map((i) => i.id));
+    }
+  }
 
   const refreshInvoices = useCallback(
     async (showSuccessBanner = false): Promise<boolean> => {
@@ -137,6 +184,7 @@ export function StudentTuitionWorkspace({
         const data = (await res.json()) as { invoices: StudentInvoiceDto[] };
         if (seq !== refreshSeqRef.current) return false;
         setInvoices(data.invoices ?? []);
+        setSelectedBatchIds([]);
         if (showSuccessBanner) {
           setFeedbackMessage(
             "Đã gửi ảnh minh chứng thành công! Khoản học phí chuyển sang trạng thái chờ giáo viên xác nhận."
@@ -183,7 +231,6 @@ export function StudentTuitionWorkspace({
         loading: true,
         error: null,
       });
-
       try {
         const res = await fetch(
           `/api/student/tuition/invoices/${inv.id}/receipt`,
@@ -267,7 +314,7 @@ export function StudentTuitionWorkspace({
             Học phí &amp; Thanh toán VietQR
           </h1>
           <p className="mt-1 max-w-2xl text-sm text-[#475569]">
-            Mỗi khoản học phí có một mã thanh toán riêng biệt. Sau khi chuyển khoản và tải ảnh minh chứng, giáo viên sẽ kiểm tra và xác nhận mở khóa học liệu cho bạn.
+            Bạn có thể đóng từng tháng riêng hoặc tích chọn nhiều tháng (gồm cả tháng đang ghi nợ) để nộp gộp trong 1 lần chuyển khoản duy nhất. Sau khi tải ảnh minh chứng, giáo viên sẽ kiểm tra và xác nhận mở khóa học liệu cho bạn.
           </p>
         </div>
 
@@ -289,11 +336,16 @@ export function StudentTuitionWorkspace({
         <div className="flex flex-col justify-between px-3 py-3 sm:px-4 sm:py-3.5">
           <div className="flex items-start gap-1.5 text-xs font-medium leading-tight text-[#475569]">
             <span className="mt-1 h-2 w-2 shrink-0 rounded-full bg-[#64748B]" aria-hidden="true" />
-            <span>Cần thanh toán</span>
+            <span>Cần đóng / Nợ</span>
           </div>
           <div className="mt-2 font-sans text-xl font-bold leading-none text-[#0F172A] tabular-nums">
             {stats.unpaidOrRejected}
           </div>
+          {stats.totalDueVnd > 0 && (
+            <div className="mt-0.5 font-mono text-[11px] font-semibold text-[#1D4ED8] tabular-nums">
+              {formatVnd(stats.totalDueVnd)}
+            </div>
+          )}
         </div>
         <div className="flex flex-col justify-between px-3 py-3 sm:px-4 sm:py-3.5">
           <div className="flex items-start gap-1.5 text-xs font-medium leading-tight text-[#B45309]">
@@ -314,6 +366,49 @@ export function StudentTuitionWorkspace({
           </div>
         </div>
       </div>
+
+      {/* Bundled Multi-Month Payment Action Bar */}
+      {payableInvoices.length >= 2 && (
+        <section className="flex flex-col gap-3 rounded-2xl border border-[#BFDBFE] bg-[#EFF6FF] p-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-start gap-2.5">
+            <Layers className="mt-0.5 h-5 w-5 shrink-0 text-[#1D4ED8]" />
+            <div>
+              <p className="text-sm font-bold text-[#1E3A8A]">
+                Nộp gộp nhiều tháng trong 1 lần chuyển khoản
+              </p>
+              <p className="mt-0.5 text-xs text-[#1E40AF]">
+                Tích chọn từ 2 khoản học phí bên dưới (hoặc bấm Chọn tất cả) để lấy 1 mã VietQR tổng và gửi 1 ảnh biên lai.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={toggleSelectAllPayable}
+              className="inline-flex min-h-[44px] cursor-pointer items-center rounded-lg border border-[#93C5FD] bg-white px-3.5 py-2 text-xs font-semibold text-[#1D4ED8] hover:bg-[#DBEAFE] sm:min-h-[40px]"
+            >
+              {selectedInvoices.length === payableInvoices.length
+                ? "Bỏ chọn tất cả"
+                : `Chọn tất cả (${payableInvoices.length} khoản)`}
+            </button>
+
+            <button
+              type="button"
+              disabled={selectedInvoices.length < 2}
+              onClick={() => setShowBatchModal(true)}
+              className="inline-flex min-h-[44px] cursor-pointer items-center gap-2 rounded-lg bg-[#1D4ED8] px-4 py-2 text-xs font-semibold text-white hover:bg-[#1E40AF] disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-[40px]"
+            >
+              <QrCode className="h-4 w-4" />
+              <span>
+                {selectedInvoices.length >= 2
+                  ? `Nộp gộp ${selectedInvoices.length} khoản (${formatVnd(selectedTotalAmount)})`
+                  : "Chọn từ 2 khoản để nộp gộp"}
+              </span>
+            </button>
+          </div>
+        </section>
+      )}
 
       {feedbackMessage && (
         <div
@@ -357,105 +452,170 @@ export function StudentTuitionWorkspace({
       ) : (
         <div className="space-y-4">
           {invoices.map((inv) => {
-            const canPay =
-              inv.status === InvoiceStatus.UNPAID ||
-              inv.status === InvoiceStatus.REJECTED;
+            const canPay = isPayableInvoice(inv);
+            const checkedForBatch = selectedBatchIds.includes(inv.id);
 
             return (
               <article
                 key={inv.id}
                 className={`rounded-xl border p-4 shadow-[0_1px_2px_rgba(15,23,42,0.05)] sm:p-5 ${
-                  CARD_SURFACE_CLASS[inv.cardColor]
+                  checkedForBatch
+                    ? "border-[#1D4ED8] bg-[#EFF6FF]/40 ring-1 ring-[#1D4ED8]"
+                    : CARD_SURFACE_CLASS[inv.cardColor]
                 }`}
               >
                 <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-                  <div className="min-w-0 space-y-1.5">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="rounded-md border border-[#CBD5E1] bg-white px-2 py-0.5 text-xs font-medium text-[#475569]">
-                        {BILLING_MODE_LABELS[inv.classGroup.billingMode]}
-                      </span>
-                      <span className="rounded-md bg-[#EFF6FF] px-2 py-0.5 font-mono text-xs font-bold text-[#1D4ED8] ring-1 ring-inset ring-[#BFDBFE]">
-                        Mã CK: {inv.transferCode}
-                      </span>
-                    </div>
-
-                    <h2 className="text-base font-bold text-[#0F172A]">
-                      {inv.billingCycle?.title ??
-                        `Học phí khóa: ${inv.classGroup.courseTitle}`}
-                    </h2>
-
-                    <p className="text-xs text-[#475569]">
-                      {inv.classGroup.courseTitle} · {inv.classGroup.name}
-                      {inv.billingCycle?.dueDate && (
-                        <span className="tabular-nums">
-                          {" "}
-                          · Hạn nộp: {formatShortViDate(inv.billingCycle.dueDate)}
-                        </span>
-                      )}
-                    </p>
-
-                    {/* Explicit separated statuses */}
-                    <div className="flex flex-wrap gap-2 pt-1 text-xs">
-                      <span className="inline-flex items-center rounded-md border border-[#CBD5E1] bg-white px-2.5 py-1 text-[#0F172A]">
-                        Thanh toán:{" "}
-                        <strong className="ml-1">
-                          {inv.status === InvoiceStatus.PENDING_REVIEW
-                            ? "Đã chuyển · Chờ đối soát"
-                            : PAYMENT_STATUS_LABELS[inv.paymentStatus]}
-                        </strong>
-                      </span>
-                      <span
-                        className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-1 font-semibold ${
-                          inv.reviewStatus === "APPROVED"
-                            ? "border-[#A7F3D0] bg-white text-[#047857]"
-                            : inv.reviewStatus === "PENDING_REVIEW"
-                              ? "border-[#FDE68A] bg-white text-[#B45309]"
-                              : inv.reviewStatus === "REJECTED"
-                                ? "border-[#FECACA] bg-[#FEF2F2] text-[#B91C1C]"
-                                : "border-[#CBD5E1] bg-[#F8FAFC] text-[#475569]"
+                  <div className="flex min-w-0 items-start gap-3">
+                    {canPay && payableInvoices.length >= 2 && (
+                      <input
+                        type="checkbox"
+                        checked={checkedForBatch}
+                        onChange={() => toggleBatchSelect(inv.id)}
+                        aria-label={`Chọn nộp gộp ${
+                          inv.billingCycle?.title ?? inv.classGroup.name
                         }`}
-                      >
-                        {inv.reviewStatus === "APPROVED" ? (
-                          <CheckCircle2 className="h-3.5 w-3.5" />
-                        ) : inv.reviewStatus === "PENDING_REVIEW" ? (
-                          <Clock className="h-3.5 w-3.5" />
-                        ) : inv.reviewStatus === "REJECTED" ? (
-                          <AlertTriangle className="h-3.5 w-3.5" />
-                        ) : null}
-                        <span>Duyệt: {REVIEW_STATUS_LABELS[inv.reviewStatus]}</span>
-                      </span>
-                    </div>
-
-                    {inv.reviewStatus === "PENDING_REVIEW" && (
-                      <p className="pt-1 text-xs font-medium text-[#B45309]">
-                        {INVOICE_STATUS_LABELS[inv.status]}. Học liệu sẽ tự động mở ngay khi giáo viên xác nhận.
-                      </p>
+                        className="mt-1 h-5 w-5 shrink-0 cursor-pointer rounded border-[#CBD5E1] accent-[#1D4ED8]"
+                      />
                     )}
 
-                    {inv.reviewStatus === "APPROVED" && inv.approvedAt && (
-                      <p className="pt-1 text-xs text-[#047857] tabular-nums">
-                        {INVOICE_STATUS_LABELS[inv.status]} lúc{" "}
-                        {formatViDateTime(inv.approvedAt)}.
-                      </p>
-                    )}
-
-                    {inv.adjustmentNote && (
-                      <p className="mt-1.5 rounded-lg border border-[#BFDBFE] bg-[#EFF6FF] px-3 py-2 text-xs text-[#1E3A8A]">
-                        <strong>Ghi chú điều chỉnh học phí:</strong> {inv.adjustmentNote}
-                      </p>
-                    )}
-
-                    {inv.rejectReason && inv.status === InvoiceStatus.REJECTED && (
-                      <div className="mt-2 rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-3 py-2 text-xs text-[#B91C1C]">
-                        <strong>Lý do từ chối từ giáo viên:</strong>{" "}
-                        {inv.rejectReason}
+                    <div className="min-w-0 space-y-1.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="rounded border border-[#E4E3DD] bg-white px-2 py-0.5 text-[11px] font-medium text-[#52525B]">
+                          {BILLING_MODE_LABELS[inv.classGroup.billingMode]}
+                        </span>
+                        <span className="font-mono text-xs font-bold text-[#1D4ED8]">
+                          Mã CK: {inv.transferCode}
+                        </span>
+                        {inv.isDeferred && canPay && (
+                          <span className="inline-flex items-center gap-1 rounded border border-[#DDD6FE] bg-[#F5F3FF] px-2 py-0.5 text-[11px] font-semibold text-[#6D28D9]">
+                            <CalendarClock className="h-3 w-3" />
+                            <span>
+                              Đang ghi nợ
+                              {inv.debtDueDate
+                                ? ` · Hẹn ${formatShortViDate(inv.debtDueDate)}`
+                                : ""}
+                            </span>
+                          </span>
+                        )}
+                        {inv.paymentBatch && inv.paymentBatch.invoiceCount >= 2 && (
+                          <span className="inline-flex items-center gap-1 rounded border border-[#BFDBFE] bg-[#EFF6FF] px-2 py-0.5 font-mono text-[11px] font-semibold text-[#1D4ED8]">
+                            <Layers className="h-3 w-3" />
+                            <span>
+                              Gộp {inv.paymentBatch.invoiceCount} tháng (
+                              {inv.paymentBatch.transferCode})
+                            </span>
+                          </span>
+                        )}
                       </div>
-                    )}
+
+                      <h2 className="text-base font-bold text-[#18181B]">
+                        {inv.billingCycle?.title ??
+                          `Học phí khóa: ${inv.classGroup.courseTitle}`}
+                      </h2>
+
+                      <p className="text-xs text-[#52525B]">
+                        {inv.classGroup.courseTitle} · {inv.classGroup.name}
+                        {inv.billingCycle?.dueDate && (
+                          <span className="tabular-nums">
+                            {" "}
+                            · Hạn nộp:{" "}
+                            {formatShortViDate(inv.billingCycle.dueDate)}
+                          </span>
+                        )}
+                      </p>
+
+                      {/* Explicit separated statuses */}
+                      <div className="flex flex-wrap gap-2 pt-1 text-xs">
+                        <span className="inline-flex items-center rounded-md border border-black/10 bg-white/80 px-2.5 py-1 text-[#18181B]">
+                          Thanh toán:{" "}
+                          <strong className="ml-1">
+                            {inv.status === InvoiceStatus.PENDING_REVIEW
+                              ? "Đã chuyển · Chờ đối soát"
+                              : PAYMENT_STATUS_LABELS[inv.paymentStatus]}
+                          </strong>
+                        </span>
+                        <span
+                          className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-1 font-semibold ${
+                            inv.reviewStatus === "APPROVED"
+                              ? "border-[#A7F3D0] bg-white text-[#047857]"
+                              : inv.reviewStatus === "PENDING_REVIEW"
+                                ? "border-[#FDE68A] bg-white text-[#B45309]"
+                                : inv.reviewStatus === "REJECTED"
+                                  ? "border-[#FECACA] bg-[#FEF2F2] text-[#B91C1C]"
+                                  : "border-[#E4E3DD] bg-[#F8F7F4] text-[#52525B]"
+                          }`}
+                        >
+                          {inv.reviewStatus === "APPROVED" ? (
+                            <CheckCircle2 className="h-3.5 w-3.5" />
+                          ) : inv.reviewStatus === "PENDING_REVIEW" ? (
+                            <Clock className="h-3.5 w-3.5" />
+                          ) : inv.reviewStatus === "REJECTED" ? (
+                            <AlertTriangle className="h-3.5 w-3.5" />
+                          ) : null}
+                          <span>
+                            Duyệt: {REVIEW_STATUS_LABELS[inv.reviewStatus]}
+                          </span>
+                        </span>
+                      </div>
+
+                      {inv.paidAmount > 0 && canPay && (
+                        <p className="pt-1 text-xs font-medium text-[#B45309] tabular-nums">
+                          Đã đóng trước: <strong>{formatVnd(inv.paidAmount)}</strong>{" "}
+                          · Còn nợ:{" "}
+                          <strong>{formatVnd(inv.remainingAmount)}</strong>
+                        </p>
+                      )}
+
+                      {inv.debtNote && canPay && (
+                        <p className="mt-1.5 rounded-lg border border-[#DDD6FE] bg-[#F5F3FF] px-3 py-2 text-xs text-[#5B21B6]">
+                          <strong>Ghi chú nợ học phí:</strong> {inv.debtNote}
+                        </p>
+                      )}
+
+                      {inv.reviewStatus === "PENDING_REVIEW" && (
+                        <p className="pt-1 text-xs font-medium text-[#B45309]">
+                          {INVOICE_STATUS_LABELS[inv.status]}. Học liệu sẽ tự động mở ngay khi giáo viên xác nhận.
+                        </p>
+                      )}
+
+                      {inv.reviewStatus === "APPROVED" && inv.approvedAt && (
+                        <p className="pt-1 text-xs text-[#047857] tabular-nums">
+                          {INVOICE_STATUS_LABELS[inv.status]} lúc{" "}
+                          {formatViDateTime(inv.approvedAt)}.
+                        </p>
+                      )}
+
+                      {inv.adjustmentNote && (
+                        <p className="mt-1.5 rounded-lg border border-[#BFDBFE] bg-[#EFF6FF] px-3 py-2 text-xs text-[#1E3A8A]">
+                          <strong>Ghi chú điều chỉnh học phí:</strong>{" "}
+                          {inv.adjustmentNote}
+                        </p>
+                      )}
+
+                      {inv.rejectReason &&
+                        inv.status === InvoiceStatus.REJECTED && (
+                          <div className="mt-2 rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-3 py-2 text-xs text-[#B91C1C]">
+                            <strong>Lý do từ chối từ giáo viên:</strong>{" "}
+                            {inv.rejectReason}
+                          </div>
+                        )}
+                    </div>
                   </div>
 
                   <div className="flex shrink-0 flex-col items-stretch gap-2.5 sm:items-end">
-                    <div className="font-sans text-xl font-bold whitespace-nowrap text-[#18181B] tabular-nums">
-                      {formatVnd(inv.amount)}
+                    <div className="text-left sm:text-right">
+                      <div className="font-sans text-xl font-bold whitespace-nowrap text-[#18181B] tabular-nums">
+                        {formatVnd(
+                          canPay && inv.paidAmount > 0
+                            ? inv.remainingAmount
+                            : inv.amount
+                        )}
+                      </div>
+                      {canPay && inv.paidAmount > 0 && (
+                        <div className="font-mono text-[11px] text-[#52525B] line-through tabular-nums">
+                          Tổng gốc: {formatVnd(inv.amount)}
+                        </div>
+                      )}
                     </div>
 
                     {canPay && (
@@ -616,6 +776,19 @@ export function StudentTuitionWorkspace({
             </div>
           </div>
         </div>
+      )}
+
+      {showBatchModal && selectedInvoices.length >= 2 && (
+        <VietQrPaymentModal
+          batchInvoices={selectedInvoices}
+          onClose={() => setShowBatchModal(false)}
+          onReceiptSubmitted={async () => {
+            const refreshed = await refreshInvoices(true);
+            if (refreshed) {
+              router.refresh();
+            }
+          }}
+        />
       )}
     </div>
   );

@@ -5,11 +5,31 @@ import type {
   TuitionReviewStatus,
 } from "@/modules/tuition/service";
 
+export interface StudentPaymentBatchSummaryDto {
+  id: string;
+  transferCode: string;
+  totalAmount: number;
+  status: InvoiceStatus;
+  invoiceCount: number;
+  invoiceIds: string[];
+  itemLabels: string[];
+  receiptImageKey: string | null;
+  receiptImageUrl: string | null;
+  rejectReason: string | null;
+}
+
 export interface StudentInvoiceDto {
   id: string;
   transferCode: string;
   amount: number;
+  paidAmount: number;
+  remainingAmount: number;
   status: InvoiceStatus;
+  isDeferred: boolean;
+  debtDueDate: string | null;
+  debtNote: string | null;
+  paymentBatchId: string | null;
+  paymentBatch: StudentPaymentBatchSummaryDto | null;
   paymentStatus: TuitionPaymentStatus;
   reviewStatus: TuitionReviewStatus;
   cardColor: TuitionCardColor;
@@ -49,11 +69,43 @@ export interface StudentInvoiceQrDto {
     id: string;
     transferCode: string;
     amount: number;
+    paidAmount: number;
+    remainingAmount: number;
     status: InvoiceStatus;
     classGroupName: string;
     courseTitle: string;
     billingCycleTitle: string | null;
     dueDate: string | null;
+  };
+  bankAccount: {
+    id: string;
+    bankBin: string;
+    bankShortName: string;
+    accountNumber: string;
+    accountHolder: string;
+  };
+  qrPinnedAt: string;
+  vietQrPayload: string;
+  qrDataUrl: string;
+}
+
+export interface StudentBatchQrDto {
+  batch: {
+    id: string;
+    transferCode: string;
+    totalAmount: number;
+    status: InvoiceStatus;
+    invoices: Array<{
+      id: string;
+      transferCode: string;
+      amount: number;
+      paidAmount: number;
+      remainingAmount: number;
+      title: string;
+      classGroupName: string;
+      courseTitle: string;
+      periodMonth: string | null;
+    }>;
   };
   bankAccount: {
     id: string;
