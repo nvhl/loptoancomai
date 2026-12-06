@@ -36,10 +36,13 @@ import {
   GET as adminTuitionInvoicesGet,
   POST as adminTuitionInvoicesPost,
 } from "@/app/api/admin/tuition/invoices/route";
+import { PATCH as adminTuitionBatchPatch } from "@/app/api/admin/tuition/batches/[batchId]/route";
 import { PATCH as adminTuitionInvoicePatch } from "@/app/api/admin/tuition/invoices/[invoiceId]/route";
 import { GET as studentDocUrlGet } from "@/app/api/student/documents/[documentId]/url/route";
 import { GET as studentExamAccessGet } from "@/app/api/student/exams/[examId]/access/route";
 import { POST as studentExamAttemptsPost } from "@/app/api/student/exams/[examId]/attempts/route";
+import { POST as studentBatchQrPost } from "@/app/api/student/tuition/batches/qr/route";
+import { POST as studentBatchReceiptPost } from "@/app/api/student/tuition/batches/[batchId]/receipt/route";
 import { GET as studentTuitionInvoicesGet } from "@/app/api/student/tuition/invoices/route";
 import { POST as studentInvoiceQrPost } from "@/app/api/student/tuition/invoices/[invoiceId]/qr/route";
 import {
@@ -654,5 +657,225 @@ describe("phase 5 tuition VietQR, approval & paywall HTTP API routes", () => {
     expect((await receiptDeleteOrphan.json()) as { deleted: boolean }).toEqual({
       deleted: true,
     });
+  });
+
+  it("supports HTTP flexible ADJUST (optional note, settled & pending), DEFER_DEBT, status=DEBT filter, and bundled multi-month payment routes", async () => {
+    const tenantA = await createTenant("bundle-http-a");
+    const tenantB = await createTenant("bundle-http-b");
+    const teacherA = await createUserWithSession({
+      tenantId: tenantA.id,
+      tenantSlug: tenantA.slug,
+      role: UserRole.TEACHER,
+      fullName: "Cô A",
+    });
+    const teacherB = await createUserWithSession({
+      tenantId: tenantB.id,
+      tenantSlug: tenantB.slug,
+      role: UserRole.TEACHER,
+      fullName: "Cô B",
+    });
+    const studentA = await createUserWithSession({
+      tenantId: tenantA.id,
+      tenantSlug: tenantA.slug,
+      role: UserRole.STUDENT,
+      fullName: "HS Gộp Tháng",
+    });
+
+    const { defaultClassGroup } = await createCourse(db, {
+      tenantId: tenantA.id,
+      title: "Toán 10",
+      isPublished: true,
+    });
+    await db.enrollment.create({
+      data: {
+        userId: studentA.user.id,
+        classGroupId: defaultClassGroup.id,
+        status: EnrollmentStatus.ACTIVE,
+      },
+    });
+
+    await adminBankAccountsPost(
+      makeTenantRequest(tenantA.slug, "/api/admin/bank-accounts", {
+        method: "POST",
+        cookieHeader: teacherA.cookieHeader,
+        jsonBody: {
+          bankBin: "970422",
+          bankShortName: "MBBank",
+          accountNumber: "0888777666",
+          accountHolder: "CO A",
+          priorityOrder: 1,
+        },
+      })
+    );
+    await adminClassGroupPatch(
+      makeTenantRequest(tenantA.slug, `/api/admin/class-groups/${defaultClassGroup.id}`, {
+        method: "PATCH",
+        cookieHeader: teacherA.cookieHeader,
+        jsonBody: {
+          billingMode: BillingMode.MONTHLY,
+          tuitionAmount: 600_000,
+          bankRoutingMode: BankRoutingMode.ROTATE_BY_CAP,
+        },
+      }),
+      makeContext({ classGroupId: defaultClassGroup.id })
+    );
+
+    // Issue 2 billing cycles (Nov & Dec)
+    const c1 = await adminBillingCyclesPost(
+      makeTenantRequest(
+        tenantA.slug,
+        `/api/admin/class-groups/${defaultClassGroup.id}/billing-cycles`,
+        {
+          method: "POST",
+          cookieHeader: teacherA.cookieHeader,
+          jsonBody: {
+            title: "Tháng 11/2026",
+            amount: 600_000,
+            dueDate: "2026-11-10T16:59:59.000Z",
+            graceDays: 5,
+            periodMonth: "2026-11",
+          },
+        }
+      ),
+      makeContext({ classGroupId: defaultClassGroup.id })
+    );
+    expect(c1.status).toBe(201);
+
+    const c2 = await adminBillingCyclesPost(
+      makeTenantRequest(
+        tenantA.slug,
+        `/api/admin/class-groups/${defaultClassGroup.id}/billing-cycles`,
+        {
+          method: "POST",
+          cookieHeader: teacherA.cookieHeader,
+          jsonBody: {
+            title: "Tháng 12/2026",
+            amount: 600_000,
+            dueDate: "2026-12-10T16:59:59.000Z",
+            graceDays: 5,
+            periodMonth: "2026-12",
+          },
+        }
+      ),
+      makeContext({ classGroupId: defaultClassGroup.id })
+    );
+    expect(c2.status).toBe(201);
+
+    const listRes = await adminTuitionInvoicesGet(
+      makeTenantRequest(tenantA.slug, "/api/admin/tuition/invoices?status=ALL", {
+        cookieHeader: teacherA.cookieHeader,
+      })
+    );
+    const { invoices } = (await listRes.json()) as {
+      invoices: Array<{ id: string; amount: number }>;
+    };
+    expect(invoices).toHaveLength(2);
+    const [inv1, inv2] = invoices;
+
+    // 1. Flexible ADJUST without note succeeds (200)
+    const adjustRes = await adminTuitionInvoicePatch(
+      makeTenantRequest(tenantA.slug, `/api/admin/tuition/invoices/${inv1!.id}`, {
+        method: "PATCH",
+        cookieHeader: teacherA.cookieHeader,
+        jsonBody: { action: "ADJUST", amount: 500_000, applyToFutureMonths: true },
+      }),
+      makeContext({ invoiceId: inv1!.id })
+    );
+    expect(adjustRes.status).toBe(200);
+
+    // 2. DEFER_DEBT with partial payment (200k paid, 300k remaining debt)
+    const deferRes = await adminTuitionInvoicePatch(
+      makeTenantRequest(tenantA.slug, `/api/admin/tuition/invoices/${inv1!.id}`, {
+        method: "PATCH",
+        cookieHeader: teacherA.cookieHeader,
+        jsonBody: {
+          action: "DEFER_DEBT",
+          isDeferred: true,
+          paidAmount: 200_000,
+          debtNote: "Nợ 300k sang tháng sau",
+        },
+      }),
+      makeContext({ invoiceId: inv1!.id })
+    );
+    expect(deferRes.status).toBe(200);
+
+    // 3. status=DEBT query returns debt invoices cleanly
+    const debtFilterRes = await adminTuitionInvoicesGet(
+      makeTenantRequest(tenantA.slug, "/api/admin/tuition/invoices?status=DEBT", {
+        cookieHeader: teacherA.cookieHeader,
+      })
+    );
+    expect(debtFilterRes.status).toBe(200);
+    const debtJson = (await debtFilterRes.json()) as {
+      invoices: Array<{ id: string }>;
+      summary: { totalDebtAmount: number };
+    };
+    expect(debtJson.invoices.some((i) => i.id === inv1!.id)).toBe(true);
+
+    // 4. Student creates bundled VietQR for both months (300k + 600k = 900k)
+    const batchQrRes = await studentBatchQrPost(
+      makeTenantRequest(tenantA.slug, "/api/student/tuition/batches/qr", {
+        method: "POST",
+        cookieHeader: studentA.cookieHeader,
+        jsonBody: { invoiceIds: [inv1!.id, inv2!.id] },
+      })
+    );
+    expect(batchQrRes.status).toBe(200);
+    const batchQrData = (await batchQrRes.json()) as {
+      batch: { id: string; totalAmount: number; transferCode: string };
+    };
+    expect(batchQrData.batch.totalAmount).toBe(900_000);
+    expect(batchQrData.batch.transferCode).toMatch(/^HP GOP /);
+
+    // 5. Student submits 1 receipt for the batch
+    const batchReceiptRes = await studentBatchReceiptPost(
+      makeTenantRequest(
+        tenantA.slug,
+        `/api/student/tuition/batches/${batchQrData.batch.id}/receipt`,
+        {
+          method: "POST",
+          cookieHeader: studentA.cookieHeader,
+          jsonBody: {
+            receiptImageKey: `tenants/${tenantA.id}/receipts/2026/12/http-batch.webp`,
+          },
+        }
+      ),
+      makeContext({ batchId: batchQrData.batch.id })
+    );
+    expect(batchReceiptRes.status).toBe(200);
+
+    // 6. Cross-tenant teacher B cannot approve batch (404)
+    const crossBatchApprove = await adminTuitionBatchPatch(
+      makeTenantRequest(
+        tenantB.slug,
+        `/api/admin/tuition/batches/${batchQrData.batch.id}`,
+        {
+          method: "PATCH",
+          cookieHeader: teacherB.cookieHeader,
+          jsonBody: { action: "APPROVE" },
+        }
+      ),
+      makeContext({ batchId: batchQrData.batch.id })
+    );
+    expect(crossBatchApprove.status).toBe(404);
+
+    // 7. Teacher A approves entire batch in 1 click (200)
+    const approveBatchRes = await adminTuitionBatchPatch(
+      makeTenantRequest(
+        tenantA.slug,
+        `/api/admin/tuition/batches/${batchQrData.batch.id}`,
+        {
+          method: "PATCH",
+          cookieHeader: teacherA.cookieHeader,
+          jsonBody: { action: "APPROVE" },
+        }
+      ),
+      makeContext({ batchId: batchQrData.batch.id })
+    );
+    expect(approveBatchRes.status).toBe(200);
+    const approveJson = (await approveBatchRes.json()) as {
+      approvedCount: number;
+    };
+    expect(approveJson.approvedCount).toBe(2);
   });
 });

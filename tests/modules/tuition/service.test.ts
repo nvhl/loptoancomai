@@ -18,8 +18,11 @@ import { getStudentClassPaywallState } from "@/modules/tuition/paywall";
 import {
   adjustTuitionInvoice,
   approveTuitionInvoices,
+  approveTuitionPaymentBatch,
   cleanupOrphanedTuitionReceiptKey,
   createBillingCycleAndInvoices,
+  createOrGetStudentPaymentBatchQr,
+  deferOrRecordPartialTuitionInvoice,
   deleteBillingCycle,
   deriveTuitionStatusBreakdown,
   ensureStudentTuitionInvoices,
@@ -30,8 +33,10 @@ import {
   listStudentTuitionInvoices,
   listTeacherTuitionInvoices,
   rejectTuitionInvoice,
+  rejectTuitionPaymentBatch,
   reopenTuitionInvoice,
   settleTuitionInvoiceManually,
+  submitStudentPaymentBatchReceipt,
   submitTuitionReceipt,
   updateBillingCycle,
 } from "@/modules/tuition/service";
@@ -706,7 +711,7 @@ describe("tuition/service (billing cycles, invoices, VietQR, receipts, approval 
       })
     ).rejects.toThrow(TuitionNotFoundError);
 
-    // Invalid amount or empty note rejected
+    // Invalid amount (1..999) rejected; optional note and >300 char note validated
     await expect(
       adjustTuitionInvoice(db, {
         tenantId: tenant.id,
@@ -720,11 +725,21 @@ describe("tuition/service (billing cycles, invoices, VietQR, receipts, approval 
         tenantId: tenant.id,
         invoiceId: inv.id,
         amount: 750_000,
-        adjustmentNote: " ",
+        adjustmentNote: "a".repeat(301),
       })
     ).rejects.toThrow(TuitionValidationError);
 
-    // Valid adjustment updates amount & note and resets QR pin
+    // Valid adjustment updates amount & note and resets QR pin (also supports blank/optional note)
+    const adjustedNoNote = await adjustTuitionInvoice(db, {
+      tenantId: tenant.id,
+      invoiceId: inv.id,
+      amount: 800_000,
+      adjustmentNote: " ",
+    });
+    expect(adjustedNoNote.amount).toBe(800_000);
+    expect(adjustedNoNote.adjustmentNote).toBeNull();
+    expect(adjustedNoNote.qrPinnedAt).toBeNull();
+
     const adjusted = await adjustTuitionInvoice(db, {
       tenantId: tenant.id,
       invoiceId: inv.id,
@@ -733,7 +748,6 @@ describe("tuition/service (billing cycles, invoices, VietQR, receipts, approval 
     });
     expect(adjusted.amount).toBe(750_000);
     expect(adjusted.adjustmentNote).toBe("Nghỉ 2 buổi có phép");
-    expect(adjusted.qrPinnedAt).toBeNull();
 
     const [teacherList, studentList] = await Promise.all([
       listTeacherTuitionInvoices(db, { tenantId: tenant.id }),
@@ -746,20 +760,265 @@ describe("tuition/service (billing cycles, invoices, VietQR, receipts, approval 
       "Nghỉ 2 buổi có phép"
     );
 
-    // Settled invoice cannot be adjusted without reopening first
+    // Teacher can ALSO adjust tuition after receipt submission (PENDING_REVIEW) AND after settlement (PAID_OFFLINE/APPROVED)
+    await submitTuitionReceipt(db, {
+      tenantId: tenant.id,
+      userId: student.id,
+      invoiceId: inv.id,
+      receiptImageKey: `tenants/${tenant.id}/receipts/2026/12/adjust-pending.webp`,
+    });
+    const adjustedPending = await adjustTuitionInvoice(db, {
+      tenantId: tenant.id,
+      invoiceId: inv.id,
+      amount: 650_000,
+      adjustmentNote: "Điều chỉnh khi đang chờ duyệt",
+    });
+    expect(adjustedPending.amount).toBe(650_000);
+    expect(adjustedPending.status).toBe(InvoiceStatus.PENDING_REVIEW);
+
     await settleTuitionInvoiceManually(db, {
       tenantId: tenant.id,
       invoiceId: inv.id,
       status: InvoiceStatus.PAID_OFFLINE,
     });
+    const adjustedSettled = await adjustTuitionInvoice(db, {
+      tenantId: tenant.id,
+      invoiceId: inv.id,
+      amount: 600_000,
+      adjustmentNote: "Điều chỉnh sau khi thu tiền mặt",
+    });
+    expect(adjustedSettled.amount).toBe(600_000);
+    expect(adjustedSettled.paidAmount).toBe(600_000);
+  });
+
+  it("supports per-student custom tuition for future months, monthly debt deferral/partial payments, and bundled multi-month VietQR payment", async () => {
+    const tenant = await createTenant("debt-bundle");
+    const otherTenant = await createTenant("debt-bundle-iso");
+    const student = await createStudent(tenant.id, "Lê Nợ Và Gộp Tháng");
+    const peer = await createStudent(tenant.id, "Trần Bạn Cùng Lớp");
+
+    const { defaultClassGroup } = await createCourse(db, {
+      tenantId: tenant.id,
+      title: "Toán 12 - Nợ & Gộp",
+    });
+    const bank = await createBankAccount(db, {
+      tenantId: tenant.id,
+      bankBin: "970422",
+      bankShortName: "MBBank",
+      accountNumber: "0999888777",
+      accountHolder: "CO MAI",
+      priorityOrder: 1,
+    });
+    await updateClassGroup(db, {
+      tenantId: tenant.id,
+      classGroupId: defaultClassGroup.id,
+      billingMode: BillingMode.MONTHLY,
+      tuitionAmount: 600_000,
+      bankRoutingMode: BankRoutingMode.FIXED,
+      fixedBankAccountId: bank.id,
+    });
+    await db.enrollment.createMany({
+      data: [
+        {
+          userId: student.id,
+          classGroupId: defaultClassGroup.id,
+          status: EnrollmentStatus.ACTIVE,
+        },
+        {
+          userId: peer.id,
+          classGroupId: defaultClassGroup.id,
+          status: EnrollmentStatus.ACTIVE,
+        },
+      ],
+    });
+
+    // Issue Month 10 (overdue) and adjust student's tuition with applyToFutureMonths = true (500k)
+    const octCycle = await createBillingCycleAndInvoices(db, {
+      tenantId: tenant.id,
+      classGroupId: defaultClassGroup.id,
+      title: "Học phí Tháng 10/2026",
+      amount: 600_000,
+      dueDate: new Date("2026-10-10T16:59:59Z"),
+      graceDays: 5,
+      periodMonth: "2026-10",
+    });
+    const octInv = octCycle.invoices.find((i) => i.userId === student.id)!;
+
+    await adjustTuitionInvoice(db, {
+      tenantId: tenant.id,
+      invoiceId: octInv.id,
+      amount: 500_000,
+      adjustmentNote: "Giảm học phí 2 anh em",
+      applyToFutureMonths: true,
+    });
+
+    // Issue Month 11 & Month 12 -> student automatically inherits custom 500k while peer gets 600k!
+    const novCycle = await createBillingCycleAndInvoices(db, {
+      tenantId: tenant.id,
+      classGroupId: defaultClassGroup.id,
+      title: "Học phí Tháng 11/2026",
+      amount: 600_000,
+      dueDate: new Date("2026-11-10T16:59:59Z"),
+      graceDays: 5,
+      periodMonth: "2026-11",
+    });
+    const decCycle = await createBillingCycleAndInvoices(db, {
+      tenantId: tenant.id,
+      classGroupId: defaultClassGroup.id,
+      title: "Học phí Tháng 12/2026",
+      amount: 600_000,
+      dueDate: new Date("2026-12-10T16:59:59Z"),
+      graceDays: 5,
+      periodMonth: "2026-12",
+    });
+
+    const novInv = novCycle.invoices.find((i) => i.userId === student.id)!;
+    const decInv = decCycle.invoices.find((i) => i.userId === student.id)!;
+    const novPeer = novCycle.invoices.find((i) => i.userId === peer.id)!;
+    expect(novInv.amount).toBe(500_000);
+    expect(decInv.amount).toBe(500_000);
+    expect(novPeer.amount).toBe(600_000);
+
+    // Defer Oct (with 200k partial payment -> 300k remaining debt) and defer Nov & Dec
+    const evalDate = new Date("2026-12-20T00:00:00Z");
+    const lockedBeforeDefer = await getStudentClassPaywallState(db, {
+      tenantId: tenant.id,
+      userId: student.id,
+      classGroupId: defaultClassGroup.id,
+      now: evalDate,
+    });
+    expect(lockedBeforeDefer.unlocked).toBe(false);
+
+    const deferredOct = await deferOrRecordPartialTuitionInvoice(db, {
+      tenantId: tenant.id,
+      invoiceId: octInv.id,
+      isDeferred: true,
+      debtDueDate: new Date("2026-12-31T16:59:59Z"),
+      debtNote: "Đóng trước 200k tiền mặt, nợ 300k",
+      paidAmount: 200_000,
+    });
+    expect(deferredOct.paidAmount).toBe(200_000);
+    expect(deferredOct.remainingAmount).toBe(300_000);
+    expect(deferredOct.isDeferred).toBe(true);
+
+    await deferOrRecordPartialTuitionInvoice(db, {
+      tenantId: tenant.id,
+      invoiceId: novInv.id,
+      isDeferred: true,
+      debtDueDate: new Date("2026-12-31T16:59:59Z"),
+      debtNote: "Xin gộp đóng cùng tháng 12",
+    });
+    await deferOrRecordPartialTuitionInvoice(db, {
+      tenantId: tenant.id,
+      invoiceId: decInv.id,
+      isDeferred: true,
+      debtDueDate: new Date("2026-12-31T16:59:59Z"),
+    });
+
+    // Paywall UNLOCKED with reason DEFERRED_DEBT while within debtDueDate!
+    const unlockedDuringDefer = await getStudentClassPaywallState(db, {
+      tenantId: tenant.id,
+      userId: student.id,
+      classGroupId: defaultClassGroup.id,
+      now: evalDate,
+    });
+    expect(unlockedDuringDefer.unlocked).toBe(true);
+    expect(unlockedDuringDefer.reason).toBe("DEFERRED_DEBT");
+
+    // Single invoice VietQR for partial-paid Oct encodes exact remaining 300,000 VND
+    const octQr = await getStudentInvoiceQr(db, {
+      tenantId: tenant.id,
+      userId: student.id,
+      invoiceId: octInv.id,
+    });
+    expect(octQr.invoice.remainingAmount).toBe(300_000);
+
+    // Teacher DEBT filter finds student's debt invoices accurately
+    const debtView = await listTeacherTuitionInvoices(db, {
+      tenantId: tenant.id,
+      status: "DEBT",
+      search: "Lê Nợ",
+    });
+    expect(debtView.invoices).toHaveLength(3);
+    expect(debtView.summary.totalDebtAmount).toBe(1_300_000); // 300k + 500k + 500k
+
+    // Student bundles all 3 months into ONE VietQR payment batch (300k + 500k + 500k = 1,300,000 VND)
+    const batchQr = await createOrGetStudentPaymentBatchQr(db, {
+      tenantId: tenant.id,
+      userId: student.id,
+      invoiceIds: [octInv.id, novInv.id, decInv.id],
+    });
+    expect(batchQr.batch.totalAmount).toBe(1_300_000);
+    expect(batchQr.batch.transferCode).toMatch(/^HP GOP /);
+    expect(batchQr.batch.invoices).toHaveLength(3);
+
+    // Peer cannot bundle or submit receipt for student's invoices
     await expect(
-      adjustTuitionInvoice(db, {
+      createOrGetStudentPaymentBatchQr(db, {
         tenantId: tenant.id,
-        invoiceId: inv.id,
-        amount: 600_000,
-        adjustmentNote: "Thử sửa sau khi duyệt",
+        userId: peer.id,
+        invoiceIds: [octInv.id, novInv.id],
+      })
+    ).rejects.toThrow(TuitionAccessError);
+
+    // Student submits ONE receipt image for all 3 bundled months
+    const sharedReceiptKey = `tenants/${tenant.id}/receipts/2026/12/bundled-3-months.webp`;
+    const submittedBatch = await submitStudentPaymentBatchReceipt(db, {
+      tenantId: tenant.id,
+      userId: student.id,
+      batchId: batchQr.batch.id,
+      receiptImageKey: sharedReceiptKey,
+    });
+    expect(submittedBatch.invoiceCount).toBe(3);
+    expect(submittedBatch.status).toBe(InvoiceStatus.PENDING_REVIEW);
+
+    // Reusing the same receipt image on an invoice OUTSIDE the batch is still blocked (409)
+    await expect(
+      submitTuitionReceipt(db, {
+        tenantId: tenant.id,
+        userId: peer.id,
+        invoiceId: novPeer.id,
+        receiptImageKey: sharedReceiptKey,
       })
     ).rejects.toThrow(TuitionValidationError);
+
+    // Cross-tenant batch approval blocked (404)
+    await expect(
+      approveTuitionPaymentBatch(db, {
+        tenantId: otherTenant.id,
+        batchId: batchQr.batch.id,
+      })
+    ).rejects.toThrow(TuitionNotFoundError);
+
+    // Teacher rejects batch -> all 3 invoices move to REJECTED; student resubmits -> teacher approves all 3 in 1 click!
+    const rejectedBatch = await rejectTuitionPaymentBatch(db, {
+      tenantId: tenant.id,
+      batchId: batchQr.batch.id,
+      rejectReason: "Ảnh bị mờ số tiền",
+    });
+    expect(rejectedBatch.rejectedCount).toBe(3);
+
+    await submitStudentPaymentBatchReceipt(db, {
+      tenantId: tenant.id,
+      userId: student.id,
+      batchId: batchQr.batch.id,
+      receiptImageKey: `tenants/${tenant.id}/receipts/2026/12/bundled-3-months-v2.webp`,
+    });
+
+    const approvedBatch = await approveTuitionPaymentBatch(db, {
+      tenantId: tenant.id,
+      batchId: batchQr.batch.id,
+    });
+    expect(approvedBatch.approvedCount).toBe(3);
+
+    const finalPaywall = await getStudentClassPaywallState(db, {
+      tenantId: tenant.id,
+      userId: student.id,
+      classGroupId: defaultClassGroup.id,
+      now: new Date("2027-01-15T00:00:00Z"),
+    });
+    expect(finalPaywall.unlocked).toBe(true);
+    expect(finalPaywall.reason).toBe("SETTLED_ALL");
   });
 
   it("cleans up prior REJECTED receipt R2 key on resubmit, serves fresh receipt URLs, and safely deletes unreferenced orphan keys only", async () => {

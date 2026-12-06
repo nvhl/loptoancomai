@@ -213,6 +213,48 @@ describe("tuition/paywall (pure rules + curriculum, document & exam enforcement)
     expect(pastDue.unlocked).toBe(false);
     expect(pastDue.reason).toBe("MONTHLY_PAST_DUE");
     expect(pastDue.overdueInvoiceId).toBe("inv-m2");
+
+    // 4d. MONTHLY deferred debt: teacher allows deferring past-due invoice -> DEFERRED_DEBT (unlocked) until debtDueDate
+    const deferredValid = evaluateClassPaywallFromRecords({
+      billingMode: BillingMode.MONTHLY,
+      manualAccessUntil: null,
+      hasAnyBillingCycles: true,
+      invoices: [
+        { id: "inv-m1", status: InvoiceStatus.APPROVED, dueDate: new Date("2026-11-04T09:59:00.000Z"), graceDays: 5 },
+        {
+          id: "inv-m2",
+          status: InvoiceStatus.UNPAID,
+          dueDate: dueDate6DaysAgo,
+          graceDays: 5,
+          isDeferred: true,
+          debtDueDate: new Date("2026-12-25T16:59:59.000Z"),
+        },
+      ],
+      now,
+    });
+    expect(deferredValid.unlocked).toBe(true);
+    expect(deferredValid.reason).toBe("DEFERRED_DEBT");
+
+    // 4e. MONTHLY deferred debt expired past debtDueDate -> MONTHLY_PAST_DUE (locked again)
+    const deferredExpired = evaluateClassPaywallFromRecords({
+      billingMode: BillingMode.MONTHLY,
+      manualAccessUntil: null,
+      hasAnyBillingCycles: true,
+      invoices: [
+        { id: "inv-m1", status: InvoiceStatus.APPROVED, dueDate: new Date("2026-11-04T09:59:00.000Z"), graceDays: 5 },
+        {
+          id: "inv-m2",
+          status: InvoiceStatus.UNPAID,
+          dueDate: dueDate6DaysAgo,
+          graceDays: 5,
+          isDeferred: true,
+          debtDueDate: new Date("2026-12-09T16:59:59.000Z"),
+        },
+      ],
+      now,
+    });
+    expect(deferredExpired.unlocked).toBe(false);
+    expect(deferredExpired.reason).toBe("MONTHLY_PAST_DUE");
   });
 
   it("enforces paywall across curriculum, lesson documents, and exams while preserving isFreePreview, mid-term unlock, manualAccessUntil, and old attempt history (Review Focus #3 & #4)", async () => {
