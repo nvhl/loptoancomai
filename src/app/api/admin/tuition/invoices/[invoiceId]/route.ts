@@ -7,6 +7,7 @@ import { tuitionErrorResponse } from "@/modules/tuition/errors";
 import {
   adjustTuitionInvoice,
   approveTuitionInvoices,
+  deferOrRecordPartialTuitionInvoice,
   rejectTuitionInvoice,
   reopenTuitionInvoice,
   settleTuitionInvoiceManually,
@@ -43,13 +44,30 @@ const patchInvoiceSchema = z.discriminatedUnion("action", [
     amount: z
       .number({ invalid_type_error: "Số tiền học phí không hợp lệ." })
       .int("Số tiền học phí phải là số nguyên.")
-      .min(1000, "Số tiền tối thiểu là 1.000 đ.")
-      .max(100_000_000, "Số tiền vượt quá giới hạn cho phép."),
+      .refine((v) => v === 0 || (v >= 1000 && v <= 100_000_000), {
+        message: "Số tiền phải là 0 đ hoặc từ 1.000 đ đến 100.000.000 đ.",
+      }),
     adjustmentNote: z
       .string()
-      .trim()
-      .min(2, "Vui lòng nhập ghi chú điều chỉnh (2–300 ký tự).")
-      .max(300, "Ghi chú điều chỉnh tối đa 300 ký tự."),
+      .max(300, "Ghi chú điều chỉnh tối đa 300 ký tự.")
+      .nullable()
+      .optional(),
+    applyToFutureMonths: z.boolean().optional(),
+  }),
+  z.object({
+    action: z.literal("DEFER_DEBT"),
+    isDeferred: z.boolean(),
+    debtDueDate: z.string().datetime().nullable().optional(),
+    debtNote: z
+      .string()
+      .max(300, "Ghi chú ghi nợ tối đa 300 ký tự.")
+      .nullable()
+      .optional(),
+    paidAmount: z
+      .number({ invalid_type_error: "Số tiền đã đóng một phần không hợp lệ." })
+      .int("Số tiền đã đóng một phần phải là số nguyên.")
+      .min(0, "Số tiền đã đóng một phần không được âm.")
+      .optional(),
   }),
 ]);
 
@@ -112,7 +130,19 @@ export async function PATCH(
           tenantId: auth.tenant.id,
           invoiceId,
           amount: body.amount,
-          adjustmentNote: body.adjustmentNote,
+          adjustmentNote: body.adjustmentNote ?? null,
+          applyToFutureMonths: body.applyToFutureMonths,
+        });
+        return NextResponse.json({ invoice }, { headers: NO_STORE_HEADERS });
+      }
+      case "DEFER_DEBT": {
+        const invoice = await deferOrRecordPartialTuitionInvoice(db, {
+          tenantId: auth.tenant.id,
+          invoiceId,
+          isDeferred: body.isDeferred,
+          debtDueDate: body.debtDueDate ? new Date(body.debtDueDate) : null,
+          debtNote: body.debtNote,
+          paidAmount: body.paidAmount,
         });
         return NextResponse.json({ invoice }, { headers: NO_STORE_HEADERS });
       }

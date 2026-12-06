@@ -10,6 +10,7 @@ import { CourseNotFoundError } from "@/modules/courses/errors";
 import {
   approveEnrollments,
   listClassEnrollments,
+  updateEnrollmentCustomTuition,
   updateEnrollmentStatus,
   updateStudentParentPhone,
 } from "@/modules/courses/roster";
@@ -28,6 +29,8 @@ const updateEnrollmentSchema = z.object({
   enrollmentId: z.string().trim().min(1, "Thiếu mã ghi danh."),
   status: enrollmentStatusSchema.optional(),
   parentPhone: z.string().max(20).nullable().optional(),
+  customTuitionAmount: z.number().int().min(0).max(100_000_000).nullable().optional(),
+  customTuitionNote: z.string().max(300).nullable().optional(),
 });
 
 export async function GET(
@@ -114,6 +117,15 @@ export async function PATCH(
         parentPhone: body.parentPhone,
       });
     }
+    if (body.customTuitionAmount !== undefined) {
+      enrollment = await updateEnrollmentCustomTuition(db, {
+        tenantId: auth.tenant.id,
+        classGroupId,
+        enrollmentId: target.id,
+        customTuitionAmount: body.customTuitionAmount,
+        customTuitionNote: body.customTuitionNote,
+      });
+    }
     if (body.status !== undefined) {
       enrollment = await updateEnrollmentStatus(db, {
         tenantId: auth.tenant.id,
@@ -146,6 +158,8 @@ export async function PATCH(
         classGroupId: current.classGroupId,
         status: current.status,
         manualAccessUntil: current.manualAccessUntil,
+        customTuitionAmount: current.customTuitionAmount,
+        customTuitionNote: current.customTuitionNote,
         joinedAt: current.joinedAt,
         updatedAt: current.updatedAt,
         student: current.user,
