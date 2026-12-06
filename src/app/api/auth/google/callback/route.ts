@@ -23,7 +23,13 @@ import {
   TenantDisabledError,
   authenticateGoogleProfile,
 } from "@/modules/auth/service";
-import { resolveHostDomainZone } from "@/modules/tenant/domain-zone";
+import {
+  isLocalOrInternalHost,
+  normalizeHostHeader,
+  readTrustedHostFromHeaders,
+  resolveHostDomainZone,
+} from "@/modules/tenant/domain-zone";
+import { TENANT_COOKIE_NAME } from "@/modules/tenant/resolve";
 
 function buildErrorRedirect(
   targetOrigin: string,
@@ -46,8 +52,7 @@ function buildErrorRedirect(
 }
 
 export async function GET(request: Request) {
-  const rawHost =
-    request.headers.get("x-forwarded-host") ?? request.headers.get("host");
+  const rawHost = readTrustedHostFromHeaders(request.headers);
   if (
     resolveHostDomainZone({
       host: rawHost,
@@ -96,6 +101,17 @@ export async function GET(request: Request) {
   const returnOrigin = statePayload.returnOrigin;
   const isSameOrigin =
     new URL(returnOrigin).origin === new URL(appUrl).origin;
+  const normalizedReturnHost = normalizeHostHeader(new URL(returnOrigin).host);
+  const normalizedTenantCustomDomain = normalizeHostHeader(tenant.customDomain);
+
+  if (
+    isSameOrigin &&
+    !isLocalOrInternalHost(normalizedReturnHost) &&
+    Boolean(normalizedTenantCustomDomain) &&
+    normalizedTenantCustomDomain !== normalizedReturnHost
+  ) {
+    return buildErrorRedirect(appUrl, "tenant_unavailable", true);
+  }
 
   if (!tenant.isActive) {
     return buildErrorRedirect(returnOrigin, "tenant_unavailable", isSameOrigin);
@@ -203,18 +219,28 @@ export async function GET(request: Request) {
       statePayload.nextPath
     );
 
+    const isReturnSecure = isSecureOrigin(returnOrigin);
     const response = NextResponse.redirect(new URL(redirectTo, returnOrigin));
     response.cookies.set(OAUTH_STATE_COOKIE_NAME, "", {
       httpOnly: true,
       sameSite: "lax",
       path: "/",
-      secure: isSecureOrigin(returnOrigin),
+      secure: isReturnSecure,
       maxAge: 0,
     });
+    if (!normalizedTenantCustomDomain) {
+      response.cookies.set(TENANT_COOKIE_NAME, tenant.slug, {
+        httpOnly: true,
+        sameSite: "lax",
+        path: "/",
+        secure: isReturnSecure,
+        maxAge: 30 * 24 * 60 * 60,
+      });
+    }
     response.cookies.set(
       getTenantSessionCookieName(tenant.slug),
       result.rawToken,
-      buildSessionCookieOptions(result.expiresAt, isSecureOrigin(returnOrigin))
+      buildSessionCookieOptions(result.expiresAt, isReturnSecure)
     );
 
     return response;

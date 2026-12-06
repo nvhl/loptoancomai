@@ -13,12 +13,14 @@ import {
   resolveSafeErrorOrigin,
   signOAuthState,
 } from "@/modules/auth/oauth-state";
-import { resolveHostDomainZone } from "@/modules/tenant/domain-zone";
+import {
+  readTrustedHostFromHeaders,
+  resolveHostDomainZone,
+} from "@/modules/tenant/domain-zone";
 import { resolveTenantFromRequest } from "@/modules/tenant/resolve";
 
 export async function GET(request: Request) {
-  const rawHost =
-    request.headers.get("x-forwarded-host") ?? request.headers.get("host");
+  const rawHost = readTrustedHostFromHeaders(request.headers);
   if (
     resolveHostDomainZone({
       host: rawHost,

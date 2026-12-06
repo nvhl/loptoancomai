@@ -25,6 +25,7 @@ import {
 } from "@/modules/security/rate-limit";
 import {
   isSuperAdminSurfaceBlockedOnHost,
+  readTrustedHostFromHeaders,
   resolveHostDomainZone,
 } from "@/modules/tenant/domain-zone";
 import { resolveTenantFromRequest } from "@/modules/tenant/resolve";
@@ -47,8 +48,7 @@ export async function POST(request: Request) {
     }
 
     const parsed = loginSchema.parse(rawBody);
-    const rawHost =
-      request.headers.get("x-forwarded-host") ?? request.headers.get("host");
+    const rawHost = readTrustedHostFromHeaders(request.headers);
     const domainZone = resolveHostDomainZone({
       host: rawHost,
       baseDomain: process.env.BASE_DOMAIN,

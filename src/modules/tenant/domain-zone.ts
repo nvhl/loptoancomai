@@ -1,5 +1,24 @@
+export const DIRECT_RESPONSE_SECURITY_HEADERS: Record<string, string> = {
+  "X-Content-Type-Options": "nosniff",
+  "Referrer-Policy": "strict-origin-when-cross-origin",
+  "X-Frame-Options": "SAMEORIGIN",
+  "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+};
+
 function stripTrailingDots(value: string): string {
   return value.replace(/\.+$/, "");
+}
+
+export function normalizeRoutePathname(pathname: string): string {
+  if (!pathname || pathname === "/") {
+    return "/";
+  }
+  return pathname.replace(/\/+$/, "") || "/";
+}
+
+export function isSuperAdminModeParam(mode?: string | null): boolean {
+  const normalized = mode?.trim().toLowerCase() ?? "";
+  return normalized === "super-admin" || normalized === "super_admin";
 }
 
 export function normalizeDomainOption(
@@ -68,6 +87,39 @@ export function isLocalOrInternalHost(
     return true;
   }
   return false;
+}
+
+/**
+ * Extract the authoritative request host while defending against client-spoofed
+ * `X-Forwarded-Host` headers behind Cloudflare Tunnel (`cloudflared`) or direct HTTP:
+ * 1. When Cloudflare proxy headers (`CF-Ray` / `CF-Connecting-IP`) are present,
+ *    Cloudflare places the verified public hostname in `Host` and passes client
+ *    `X-Forwarded-Host` untouched — always trust `Host`.
+ * 2. When `Host` itself is already a non-local external domain (e.g. Caddy `{host}`
+ *    or `cloudflared` default ingress), trust `Host` directly so a spoofed
+ *    `X-Forwarded-Host` (`127.0.0.1` or another zone's domain) cannot cross zones.
+ * 3. Fall back to `X-Forwarded-Host` only when `Host` is missing or local/internal
+ *    (e.g. upstream reverse proxy targeting `http://127.0.0.1:3000` or `http://web:3000`).
+ */
+export function readTrustedHostFromHeaders(
+  headers: Pick<Headers, "get">
+): string | null {
+  const directHost = headers.get("host");
+  const forwardedHost = headers.get("x-forwarded-host");
+  const isCloudflareProxy = Boolean(
+    headers.get("cf-ray")?.trim() || headers.get("cf-connecting-ip")?.trim()
+  );
+
+  if (isCloudflareProxy && directHost?.trim()) {
+    return directHost;
+  }
+
+  const normalizedDirect = normalizeHostHeader(directHost);
+  if (normalizedDirect && !isLocalOrInternalHost(normalizedDirect)) {
+    return directHost;
+  }
+
+  return forwardedHost ?? directHost;
 }
 
 export type HostDomainZone = "local" | "super_admin" | "base" | "custom";
@@ -141,19 +193,22 @@ function matchesPrefix(pathname: string, prefix: string): boolean {
  * Every classroom/student/teacher/public-trial/OAuth path returns 404.
  */
 export function isPathAllowedOnSuperAdminZone(pathname: string): boolean {
+  if (pathname.startsWith("/_next/")) {
+    return true;
+  }
+  const cleanPath = normalizeRoutePathname(pathname);
   if (
-    pathname === "/" ||
-    pathname === "/login" ||
-    pathname === "/change-password" ||
-    matchesPrefix(pathname, "/super-admin") ||
-    matchesPrefix(pathname, "/api/super-admin") ||
-    pathname === "/api/auth/login" ||
-    pathname === "/api/auth/logout" ||
-    pathname === "/api/auth/change-password" ||
-    pathname === "/api/health" ||
-    pathname.startsWith("/_next/") ||
-    pathname === "/icon" ||
-    pathname === "/favicon.ico"
+    cleanPath === "/" ||
+    cleanPath === "/login" ||
+    cleanPath === "/change-password" ||
+    matchesPrefix(cleanPath, "/super-admin") ||
+    matchesPrefix(cleanPath, "/api/super-admin") ||
+    cleanPath === "/api/auth/login" ||
+    cleanPath === "/api/auth/logout" ||
+    cleanPath === "/api/auth/change-password" ||
+    cleanPath === "/api/health" ||
+    cleanPath === "/icon" ||
+    cleanPath === "/favicon.ico"
   ) {
     return true;
   }

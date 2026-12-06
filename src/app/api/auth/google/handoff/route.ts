@@ -24,7 +24,10 @@ import {
   TenantDisabledError,
   authenticateGoogleProfile,
 } from "@/modules/auth/service";
-import { resolveHostDomainZone } from "@/modules/tenant/domain-zone";
+import {
+  readTrustedHostFromHeaders,
+  resolveHostDomainZone,
+} from "@/modules/tenant/domain-zone";
 import { resolveTenantFromRequest } from "@/modules/tenant/resolve";
 
 function buildHandoffErrorRedirect(origin: string, code: string): NextResponse {
@@ -42,8 +45,7 @@ function buildHandoffErrorRedirect(origin: string, code: string): NextResponse {
 }
 
 export async function GET(request: Request) {
-  const rawHost =
-    request.headers.get("x-forwarded-host") ?? request.headers.get("host");
+  const rawHost = readTrustedHostFromHeaders(request.headers);
   if (
     resolveHostDomainZone({
       host: rawHost,

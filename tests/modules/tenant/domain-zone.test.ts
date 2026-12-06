@@ -38,18 +38,34 @@ vi.mock("next/navigation", () => ({
 }));
 
 import HomePage from "@/app/page";
-import LoginPage from "@/app/(auth)/login/page";
+import LoginPage, {
+  generateMetadata as generateLoginMetadata,
+} from "@/app/(auth)/login/page";
+import ChangePasswordPage from "@/app/(auth)/change-password/page";
+import SuperAdminPage from "@/app/(super-admin)/super-admin/page";
 import { POST as loginPost } from "@/app/api/auth/login/route";
 import { POST as logoutPost } from "@/app/api/auth/logout/route";
+import { POST as changePasswordPost } from "@/app/api/auth/change-password/route";
+import { POST as completeProfileCancelPost } from "@/app/api/auth/complete-profile/cancel/route";
+import { GET as googleCallbackGet } from "@/app/api/auth/google/callback/route";
+import { POST as storagePresignPost } from "@/app/api/storage/presign/route";
 import { GET as caddyAskGet } from "@/app/api/internal/caddy-ask/route";
 import { GET as tenantsGet } from "@/app/api/super-admin/tenants/route";
 import { GET as tenantEntryGet } from "@/app/t/[slug]/route";
 import { middleware } from "@/middleware";
+import {
+  OAUTH_STATE_COOKIE_NAME,
+  getTenantSessionCookieName,
+} from "@/modules/auth/cookies";
+import { signOAuthState } from "@/modules/auth/oauth-state";
+import { requireSuperAdminPageSession } from "@/modules/super-admin/page-auth";
 import { createTeacherTenant } from "@/modules/super-admin/service";
+import { requireTenantApiSession } from "@/modules/tenant/api-auth";
 import {
   isPathAllowedOnSuperAdminZone,
   isSuperAdminSurfaceBlockedOnHost,
   isTenantPathEntryBlockedOnHost,
+  readTrustedHostFromHeaders,
   resolveHostDomainZone,
 } from "@/modules/tenant/domain-zone";
 import {
@@ -499,5 +515,353 @@ describe("3-zone domain isolation (SUPER_ADMIN_DOMAIN, BASE_DOMAIN, customDomain
       )
     );
     expect(caddyRes.status).toBe(200);
+  });
+
+  it("defends against X-Forwarded-Host spoofing (Cloudflare Tunnel, direct HTTP, comma lists), trailing slashes, and uppercase mode params", async () => {
+    // 1. Cloudflare Tunnel request to loptoancomai.io.vn with spoofed X-Forwarded-Host -> MUST stay in custom zone (404 on /super-admin)
+    for (const spoofedXfh of [
+      "wdh-admin.nvhl.id.vn",
+      "wdh-admin.nvhl.id.vn, loptoancomai.io.vn",
+      "127.0.0.1:3000",
+      "localhost:3000",
+    ]) {
+      const cfHeaders = new Headers({
+        host: "loptoancomai.io.vn",
+        "x-forwarded-host": spoofedXfh,
+        "cf-ray": "8abcdef012345678-SGN",
+        "cf-connecting-ip": "203.113.10.20",
+      });
+      expect(readTrustedHostFromHeaders(cfHeaders)).toBe("loptoancomai.io.vn");
+
+      const mwRes = middleware(
+        new NextRequest("https://loptoancomai.io.vn/super-admin", {
+          headers: cfHeaders,
+        })
+      );
+      expect(mwRes.status).toBe(404);
+      expect(mwRes.headers.get("x-content-type-options")).toBe("nosniff");
+      expect(mwRes.headers.get("x-frame-options")).toBe("SAMEORIGIN");
+    }
+
+    // 2. Direct public Host wdh.nvhl.id.vn + spoofed X-Forwarded-Host: 127.0.0.1:3000 -> MUST still 404 on /t/loptoancomai
+    const suffix = `${Date.now().toString(36)}xfh`;
+    const customTenant = await db.tenant.create({
+      data: {
+        slug: `comai-${suffix}`,
+        name: "Cô Mai XFH",
+        customDomain: `comai-${suffix}.io.vn`,
+        isActive: true,
+      },
+    });
+    createdTenantIds.push(customTenant.id);
+
+    const spoofedEntryRes = await tenantEntryGet(
+      new Request(`https://wdh.nvhl.id.vn/t/${customTenant.slug}`, {
+        headers: {
+          host: "wdh.nvhl.id.vn",
+          "x-forwarded-host": "127.0.0.1:3000",
+        },
+      }),
+      { params: Promise.resolve({ slug: customTenant.slug }) }
+    );
+    expect(spoofedEntryRes.status).toBe(404);
+    expect(spoofedEntryRes.headers.get("x-content-type-options")).toBe(
+      "nosniff"
+    );
+
+    // 3. Direct public Host wdh-admin.nvhl.id.vn + spoofed X-Forwarded-Host: loptoancomai.io.vn -> 404 on classroom pages & APIs
+    for (const blockedPath of ["/student", "/admin", "/t/loptoancomai"]) {
+      const mwRes = middleware(
+        new NextRequest(`https://wdh-admin.nvhl.id.vn${blockedPath}`, {
+          headers: {
+            host: "wdh-admin.nvhl.id.vn",
+            "x-forwarded-host": "loptoancomai.io.vn",
+          },
+        })
+      );
+      expect(mwRes.status).toBe(404);
+    }
+
+    const presignOnSa = await storagePresignPost(
+      new Request("https://wdh-admin.nvhl.id.vn/api/storage/presign", {
+        method: "POST",
+        headers: {
+          host: "wdh-admin.nvhl.id.vn",
+          "x-forwarded-host": "loptoancomai.io.vn",
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({
+          purpose: "ESSAY_PHOTO",
+          contentType: "image/png",
+          contentLength: 512,
+        }),
+      })
+    );
+    expect(presignOnSa.status).toBe(404);
+
+    const cancelOnSa = await completeProfileCancelPost(
+      new Request(
+        "https://wdh-admin.nvhl.id.vn/api/auth/complete-profile/cancel",
+        {
+          method: "POST",
+          headers: {
+            host: "wdh-admin.nvhl.id.vn",
+            "x-forwarded-host": "loptoancomai.io.vn",
+          },
+        }
+      )
+    );
+    expect(cancelOnSa.status).toBe(404);
+
+    // 4. Trailing-slash & uppercase ?mode=SUPER-ADMIN blocked on BASE_DOMAIN and customDomain
+    for (const trickyUrl of [
+      "https://wdh.nvhl.id.vn/login/?mode=SUPER-ADMIN",
+      "https://wdh.nvhl.id.vn/change-password/?mode=Super_Admin",
+      "https://loptoancomai.io.vn/login?mode=SUPER-ADMIN",
+      "https://loptoancomai.io.vn/t/",
+    ]) {
+      const parsed = new URL(trickyUrl);
+      const res = middleware(
+        new NextRequest(trickyUrl, { headers: { host: parsed.host } })
+      );
+      expect(res.status).toBe(404);
+    }
+
+    mockServerContext({ host: "loptoancomai.io.vn", cookies: {} });
+    await expect(
+      LoginPage({ searchParams: Promise.resolve({ mode: "SUPER-ADMIN" }) })
+    ).rejects.toThrow("NEXT_NOT_FOUND");
+  });
+
+  it("blocks stale wdh_tenant cookie + valid session token for customDomain tenant on wdh.nvhl.id.vn APIs and OAuth callback while allowing new teachers", async () => {
+    const suffix = `${Date.now().toString(36)}api`;
+    const customTenant = await db.tenant.create({
+      data: {
+        slug: `comai-${suffix}`,
+        name: "Cô Mai API",
+        customDomain: `comai-${suffix}.io.vn`,
+        isActive: true,
+      },
+    });
+    const newTenant = await db.tenant.create({
+      data: {
+        slug: `comoi-${suffix}`,
+        name: "Cô Mới API",
+        customDomain: null,
+        isActive: true,
+      },
+    });
+    createdTenantIds.push(customTenant.id, newTenant.id);
+
+    const customStudent = await db.user.create({
+      data: {
+        tenantId: customTenant.id,
+        phone: "0912000111",
+        fullName: "HS Custom",
+        role: UserRole.STUDENT,
+        mustChangePassword: false,
+      },
+    });
+    const newStudent = await db.user.create({
+      data: {
+        tenantId: newTenant.id,
+        phone: "0912000222",
+        fullName: "HS New Teacher",
+        role: UserRole.STUDENT,
+        mustChangePassword: false,
+      },
+    });
+    createdUserIds.push(customStudent.id, newStudent.id);
+
+    const customSess = await createSession(db, {
+      userId: customStudent.id,
+      tenantId: customTenant.id,
+      role: UserRole.STUDENT,
+    });
+    const newSess = await createSession(db, {
+      userId: newStudent.id,
+      tenantId: newTenant.id,
+      role: UserRole.STUDENT,
+    });
+
+    // Stale wdh_tenant + valid session cookie of customDomain tenant sent to wdh.nvhl.id.vn -> rejected (400 TENANT_REQUIRED)
+    const blockedCustomApi = await requireTenantApiSession(
+      new Request("https://wdh.nvhl.id.vn/api/student/attendance", {
+        headers: {
+          host: "wdh.nvhl.id.vn",
+          cookie: `${TENANT_COOKIE_NAME}=${customTenant.slug}; ${getTenantSessionCookieName(customTenant.slug)}=${customSess.rawToken}`,
+        },
+      })
+    );
+    expect("status" in blockedCustomApi).toBe(true);
+    if ("status" in blockedCustomApi) {
+      expect(blockedCustomApi.status).toBe(400);
+      expect(await blockedCustomApi.json()).toMatchObject({
+        code: "TENANT_REQUIRED",
+      });
+    }
+
+    // New teacher without customDomain works cleanly on wdh.nvhl.id.vn
+    const allowedNewApi = await requireTenantApiSession(
+      new Request("https://wdh.nvhl.id.vn/api/student/attendance", {
+        headers: {
+          host: "wdh.nvhl.id.vn",
+          cookie: `${TENANT_COOKIE_NAME}=${newTenant.slug}; ${getTenantSessionCookieName(newTenant.slug)}=${newSess.rawToken}`,
+        },
+      })
+    );
+    expect("tenant" in allowedNewApi).toBe(true);
+    if ("tenant" in allowedNewApi) {
+      expect(allowedNewApi.tenant.id).toBe(newTenant.id);
+    }
+
+    // Same-origin OAuth callback on wdh.nvhl.id.vn rejects customDomain tenant
+    process.env.GOOGLE_CLIENT_ID = "gid-test";
+    process.env.GOOGLE_CLIENT_SECRET = "gsecret-test";
+    try {
+      const forgedSameOriginState = signOAuthState(
+        {
+          nonce: "nonce-custom-on-base",
+          tenantId: customTenant.id,
+          returnOrigin: "https://wdh.nvhl.id.vn",
+        },
+        process.env.SESSION_SECRET!
+      );
+      const cbBlocked = await googleCallbackGet(
+        new Request(
+          `https://wdh.nvhl.id.vn/api/auth/google/callback?code=c1&state=${encodeURIComponent(forgedSameOriginState)}`,
+          {
+            headers: {
+              host: "wdh.nvhl.id.vn",
+              cookie: `${OAUTH_STATE_COOKIE_NAME}=nonce-custom-on-base`,
+            },
+          }
+        )
+      );
+      expect(cbBlocked.status).toBe(307);
+      expect(cbBlocked.headers.get("location")).toBe(
+        "https://wdh.nvhl.id.vn/login?error=tenant_unavailable"
+      );
+    } finally {
+      delete process.env.GOOGLE_CLIENT_ID;
+      delete process.env.GOOGLE_CLIENT_SECRET;
+    }
+  });
+
+  it("supports clean forced password-change flow (mustChangePassword=true) and card link rendering on SUPER_ADMIN_DOMAIN", async () => {
+    const suffix = `${Date.now().toString(36)}mcp`;
+    const customTenant = await db.tenant.create({
+      data: {
+        slug: `loptoancomai-${suffix}`,
+        name: "Lớp Toán Cô Mai",
+        customDomain: `loptoancomai-${suffix}.io.vn`,
+        isActive: true,
+      },
+    });
+    const newTenant = await db.tenant.create({
+      data: {
+        slug: `cothuhien-${suffix}`,
+        name: "Lớp Cô Thu Hiền",
+        customDomain: null,
+        isActive: true,
+      },
+    });
+    createdTenantIds.push(customTenant.id, newTenant.id);
+
+    const saPending = await db.user.create({
+      data: {
+        tenantId: null,
+        phone: "0900777666",
+        passwordHash: await hashPassword("123456"),
+        fullName: "SA Must Change",
+        role: UserRole.SUPER_ADMIN,
+        mustChangePassword: true,
+      },
+    });
+    createdUserIds.push(saPending.id);
+
+    // 1. Login on wdh-admin.nvhl.id.vn returns clean /change-password (no ?mode=super-admin)
+    const loginRes = await loginPost(
+      new Request("https://wdh-admin.nvhl.id.vn/api/auth/login", {
+        method: "POST",
+        headers: {
+          host: "wdh-admin.nvhl.id.vn",
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({
+          phone: "0900777666",
+          password: "123456",
+        }),
+      })
+    );
+    expect(loginRes.status).toBe(200);
+    expect(await loginRes.json()).toMatchObject({
+      redirectTo: "/change-password",
+    });
+
+    const pendingSess = await createSession(db, {
+      userId: saPending.id,
+      tenantId: null,
+      role: UserRole.SUPER_ADMIN,
+    });
+
+    // 2. Visiting /super-admin while mustChangePassword=true redirects to clean /change-password
+    mockServerContext({
+      host: "wdh-admin.nvhl.id.vn",
+      cookies: { [SUPER_SESSION_COOKIE_NAME]: pendingSess.rawToken },
+    });
+    await expect(requireSuperAdminPageSession()).rejects.toThrow(
+      "NEXT_REDIRECT:/change-password"
+    );
+
+    // 3. GET /change-password on wdh-admin.nvhl.id.vn renders Super Admin change-password page cleanly
+    const cpHtml = renderToStaticMarkup(await ChangePasswordPage({}));
+    expect(cpHtml).toContain("Đổi mật khẩu");
+    expect(cpHtml).toContain("Quản trị Nền tảng");
+
+    const loginMeta = await generateLoginMetadata({});
+    expect(loginMeta.title).toBe("Đăng nhập Super Admin — Web Dạy Học");
+
+    // 4. POST /api/auth/change-password with Cookie header directly (no next/headers needed) clears mustChangePassword & redirects to /super-admin
+    mockCookies.mockReset();
+    mockCookies.mockImplementation(() => {
+      throw new Error("cookies was called outside a request scope");
+    });
+    const cpApiRes = await changePasswordPost(
+      new Request("https://wdh-admin.nvhl.id.vn/api/auth/change-password", {
+        method: "POST",
+        headers: {
+          host: "wdh-admin.nvhl.id.vn",
+          "content-type": "application/json",
+          cookie: `${SUPER_SESSION_COOKIE_NAME}=${pendingSess.rawToken}`,
+        },
+        body: JSON.stringify({
+          currentPassword: "123456",
+          newPassword: "NewSuperPassword2026",
+        }),
+      })
+    );
+    expect(cpApiRes.status).toBe(200);
+    expect(mockCookies).not.toHaveBeenCalled();
+    expect(await cpApiRes.json()).toEqual({
+      ok: true,
+      redirectTo: "/super-admin",
+    });
+
+    // 5. SuperAdminPage + TenantManager card markup: customDomain shows ONLY https://<customDomain>; new teacher shows https://wdh.nvhl.id.vn/t/<slug> even if APP_URL was misconfigured to wdh-admin
+    mockCookies.mockReset();
+    process.env.APP_URL = "https://wdh-admin.nvhl.id.vn";
+    mockServerContext({
+      host: "wdh-admin.nvhl.id.vn",
+      cookies: { [SUPER_SESSION_COOKIE_NAME]: pendingSess.rawToken },
+    });
+    const saPageHtml = renderToStaticMarkup(await SuperAdminPage());
+    expect(saPageHtml).toContain(`https://${customTenant.customDomain}`);
+    expect(saPageHtml).not.toContain(`/t/${customTenant.slug}`);
+    expect(saPageHtml).not.toContain("Subdomain:");
+    expect(saPageHtml).toContain(`https://wdh.nvhl.id.vn/t/${newTenant.slug}`);
+    expect(saPageHtml).not.toContain(
+      `https://wdh-admin.nvhl.id.vn/t/${newTenant.slug}`
+    );
   });
 });

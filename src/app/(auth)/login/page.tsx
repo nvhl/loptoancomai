@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { AlertCircle, Globe } from "lucide-react";
@@ -12,7 +13,10 @@ import {
   resolvePostAuthRedirect,
   sanitizeNextPath,
 } from "@/modules/auth/guards";
-import { isSuperAdminSurfaceBlockedOnHost } from "@/modules/tenant/domain-zone";
+import {
+  isSuperAdminModeParam,
+  isSuperAdminSurfaceBlockedOnHost,
+} from "@/modules/tenant/domain-zone";
 import { getActiveTenantFromRequest } from "@/modules/tenant/resolve";
 import {
   getServerDomainZone,
@@ -22,6 +26,44 @@ import { AuthShell } from "../_components/AuthShell";
 import { LoginForm } from "../_components/LoginForm";
 
 export const dynamic = "force-dynamic";
+
+export async function generateMetadata({
+  searchParams,
+}: LoginPageProps): Promise<Metadata> {
+  const resolvedParams = searchParams ? await searchParams : undefined;
+  const domainZone = await getServerDomainZone();
+  if (
+    domainZone.zone === "super_admin" ||
+    (isSuperAdminModeParam(resolvedParams?.mode) &&
+      !isSuperAdminSurfaceBlockedOnHost({
+        host: domainZone.normalizedHost,
+        baseDomain: process.env.BASE_DOMAIN,
+        superAdminDomain: process.env.SUPER_ADMIN_DOMAIN,
+      }))
+  ) {
+    return {
+      title: "Đăng nhập Super Admin — Web Dạy Học",
+      description:
+        "Cổng quản trị không gian giáo viên, tên miền và tài khoản hệ thống Web Dạy Học.",
+    };
+  }
+
+  const { tenant } = await getActiveTenantFromRequest();
+  if (tenant && tenant.isActive) {
+    const setting = await db.siteSetting.findUnique({
+      where: { tenantId: tenant.id },
+      select: { brandName: true },
+    });
+    const brandName = setting?.brandName ?? tenant.name;
+    return {
+      title: `Đăng nhập — ${brandName}`,
+    };
+  }
+
+  return {
+    title: "Đăng nhập — Web Dạy Học",
+  };
+}
 
 const LOGIN_ERROR_MESSAGES: Record<string, string> = {
   tenant_unavailable:
@@ -52,9 +94,7 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
     ? (LOGIN_ERROR_MESSAGES[errorCode] ??
       "Đăng nhập không thành công. Vui lòng thử lại.")
     : null;
-  const isSuperAdminMode =
-    resolvedParams?.mode === "super-admin" ||
-    resolvedParams?.mode === "super_admin";
+  const isSuperAdminMode = isSuperAdminModeParam(resolvedParams?.mode);
   const nextPath = sanitizeNextPath(resolvedParams?.next);
   const domainZone = await getServerDomainZone();
   const isSuperAdminDomain = domainZone.zone === "super_admin";

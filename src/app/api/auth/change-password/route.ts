@@ -2,21 +2,84 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import {
+  SUPER_SESSION_COOKIE_NAME,
   getCurrentSuperSession,
   getCurrentTenantSession,
+  getTenantSessionCookieName,
 } from "@/modules/auth/cookies";
 import { resolvePostAuthRedirect } from "@/modules/auth/guards";
-import { authErrorResponse, parseJsonBody } from "@/modules/auth/http";
+import {
+  authErrorResponse,
+  parseJsonBody,
+  readCookieFromHeader,
+} from "@/modules/auth/http";
 import {
   TenantDisabledError,
   changeUserPassword,
 } from "@/modules/auth/service";
+import {
+  type AuthenticatedSession,
+  validateSessionToken,
+} from "@/modules/auth/session";
 import { consumePublicRateLimit } from "@/modules/security/rate-limit";
 import {
   isSuperAdminSurfaceBlockedOnHost,
+  readTrustedHostFromHeaders,
   resolveHostDomainZone,
 } from "@/modules/tenant/domain-zone";
-import { resolveTenantFromRequest } from "@/modules/tenant/resolve";
+import {
+  type ResolvedTenant,
+  resolveTenantFromRequest,
+} from "@/modules/tenant/resolve";
+
+async function resolveSuperSessionForChangePassword(
+  request: Request
+): Promise<AuthenticatedSession | null> {
+  const headerToken = readCookieFromHeader(
+    request.headers.get("cookie"),
+    SUPER_SESSION_COOKIE_NAME
+  );
+  if (headerToken) {
+    return validateSessionToken(db, headerToken, { expectedTenantId: null });
+  }
+  try {
+    return await getCurrentSuperSession();
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      error.message.includes("outside a request scope")
+    ) {
+      return null;
+    }
+    throw error;
+  }
+}
+
+async function resolveTenantSessionForChangePassword(
+  request: Request,
+  tenant: ResolvedTenant
+): Promise<AuthenticatedSession | null> {
+  const headerToken = readCookieFromHeader(
+    request.headers.get("cookie"),
+    getTenantSessionCookieName(tenant.slug)
+  );
+  if (headerToken) {
+    return validateSessionToken(db, headerToken, {
+      expectedTenantId: tenant.id,
+    });
+  }
+  try {
+    return await getCurrentTenantSession(tenant);
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      error.message.includes("outside a request scope")
+    ) {
+      return null;
+    }
+    throw error;
+  }
+}
 
 const changePasswordSchema = z.object({
   currentPassword: z.string().optional().default(""),
@@ -36,8 +99,7 @@ export async function POST(request: Request) {
     }
 
     const parsed = changePasswordSchema.parse(rawBody);
-    const rawHost =
-      request.headers.get("x-forwarded-host") ?? request.headers.get("host");
+    const rawHost = readTrustedHostFromHeaders(request.headers);
     const domainZone = resolveHostDomainZone({
       host: rawHost,
       baseDomain: process.env.BASE_DOMAIN,
@@ -65,16 +127,16 @@ export async function POST(request: Request) {
 
     let session = null;
     if (isSuperAdminDomain || parsed.scope === "super_admin") {
-      session = await getCurrentSuperSession();
+      session = await resolveSuperSessionForChangePassword(request);
     } else {
       const { tenant } = await resolveTenantFromRequest(request);
       if (tenant) {
         if (!tenant.isActive) {
           throw new TenantDisabledError();
         }
-        session = await getCurrentTenantSession(tenant);
+        session = await resolveTenantSessionForChangePassword(request, tenant);
       } else if (parsed.scope === undefined && !superAdminBlocked) {
-        session = await getCurrentSuperSession();
+        session = await resolveSuperSessionForChangePassword(request);
       }
     }
 

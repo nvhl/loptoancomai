@@ -25,7 +25,10 @@ import {
   consumePublicRateLimit,
   extractClientIpFromRequest,
 } from "@/modules/security/rate-limit";
-import { resolveHostDomainZone } from "@/modules/tenant/domain-zone";
+import {
+  readTrustedHostFromHeaders,
+  resolveHostDomainZone,
+} from "@/modules/tenant/domain-zone";
 import { resolveTenantFromRequest } from "@/modules/tenant/resolve";
 
 const registerSchema = z.object({
@@ -39,8 +42,7 @@ const registerSchema = z.object({
 
 export async function POST(request: Request) {
   try {
-    const rawHost =
-      request.headers.get("x-forwarded-host") ?? request.headers.get("host");
+    const rawHost = readTrustedHostFromHeaders(request.headers);
     if (
       resolveHostDomainZone({
         host: rawHost,

@@ -13,7 +13,10 @@ import {
   validateSessionToken,
 } from "@/modules/auth/session";
 import { SuperAdminError } from "@/modules/super-admin/service";
-import { isSuperAdminSurfaceBlockedOnHost } from "@/modules/tenant/domain-zone";
+import {
+  isSuperAdminSurfaceBlockedOnHost,
+  readTrustedHostFromHeaders,
+} from "@/modules/tenant/domain-zone";
 import { readServerRequestHostSafe } from "@/modules/tenant/server-host";
 
 async function resolveSuperSessionFromApiRequest(
@@ -47,7 +50,7 @@ export async function requireSuperAdminApiSession(request?: Request): Promise<
   | { session?: undefined; errorResponse: NextResponse }
 > {
   const rawHost = request
-    ? (request.headers.get("x-forwarded-host") ?? request.headers.get("host"))
+    ? readTrustedHostFromHeaders(request.headers)
     : await readServerRequestHostSafe();
 
   if (

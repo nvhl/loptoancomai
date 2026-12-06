@@ -1,18 +1,28 @@
 import { NextResponse, type NextRequest } from "next/server";
 import {
+  DIRECT_RESPONSE_SECURITY_HEADERS,
   buildNotFoundHtmlDocument,
   isPathAllowedOnSuperAdminZone,
+  isSuperAdminModeParam,
   isSuperAdminSurfaceBlockedOnHost,
   isTenantPathEntryBlockedOnHost,
+  normalizeRoutePathname,
+  readTrustedHostFromHeaders,
   resolveHostDomainZone,
 } from "@/modules/tenant/domain-zone";
 
 function respondNotFound(request: NextRequest): NextResponse {
-  const { pathname } = request.nextUrl;
-  if (pathname === "/api" || pathname.startsWith("/api/")) {
+  const cleanPath = normalizeRoutePathname(request.nextUrl.pathname);
+  if (cleanPath === "/api" || cleanPath.startsWith("/api/")) {
     return NextResponse.json(
       { error: "Không tìm thấy đường dẫn.", code: "NOT_FOUND" },
-      { status: 404, headers: { "Cache-Control": "no-store" } }
+      {
+        status: 404,
+        headers: {
+          ...DIRECT_RESPONSE_SECURITY_HEADERS,
+          "Cache-Control": "no-store",
+        },
+      }
     );
   }
   return new NextResponse(
@@ -20,6 +30,7 @@ function respondNotFound(request: NextRequest): NextResponse {
     {
       status: 404,
       headers: {
+        ...DIRECT_RESPONSE_SECURITY_HEADERS,
         "Content-Type": "text/html; charset=utf-8",
         "Cache-Control": "no-store",
       },
@@ -29,8 +40,8 @@ function respondNotFound(request: NextRequest): NextResponse {
 
 export function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
-  const rawHost =
-    request.headers.get("x-forwarded-host") ?? request.headers.get("host");
+  const cleanPath = normalizeRoutePathname(pathname);
+  const rawHost = readTrustedHostFromHeaders(request.headers);
   const baseDomain = process.env.BASE_DOMAIN;
   const superAdminDomain = process.env.SUPER_ADMIN_DOMAIN;
 
@@ -45,16 +56,15 @@ export function middleware(request: NextRequest) {
       return respondNotFound(request);
     }
   } else {
-    const modeParam =
-      request.nextUrl.searchParams.get("mode")?.trim().toLowerCase() ?? "";
-    const isSuperAdminQueryMode =
-      modeParam === "super-admin" || modeParam === "super_admin";
+    const isSuperAdminQueryMode = isSuperAdminModeParam(
+      request.nextUrl.searchParams.get("mode")
+    );
     const isSuperAdminPath =
-      pathname === "/super-admin" ||
-      pathname.startsWith("/super-admin/") ||
-      pathname === "/api/super-admin" ||
-      pathname.startsWith("/api/super-admin/") ||
-      ((pathname === "/login" || pathname === "/change-password") &&
+      cleanPath === "/super-admin" ||
+      cleanPath.startsWith("/super-admin/") ||
+      cleanPath === "/api/super-admin" ||
+      cleanPath.startsWith("/api/super-admin/") ||
+      ((cleanPath === "/login" || cleanPath === "/change-password") &&
         isSuperAdminQueryMode);
 
     if (
@@ -68,7 +78,8 @@ export function middleware(request: NextRequest) {
       return respondNotFound(request);
     }
 
-    const isTenantPathEntry = pathname === "/t" || pathname.startsWith("/t/");
+    const isTenantPathEntry =
+      cleanPath === "/t" || cleanPath.startsWith("/t/");
     if (
       isTenantPathEntry &&
       isTenantPathEntryBlockedOnHost({
@@ -82,10 +93,10 @@ export function middleware(request: NextRequest) {
   }
 
   if (
-    pathname === "/student" ||
-    pathname.startsWith("/student/") ||
-    pathname === "/admin" ||
-    pathname.startsWith("/admin/")
+    cleanPath === "/student" ||
+    cleanPath.startsWith("/student/") ||
+    cleanPath === "/admin" ||
+    cleanPath.startsWith("/admin/")
   ) {
     const requestHeaders = new Headers(request.headers);
     const fullPath = `${pathname}${request.nextUrl.search}`;

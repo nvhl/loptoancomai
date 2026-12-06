@@ -5,6 +5,7 @@ import {
   AuthenticatedSession,
   validateSessionToken,
 } from "@/modules/auth/session";
+import { isSuperAdminModeParam } from "@/modules/tenant/domain-zone";
 import type { ResolvedTenant } from "@/modules/tenant/resolve";
 
 export const SUPER_SESSION_COOKIE_NAME = "wdh_super_session";
@@ -142,8 +143,7 @@ export async function resolveChangePasswordSession(params: {
     };
   }
 
-  const isSuperAdminMode =
-    params.mode === "super-admin" || params.mode === "super_admin";
+  const isSuperAdminMode = isSuperAdminModeParam(params.mode);
 
   if (isSuperAdminMode) {
     if (params.superAdminBlocked) {

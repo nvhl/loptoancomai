@@ -13,6 +13,10 @@ import {
   createPresignedUpload,
 } from "@/modules/storage/r2";
 import {
+  readTrustedHostFromHeaders,
+  resolveHostDomainZone,
+} from "@/modules/tenant/domain-zone";
+import {
   type ResolvedTenant,
   resolveTenantFromRequest,
 } from "@/modules/tenant/resolve";
@@ -50,6 +54,19 @@ async function resolveSessionForPresign(
 }
 
 export async function POST(request: Request) {
+  if (
+    resolveHostDomainZone({
+      host: readTrustedHostFromHeaders(request.headers),
+      baseDomain: process.env.BASE_DOMAIN,
+      superAdminDomain: process.env.SUPER_ADMIN_DOMAIN,
+    }).zone === "super_admin"
+  ) {
+    return NextResponse.json(
+      { error: "Không tìm thấy đường dẫn.", code: "NOT_FOUND" },
+      { status: 404, headers: { "Cache-Control": "no-store" } }
+    );
+  }
+
   const { tenant } = await resolveTenantFromRequest(request);
   if (!tenant) {
     return NextResponse.json(

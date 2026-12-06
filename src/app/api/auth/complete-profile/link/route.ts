@@ -22,6 +22,10 @@ import {
   consumePublicRateLimit,
   extractClientIpFromRequest,
 } from "@/modules/security/rate-limit";
+import {
+  readTrustedHostFromHeaders,
+  resolveHostDomainZone,
+} from "@/modules/tenant/domain-zone";
 import { resolveTenantFromRequest } from "@/modules/tenant/resolve";
 
 const linkProfileSchema = z.object({
@@ -33,6 +37,19 @@ const linkProfileSchema = z.object({
 
 export async function POST(request: Request) {
   try {
+    if (
+      resolveHostDomainZone({
+        host: readTrustedHostFromHeaders(request.headers),
+        baseDomain: process.env.BASE_DOMAIN,
+        superAdminDomain: process.env.SUPER_ADMIN_DOMAIN,
+      }).zone === "super_admin"
+    ) {
+      return NextResponse.json(
+        { error: "Không tìm thấy đường dẫn.", code: "NOT_FOUND" },
+        { status: 404, headers: { "Cache-Control": "no-store" } }
+      );
+    }
+
     const { tenant } = await resolveTenantFromRequest(request);
     if (tenant && !tenant.isActive) {
       throw new TenantDisabledError();

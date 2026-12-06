@@ -81,7 +81,6 @@ export interface SerializedTenantItem {
 interface TenantManagerProps {
   initialTenants: SerializedTenantItem[];
   appUrl: string;
-  baseDomain?: string | null;
 }
 
 function suggestSlugFromName(raw: string): string {
@@ -1352,7 +1351,11 @@ export function TenantManager({
                 </label>
                 <span className="truncate font-mono text-[11px] text-[#475569]">
                   {customDomain.trim()
-                    ? `https://${customDomain.trim().toLowerCase()}`
+                    ? `https://${customDomain
+                        .trim()
+                        .toLowerCase()
+                        .replace(/^https?:\/\//, "")
+                        .replace(/\/+$/, "")}`
                     : `${appUrl}/t/${slug.trim().toLowerCase() || "slug"}`}
                 </span>
               </div>
@@ -1499,8 +1502,13 @@ export function TenantManager({
                 <strong className="font-semibold tabular-nums text-[#0F172A]">
                   {confirmSuspendTenant._count.students} học sinh
                 </strong>
-                . Khi tạm ngưng, toàn bộ đường dẫn{" "}
-                <code className="font-mono">/t/{confirmSuspendTenant.slug}</code>, tên miền phụ và tên miền riêng (nếu có) sẽ tạm khóa truy cập cho đến khi được kích hoạt lại.
+                . Khi tạm ngưng, liên kết truy cập{" "}
+                <code className="font-mono">
+                  {confirmSuspendTenant.customDomain?.trim()
+                    ? `https://${confirmSuspendTenant.customDomain.trim()}`
+                    : `${appUrl}/t/${confirmSuspendTenant.slug}`}
+                </code>{" "}
+                sẽ tạm khóa cho đến khi được kích hoạt lại.
               </p>
               {suspendError && (
                 <div
@@ -1579,8 +1587,23 @@ export function TenantManager({
               </p>
               <ul className="list-disc space-y-1.5 pl-5 text-xs leading-relaxed text-[#475569]">
                 <li>
-                  Các đường dẫn cũ <code className="font-mono">/t/{confirmSlugChangeTenant.slug}</code>{" "}
-                  và link subdomain cũ sẽ ngừng hoạt động ngay lập tức.
+                  {confirmSlugChangeTenant.customDomain?.trim() ? (
+                    <>
+                      Tên miền riêng{" "}
+                      <code className="font-mono">
+                        https://{confirmSlugChangeTenant.customDomain.trim()}
+                      </code>{" "}
+                      vẫn giữ nguyên, nhưng mã đường dẫn và tên cookie phiên cũ sẽ ngừng hoạt động.
+                    </>
+                  ) : (
+                    <>
+                      Đường dẫn cũ{" "}
+                      <code className="font-mono">
+                        {appUrl}/t/{confirmSlugChangeTenant.slug}
+                      </code>{" "}
+                      sẽ ngừng hoạt động ngay lập tức.
+                    </>
+                  )}
                 </li>
                 <li>
                   Cookie định danh không gian (<code className="font-mono">wdh_tenant</code>) và cookie phiên đăng nhập cũ (<code className="font-mono">wdh_session_{confirmSlugChangeTenant.slug}</code>) của toàn bộ giáo viên &amp; học sinh sẽ mất hiệu lực, buộc phải mở lại link mới và đăng nhập lại.

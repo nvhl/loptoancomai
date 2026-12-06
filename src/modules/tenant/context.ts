@@ -18,6 +18,7 @@ import {
 } from "@/modules/auth/session";
 import {
   isLocalOrInternalHost,
+  readTrustedHostFromHeaders,
   resolveHostDomainZone,
 } from "@/modules/tenant/domain-zone";
 import {
@@ -45,8 +46,7 @@ export interface TenantShellContext {
 const getRequestTenantShellSnapshot = cache(async () => {
   const headerStore = await headers();
   const cookieStore = await cookies();
-  const rawHost =
-    headerStore.get("x-forwarded-host") ?? headerStore.get("host");
+  const rawHost = readTrustedHostFromHeaders(headerStore);
   const normalizedHost = normalizeHostHeader(rawHost);
   const rawBaseDomain = process.env.BASE_DOMAIN?.trim()
     .toLowerCase()

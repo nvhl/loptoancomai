@@ -64,7 +64,12 @@ export default async function SuperAdminLayout({
               <KeyRound className="h-3.5 w-3.5 shrink-0 text-[#475569]" />
               <span className="hidden sm:inline">Đổi MK</span>
             </Link>
-            <LogoutButton scope="super_admin" />
+            <LogoutButton
+              scope="super_admin"
+              fallbackRedirectTo={
+                domainZone.zone === "super_admin" ? "/login" : undefined
+              }
+            />
           </div>
         </div>
       </header>

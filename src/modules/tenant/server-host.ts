@@ -2,6 +2,7 @@ import * as nextHeaders from "next/headers";
 import * as nextNavigation from "next/navigation";
 import {
   type ResolvedHostDomainZone,
+  readTrustedHostFromHeaders,
   resolveHostDomainZone,
 } from "@/modules/tenant/domain-zone";
 
@@ -19,7 +20,7 @@ export async function readServerRequestHostSafe(): Promise<string | null> {
     if (!store || typeof store.get !== "function") {
       return null;
     }
-    return store.get("x-forwarded-host") ?? store.get("host");
+    return readTrustedHostFromHeaders(store);
   } catch {
     return null;
   }

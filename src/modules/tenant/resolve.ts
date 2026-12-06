@@ -5,6 +5,7 @@ import {
   isLocalOrInternalHost,
   normalizeDomainOption,
   normalizeHostHeader,
+  readTrustedHostFromHeaders,
   resolveHostDomainZone,
 } from "@/modules/tenant/domain-zone";
 
@@ -258,7 +259,7 @@ function readCookieFromHeader(
 export async function getActiveTenantFromRequest(): Promise<TenantResolutionResult> {
   const headerStore = await headers();
   const cookieStore = await cookies();
-  const host = headerStore.get("x-forwarded-host") ?? headerStore.get("host");
+  const host = readTrustedHostFromHeaders(headerStore);
   const cookieSlug = cookieStore.get(TENANT_COOKIE_NAME)?.value ?? null;
   const baseDomain = normalizeDomainValue(process.env.BASE_DOMAIN);
 
@@ -273,8 +274,7 @@ export async function resolveTenantFromRequest(
     return getActiveTenantFromRequest();
   }
 
-  const host =
-    request.headers.get("x-forwarded-host") ?? request.headers.get("host");
+  const host = readTrustedHostFromHeaders(request.headers);
   const cookieSlug = readCookieFromHeader(
     request.headers.get("cookie"),
     TENANT_COOKIE_NAME

@@ -9,7 +9,10 @@ import {
   resolvePostAuthRedirect,
   sanitizeNextPath,
 } from "@/modules/auth/guards";
-import { isSuperAdminSurfaceBlockedOnHost } from "@/modules/tenant/domain-zone";
+import {
+  isSuperAdminModeParam,
+  isSuperAdminSurfaceBlockedOnHost,
+} from "@/modules/tenant/domain-zone";
 import { getActiveTenantFromRequest } from "@/modules/tenant/resolve";
 import {
   getServerDomainZone,
@@ -37,9 +40,7 @@ export default async function ChangePasswordPage({
     baseDomain: process.env.BASE_DOMAIN,
     superAdminDomain: process.env.SUPER_ADMIN_DOMAIN,
   });
-  const isSuperAdminMode =
-    resolvedParams?.mode === "super-admin" ||
-    resolvedParams?.mode === "super_admin";
+  const isSuperAdminMode = isSuperAdminModeParam(resolvedParams?.mode);
 
   if (!isSuperAdminDomain && isSuperAdminMode && superAdminBlocked) {
     triggerServerNotFound();
@@ -115,7 +116,10 @@ export default async function ChangePasswordPage({
                 <span>Quay lại</span>
               </Link>
             ) : null}
-            <LogoutButton scope={scope} />
+            <LogoutButton
+              scope={scope}
+              fallbackRedirectTo={isSuperAdminDomain ? "/login" : undefined}
+            />
           </div>
           <p className="text-xs text-[#475569]">
             Đang đăng nhập:{" "}

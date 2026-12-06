@@ -1,11 +1,14 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { sanitizeNextPath } from "@/modules/auth/guards";
+import { isSecureOrigin, resolveRequestOrigin } from "@/modules/auth/http";
 import {
+  DIRECT_RESPONSE_SECURITY_HEADERS,
   buildNotFoundHtmlDocument,
   isLocalOrInternalHost,
   isTenantPathEntryBlockedOnHost,
-  normalizeHostHeader,
+  readTrustedHostFromHeaders,
+  resolveHostDomainZone,
 } from "@/modules/tenant/domain-zone";
 import { TENANT_COOKIE_NAME } from "@/modules/tenant/resolve";
 
@@ -15,6 +18,7 @@ function buildHtmlNotFoundResponse(clearCookieSecure?: boolean): NextResponse {
   const response = new NextResponse(buildNotFoundHtmlDocument(), {
     status: 404,
     headers: {
+      ...DIRECT_RESPONSE_SECURITY_HEADERS,
       "Content-Type": "text/html; charset=utf-8",
       "Cache-Control": "no-store",
     },
@@ -31,35 +35,6 @@ function buildHtmlNotFoundResponse(clearCookieSecure?: boolean): NextResponse {
   return response;
 }
 
-function resolveRequestOrigin(request: Request): string {
-  const requestUrl = new URL(request.url);
-  const forwardedHost = request.headers
-    .get("x-forwarded-host")
-    ?.split(",")[0]
-    ?.trim();
-  const hostHeader =
-    forwardedHost || request.headers.get("host")?.split(",")[0]?.trim();
-  const forwardedProto = request.headers
-    .get("x-forwarded-proto")
-    ?.split(",")[0]
-    ?.trim()
-    .toLowerCase();
-  const proto =
-    forwardedProto === "http" || forwardedProto === "https"
-      ? forwardedProto
-      : requestUrl.protocol.replace(/:$/, "");
-
-  if (hostHeader) {
-    try {
-      return new URL(`${proto}://${hostHeader}`).origin;
-    } catch {
-      return requestUrl.origin;
-    }
-  }
-
-  return requestUrl.origin;
-}
-
 export async function GET(
   request: Request,
   context: { params: Promise<{ slug: string }> }
@@ -71,13 +46,16 @@ export async function GET(
     sanitizeNextPath(requestUrl.searchParams.get("next"), {
       allowAuthPaths: true,
     }) ?? "/";
-  const rawHost =
-    request.headers.get("x-forwarded-host") ?? request.headers.get("host");
-  const normalizedHost = normalizeHostHeader(rawHost);
+  const rawHost = readTrustedHostFromHeaders(request.headers);
+  const domainZone = resolveHostDomainZone({
+    host: rawHost,
+    baseDomain: process.env.BASE_DOMAIN,
+    superAdminDomain: process.env.SUPER_ADMIN_DOMAIN,
+  });
+  const normalizedHost = domainZone.normalizedHost;
   const isLocalHost = isLocalOrInternalHost(normalizedHost);
   const origin = resolveRequestOrigin(request);
-  const isSecure =
-    process.env.NODE_ENV === "production" && origin.startsWith("https://");
+  const isSecure = isSecureOrigin(origin);
 
   if (
     isTenantPathEntryBlockedOnHost({
@@ -89,7 +67,12 @@ export async function GET(
     return buildHtmlNotFoundResponse();
   }
 
-  if (!isLocalHost && normalizedHost) {
+  if (
+    domainZone.zone === "custom" &&
+    !isLocalHost &&
+    normalizedHost &&
+    typeof db.tenant.findFirst === "function"
+  ) {
     const hostCustomTenant = await db.tenant.findFirst({
       where: { customDomain: normalizedHost },
       select: { id: true },

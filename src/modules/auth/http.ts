@@ -3,6 +3,7 @@ import { ZodError } from "zod";
 import { getEnv } from "@/lib/env";
 import { InvalidPhoneError } from "@/modules/auth/phone";
 import { AuthError } from "@/modules/auth/service";
+import { readTrustedHostFromHeaders } from "@/modules/tenant/domain-zone";
 
 export interface OAuthRuntimeConfig {
   appUrl: string;
@@ -17,35 +18,53 @@ export function extractRequestMeta(request: Request): {
   ipAddress?: string;
 } {
   const userAgent = request.headers.get("user-agent") ?? undefined;
+  const cfIp = request.headers.get("cf-connecting-ip")?.trim();
   const forwardedFor = request.headers.get("x-forwarded-for");
   const realIp = request.headers.get("x-real-ip");
   const ipAddress =
-    forwardedFor?.split(",")[0]?.trim() || realIp?.trim() || undefined;
+    cfIp ||
+    forwardedFor?.split(",")[0]?.trim() ||
+    realIp?.trim() ||
+    undefined;
 
   return { userAgent, ipAddress };
 }
 
+function parseCfVisitorScheme(rawCfVisitor: string | null): string | null {
+  if (!rawCfVisitor) {
+    return null;
+  }
+  try {
+    const parsed = JSON.parse(rawCfVisitor) as { scheme?: unknown };
+    const scheme =
+      typeof parsed?.scheme === "string"
+        ? parsed.scheme.trim().toLowerCase()
+        : "";
+    return scheme === "http" || scheme === "https" ? scheme : null;
+  } catch {
+    return null;
+  }
+}
+
 export function resolveRequestOrigin(request: Request): string {
   const requestUrl = new URL(request.url);
-  const forwardedHost = request.headers
-    .get("x-forwarded-host")
+  const trustedHost = readTrustedHostFromHeaders(request.headers)
     ?.split(",")[0]
     ?.trim();
-  const hostHeader =
-    forwardedHost || request.headers.get("host")?.split(",")[0]?.trim();
   const forwardedProto = request.headers
     .get("x-forwarded-proto")
     ?.split(",")[0]
     ?.trim()
     .toLowerCase();
+  const cfScheme = parseCfVisitorScheme(request.headers.get("cf-visitor"));
   const proto =
     forwardedProto === "http" || forwardedProto === "https"
       ? forwardedProto
-      : requestUrl.protocol.replace(/:$/, "");
+      : cfScheme ?? requestUrl.protocol.replace(/:$/, "");
 
-  if (hostHeader) {
+  if (trustedHost) {
     try {
-      return new URL(`${proto}://${hostHeader}`).origin;
+      return new URL(`${proto}://${trustedHost}`).origin;
     } catch {
       return requestUrl.origin;
     }

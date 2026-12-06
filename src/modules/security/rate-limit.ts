@@ -14,6 +14,8 @@ export function hashIdentifier(raw: string): string {
 }
 
 export function extractClientIpFromRequest(request: Request): string {
+  const cfIp = request.headers.get("cf-connecting-ip")?.trim();
+  if (cfIp) return cfIp;
   const forwarded = request.headers.get("x-forwarded-for");
   if (forwarded) {
     const first = forwarded.split(",")[0]?.trim();

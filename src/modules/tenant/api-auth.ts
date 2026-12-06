@@ -14,6 +14,7 @@ import {
 import { courseErrorResponse } from "@/modules/courses/errors";
 import {
   isLocalOrInternalHost,
+  readTrustedHostFromHeaders,
   resolveHostDomainZone,
 } from "@/modules/tenant/domain-zone";
 import {
@@ -60,8 +61,7 @@ export async function requireTenantApiSession(
   request: Request
 ): Promise<TenantApiSessionContext | NextResponse> {
   // Single-query fast path for non-custom-domain requests with both tenant slug & session token
-  const rawHost =
-    request.headers.get("x-forwarded-host") ?? request.headers.get("host");
+  const rawHost = readTrustedHostFromHeaders(request.headers);
   const normalizedHost = normalizeHostHeader(rawHost);
   const rawBaseDomain = process.env.BASE_DOMAIN?.trim()
     .toLowerCase()

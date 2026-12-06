@@ -6,11 +6,18 @@ import { Loader2, LogOut } from "lucide-react";
 
 interface LogoutButtonProps {
   scope?: "tenant" | "super_admin";
+  fallbackRedirectTo?: string;
 }
 
-export function LogoutButton({ scope }: LogoutButtonProps) {
+export function LogoutButton({
+  scope,
+  fallbackRedirectTo,
+}: LogoutButtonProps) {
   const router = useRouter();
   const [loading, setLoading] = useState(false);
+  const defaultRedirectTo =
+    fallbackRedirectTo ??
+    (scope === "super_admin" ? "/login?mode=super-admin" : "/login");
 
   async function handleLogout() {
     setLoading(true);
@@ -26,10 +33,11 @@ export function LogoutButton({ scope }: LogoutButtonProps) {
       const targetHref =
         typeof data?.redirectTo === "string" && data.redirectTo.startsWith("/")
           ? data.redirectTo
-          : scope === "super_admin"
-            ? "/login?mode=super-admin"
-            : "/login";
+          : defaultRedirectTo;
       router.push(targetHref);
+      router.refresh();
+    } catch {
+      router.push(defaultRedirectTo);
       router.refresh();
     } finally {
       setLoading(false);

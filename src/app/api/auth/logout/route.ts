@@ -14,6 +14,7 @@ import {
 import { revokeSession } from "@/modules/auth/session";
 import {
   isSuperAdminSurfaceBlockedOnHost,
+  readTrustedHostFromHeaders,
   resolveHostDomainZone,
 } from "@/modules/tenant/domain-zone";
 import { resolveTenantFromRequest } from "@/modules/tenant/resolve";
@@ -44,8 +45,7 @@ export async function POST(request: Request) {
         ? "tenant"
         : undefined;
 
-  const rawHost =
-    request.headers.get("x-forwarded-host") ?? request.headers.get("host");
+  const rawHost = readTrustedHostFromHeaders(request.headers);
   const domainZone = resolveHostDomainZone({
     host: rawHost,
     baseDomain: process.env.BASE_DOMAIN,
