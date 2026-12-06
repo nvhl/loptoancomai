@@ -41,6 +41,7 @@ const envSchema = z.object({
   R2_BUCKET_NAME: z.string().trim().min(1, "R2_BUCKET_NAME is required"),
   R2_ENDPOINT_URL: optionalHttpUrl,
   BASE_DOMAIN: optionalNormalizedDomain,
+  SUPER_ADMIN_DOMAIN: optionalNormalizedDomain,
   GOOGLE_CLIENT_ID: optionalNonEmptyString,
   GOOGLE_CLIENT_SECRET: optionalNonEmptyString,
   SUPER_ADMIN_PHONE: optionalNonEmptyString,

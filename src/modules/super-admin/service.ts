@@ -201,6 +201,19 @@ function normalizeAndValidateCustomDomain(
     );
   }
 
+  const superAdminDomain = normalizeDomainValue(process.env.SUPER_ADMIN_DOMAIN);
+  if (
+    superAdminDomain &&
+    (normalized === superAdminDomain ||
+      normalized.endsWith(`.${superAdminDomain}`))
+  ) {
+    throw new SuperAdminError(
+      "Không thể dùng tên miền quản trị Super Admin làm tên miền riêng.",
+      "INVALID_CUSTOM_DOMAIN",
+      400
+    );
+  }
+
   const appHost = extractNormalizedAppHost();
   if (appHost && normalized === appHost) {
     throw new SuperAdminError(

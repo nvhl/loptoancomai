@@ -12,6 +12,10 @@ import {
   resolveRequestOrigin,
 } from "@/modules/auth/http";
 import { revokeSession } from "@/modules/auth/session";
+import {
+  isSuperAdminSurfaceBlockedOnHost,
+  resolveHostDomainZone,
+} from "@/modules/tenant/domain-zone";
 import { resolveTenantFromRequest } from "@/modules/tenant/resolve";
 
 function clearCookieOnResponse(
@@ -40,11 +44,42 @@ export async function POST(request: Request) {
         ? "tenant"
         : undefined;
 
+  const rawHost =
+    request.headers.get("x-forwarded-host") ?? request.headers.get("host");
+  const domainZone = resolveHostDomainZone({
+    host: rawHost,
+    baseDomain: process.env.BASE_DOMAIN,
+    superAdminDomain: process.env.SUPER_ADMIN_DOMAIN,
+  });
+  const isSuperAdminDomain = domainZone.zone === "super_admin";
+  const superAdminBlocked = isSuperAdminSurfaceBlockedOnHost({
+    host: rawHost,
+    baseDomain: process.env.BASE_DOMAIN,
+    superAdminDomain: process.env.SUPER_ADMIN_DOMAIN,
+  });
+
+  if (isSuperAdminDomain && scope === "tenant") {
+    return NextResponse.json(
+      { error: "Không tìm thấy đường dẫn.", code: "NOT_FOUND" },
+      { status: 404, headers: { "Cache-Control": "no-store" } }
+    );
+  }
+  if (!isSuperAdminDomain && scope === "super_admin" && superAdminBlocked) {
+    return NextResponse.json(
+      { error: "Không tìm thấy đường dẫn.", code: "NOT_FOUND" },
+      { status: 404, headers: { "Cache-Control": "no-store" } }
+    );
+  }
+
+  const effectiveScope = isSuperAdminDomain ? "super_admin" : scope;
+  const superRedirectTo = isSuperAdminDomain
+    ? "/login"
+    : "/login?mode=super-admin";
   const cookieHeader = request.headers.get("cookie");
   let tenantSlug: string | null = null;
 
   try {
-    if (scope === "super_admin") {
+    if (effectiveScope === "super_admin") {
       const superToken = readCookieFromHeader(
         cookieHeader,
         SUPER_SESSION_COOKIE_NAME
@@ -52,7 +87,10 @@ export async function POST(request: Request) {
       if (superToken) {
         await revokeSession(db, superToken);
       }
-      const response = NextResponse.json({ ok: true });
+      const response = NextResponse.json({
+        ok: true,
+        redirectTo: superRedirectTo,
+      });
       clearCookieOnResponse(response, SUPER_SESSION_COOKIE_NAME, isSecure);
       return response;
     }
@@ -66,12 +104,12 @@ export async function POST(request: Request) {
       if (token) {
         await revokeSession(db, token);
       }
-      const response = NextResponse.json({ ok: true });
+      const response = NextResponse.json({ ok: true, redirectTo: "/login" });
       clearCookieOnResponse(response, cookieName, isSecure);
       return response;
     }
 
-    if (scope === undefined) {
+    if (effectiveScope === undefined && !superAdminBlocked) {
       const superToken = readCookieFromHeader(
         cookieHeader,
         SUPER_SESSION_COOKIE_NAME
@@ -89,8 +127,13 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: true });
   } catch (error) {
     console.error("Logout error:", error);
-    const response = NextResponse.json({ ok: true });
-    if (scope === "super_admin") {
+    const response = NextResponse.json({
+      ok: true,
+      ...(effectiveScope === "super_admin"
+        ? { redirectTo: superRedirectTo }
+        : {}),
+    });
+    if (effectiveScope === "super_admin") {
       clearCookieOnResponse(response, SUPER_SESSION_COOKIE_NAME, isSecure);
     } else if (tenantSlug) {
       clearCookieOnResponse(
@@ -98,7 +141,7 @@ export async function POST(request: Request) {
         getTenantSessionCookieName(tenantSlug),
         isSecure
       );
-    } else if (scope === undefined) {
+    } else if (effectiveScope === undefined && !superAdminBlocked) {
       clearCookieOnResponse(response, SUPER_SESSION_COOKIE_NAME, isSecure);
     }
     return response;

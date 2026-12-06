@@ -25,6 +25,7 @@ import {
   consumePublicRateLimit,
   extractClientIpFromRequest,
 } from "@/modules/security/rate-limit";
+import { resolveHostDomainZone } from "@/modules/tenant/domain-zone";
 import { resolveTenantFromRequest } from "@/modules/tenant/resolve";
 
 const registerSchema = z.object({
@@ -38,6 +39,21 @@ const registerSchema = z.object({
 
 export async function POST(request: Request) {
   try {
+    const rawHost =
+      request.headers.get("x-forwarded-host") ?? request.headers.get("host");
+    if (
+      resolveHostDomainZone({
+        host: rawHost,
+        baseDomain: process.env.BASE_DOMAIN,
+        superAdminDomain: process.env.SUPER_ADMIN_DOMAIN,
+      }).zone === "super_admin"
+    ) {
+      return NextResponse.json(
+        { error: "Không tìm thấy đường dẫn.", code: "NOT_FOUND" },
+        { status: 404, headers: { "Cache-Control": "no-store" } }
+      );
+    }
+
     const { tenant } = await resolveTenantFromRequest(request);
     if (!tenant) {
       return NextResponse.json(

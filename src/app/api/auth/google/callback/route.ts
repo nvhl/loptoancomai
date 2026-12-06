@@ -23,6 +23,7 @@ import {
   TenantDisabledError,
   authenticateGoogleProfile,
 } from "@/modules/auth/service";
+import { resolveHostDomainZone } from "@/modules/tenant/domain-zone";
 
 function buildErrorRedirect(
   targetOrigin: string,
@@ -45,6 +46,21 @@ function buildErrorRedirect(
 }
 
 export async function GET(request: Request) {
+  const rawHost =
+    request.headers.get("x-forwarded-host") ?? request.headers.get("host");
+  if (
+    resolveHostDomainZone({
+      host: rawHost,
+      baseDomain: process.env.BASE_DOMAIN,
+      superAdminDomain: process.env.SUPER_ADMIN_DOMAIN,
+    }).zone === "super_admin"
+  ) {
+    return NextResponse.json(
+      { error: "Không tìm thấy đường dẫn.", code: "NOT_FOUND" },
+      { status: 404, headers: { "Cache-Control": "no-store" } }
+    );
+  }
+
   const reqUrl = new URL(request.url);
   const { appUrl, baseDomain, clientId, clientSecret, sessionSecret } =
     getOAuthRuntimeConfig(request);

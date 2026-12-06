@@ -11,6 +11,10 @@ import {
   sanitizeNextPath,
 } from "@/modules/auth/guards";
 import { getActiveTenantFromRequest } from "@/modules/tenant/resolve";
+import {
+  getServerDomainZone,
+  triggerServerNotFound,
+} from "@/modules/tenant/server-host";
 import { AuthShell } from "../_components/AuthShell";
 import { RegisterForm } from "../_components/RegisterForm";
 
@@ -21,6 +25,11 @@ interface RegisterPageProps {
 }
 
 export default async function RegisterPage({ searchParams }: RegisterPageProps) {
+  const domainZone = await getServerDomainZone();
+  if (domainZone.zone === "super_admin") {
+    triggerServerNotFound();
+  }
+
   const resolvedParams = searchParams ? await searchParams : undefined;
   const initialJoinCode = sanitizeJoinCode(resolvedParams?.joinCode);
   const nextPath = sanitizeNextPath(resolvedParams?.next);

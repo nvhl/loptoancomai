@@ -12,6 +12,10 @@ import {
   changeUserPassword,
 } from "@/modules/auth/service";
 import { consumePublicRateLimit } from "@/modules/security/rate-limit";
+import {
+  isSuperAdminSurfaceBlockedOnHost,
+  resolveHostDomainZone,
+} from "@/modules/tenant/domain-zone";
 import { resolveTenantFromRequest } from "@/modules/tenant/resolve";
 
 const changePasswordSchema = z.object({
@@ -32,9 +36,35 @@ export async function POST(request: Request) {
     }
 
     const parsed = changePasswordSchema.parse(rawBody);
+    const rawHost =
+      request.headers.get("x-forwarded-host") ?? request.headers.get("host");
+    const domainZone = resolveHostDomainZone({
+      host: rawHost,
+      baseDomain: process.env.BASE_DOMAIN,
+      superAdminDomain: process.env.SUPER_ADMIN_DOMAIN,
+    });
+    const isSuperAdminDomain = domainZone.zone === "super_admin";
+    const superAdminBlocked = isSuperAdminSurfaceBlockedOnHost({
+      host: rawHost,
+      baseDomain: process.env.BASE_DOMAIN,
+      superAdminDomain: process.env.SUPER_ADMIN_DOMAIN,
+    });
+
+    if (isSuperAdminDomain && parsed.scope === "tenant") {
+      return NextResponse.json(
+        { error: "Không tìm thấy đường dẫn.", code: "NOT_FOUND" },
+        { status: 404, headers: { "Cache-Control": "no-store" } }
+      );
+    }
+    if (!isSuperAdminDomain && parsed.scope === "super_admin" && superAdminBlocked) {
+      return NextResponse.json(
+        { error: "Không tìm thấy đường dẫn.", code: "NOT_FOUND" },
+        { status: 404, headers: { "Cache-Control": "no-store" } }
+      );
+    }
 
     let session = null;
-    if (parsed.scope === "super_admin") {
+    if (isSuperAdminDomain || parsed.scope === "super_admin") {
       session = await getCurrentSuperSession();
     } else {
       const { tenant } = await resolveTenantFromRequest(request);
@@ -43,7 +73,7 @@ export async function POST(request: Request) {
           throw new TenantDisabledError();
         }
         session = await getCurrentTenantSession(tenant);
-      } else if (parsed.scope === undefined) {
+      } else if (parsed.scope === undefined && !superAdminBlocked) {
         session = await getCurrentSuperSession();
       }
     }
@@ -84,7 +114,9 @@ export async function POST(request: Request) {
       newPassword: parsed.newPassword,
     });
 
-    const redirectTo = resolvePostAuthRedirect(updatedUser, parsed.next);
+    const redirectTo = resolvePostAuthRedirect(updatedUser, parsed.next, {
+      cleanSuperAdminUrls: isSuperAdminDomain,
+    });
 
     return NextResponse.json({ ok: true, redirectTo });
   } catch (error) {

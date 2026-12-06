@@ -13,6 +13,10 @@ import {
 } from "@/modules/auth/session";
 import { courseErrorResponse } from "@/modules/courses/errors";
 import {
+  isLocalOrInternalHost,
+  resolveHostDomainZone,
+} from "@/modules/tenant/domain-zone";
+import {
   type ResolvedTenant,
   TENANT_COOKIE_NAME,
   isNonCustomDomainHost,
@@ -63,6 +67,17 @@ export async function requireTenantApiSession(
     .toLowerCase()
     .replace(/\.+$/, "");
   const baseDomain = rawBaseDomain || undefined;
+  const domainZone = resolveHostDomainZone({
+    host: rawHost,
+    baseDomain,
+    superAdminDomain: process.env.SUPER_ADMIN_DOMAIN,
+  });
+  if (domainZone.zone === "super_admin") {
+    return NextResponse.json(
+      { error: "Không tìm thấy đường dẫn.", code: "NOT_FOUND" },
+      { status: 404, headers: { "Cache-Control": "no-store" } }
+    );
+  }
   if (isNonCustomDomainHost(normalizedHost, baseDomain)) {
     const cookieHeader = request.headers.get("cookie");
     const cookieSlug = readCookieFromHeader(cookieHeader, TENANT_COOKIE_NAME)
@@ -132,7 +147,9 @@ export async function requireTenantApiSession(
           sessionRow.tenantId === sessionRow.tId &&
           sessionRow.uTenantId === sessionRow.tId &&
           !sessionRow.uMustChangePassword &&
-          sessionRow.uPhone !== null
+          sessionRow.uPhone !== null &&
+          (isLocalOrInternalHost(normalizedHost) ||
+            !sessionRow.tCustomDomain?.trim())
         ) {
           if (now.getTime() - sessionRow.lastActiveAt.getTime() >= 60_000) {
             const updated = await db.session.updateMany({

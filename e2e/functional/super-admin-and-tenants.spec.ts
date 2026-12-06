@@ -125,7 +125,13 @@ test.describe("Super-Admin Tenant Management, Security Guards & Search/Users (It
         .filter({ hasText: TEMP_TENANT_SLUG })
         .first();
 
-      // 1C. Baseline Edit (brandName + customDomain) persists across reload
+      // Without customDomain, card shows `${appUrl}/t/<slug>` and hides Subdomain
+      await expect(tenantArticle).toContainText(
+        `${runtime.appUrl}/t/${TEMP_TENANT_SLUG}`
+      );
+      await expect(tenantArticle).not.toContainText("Subdomain:");
+
+      // 1C. Baseline Edit (brandName + customDomain) persists across reload & hides /t/<slug>
       await tenantArticle.getByRole("button", { name: "Chỉnh sửa" }).click();
       await saPage
         .locator(`#edit-brandName-${createdTenant.id}`)
@@ -139,6 +145,17 @@ test.describe("Super-Admin Tenant Management, Security Guards & Search/Users (It
       await saPage.reload({ waitUntil: "networkidle" });
       await expect(saPage.locator("body")).toContainText("Thương Hiệu SA Đã Sửa");
       await expect(saPage.locator("body")).toContainText("sa-qa.example.edu.vn");
+      const reloadedCustomArticle = saPage
+        .locator("article")
+        .filter({ hasText: TEMP_TENANT_SLUG })
+        .first();
+      await expect(reloadedCustomArticle).toContainText(
+        "https://sa-qa.example.edu.vn"
+      );
+      await expect(reloadedCustomArticle).not.toContainText(
+        `/t/${TEMP_TENANT_SLUG}`
+      );
+      await expect(reloadedCustomArticle).not.toContainText("Subdomain:");
 
       // 1D. (#37) Suspend confirmation: Cancel keeps active, Confirm suspends & blocks public/auth access -> Reactivate restores
       const updatedArticle = saPage

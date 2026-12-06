@@ -12,7 +12,12 @@ import {
   resolvePostAuthRedirect,
   sanitizeNextPath,
 } from "@/modules/auth/guards";
+import { isSuperAdminSurfaceBlockedOnHost } from "@/modules/tenant/domain-zone";
 import { getActiveTenantFromRequest } from "@/modules/tenant/resolve";
+import {
+  getServerDomainZone,
+  triggerServerNotFound,
+} from "@/modules/tenant/server-host";
 import { AuthShell } from "../_components/AuthShell";
 import { LoginForm } from "../_components/LoginForm";
 
@@ -47,17 +52,37 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
     ? (LOGIN_ERROR_MESSAGES[errorCode] ??
       "Đăng nhập không thành công. Vui lòng thử lại.")
     : null;
-  const isSuperAdminMode = resolvedParams?.mode === "super-admin";
+  const isSuperAdminMode =
+    resolvedParams?.mode === "super-admin" ||
+    resolvedParams?.mode === "super_admin";
   const nextPath = sanitizeNextPath(resolvedParams?.next);
+  const domainZone = await getServerDomainZone();
+  const isSuperAdminDomain = domainZone.zone === "super_admin";
 
-  if (isSuperAdminMode) {
+  if (!isSuperAdminDomain && isSuperAdminMode) {
+    if (
+      isSuperAdminSurfaceBlockedOnHost({
+        host: domainZone.normalizedHost,
+        baseDomain: process.env.BASE_DOMAIN,
+        superAdminDomain: process.env.SUPER_ADMIN_DOMAIN,
+      })
+    ) {
+      triggerServerNotFound();
+    }
+  }
+
+  if (isSuperAdminDomain || isSuperAdminMode) {
     const superSession = await getCurrentSuperSession();
     const redirectTo = resolveAccessRedirect({
       user: superSession?.user ?? null,
       pathname: "/login",
     });
     if (redirectTo && superSession?.user) {
-      redirect(resolvePostAuthRedirect(superSession.user, nextPath));
+      redirect(
+        resolvePostAuthRedirect(superSession.user, nextPath, {
+          cleanSuperAdminUrls: isSuperAdminDomain,
+        })
+      );
     }
     if (redirectTo) {
       redirect(redirectTo);
@@ -69,12 +94,14 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
         title="Đăng nhập Super Admin"
         subtitle="Quản lý các không gian giáo viên, tên miền và tài khoản quản trị."
         footer={
-          <Link
-            href="/login"
-            className="inline-flex min-h-[44px] items-center px-1 font-semibold text-[#1D4ED8] hover:text-[#1E40AF] hover:underline"
-          >
-            Quay lại trang đăng nhập lớp học
-          </Link>
+          isSuperAdminDomain ? undefined : (
+            <Link
+              href="/login"
+              className="inline-flex min-h-[44px] items-center px-1 font-semibold text-[#1D4ED8] hover:text-[#1E40AF] hover:underline"
+            >
+              Quay lại trang đăng nhập lớp học
+            </Link>
+          )
         }
       >
         <LoginForm

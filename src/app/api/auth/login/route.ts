@@ -23,12 +23,16 @@ import {
   consumePublicRateLimit,
   extractClientIpFromRequest,
 } from "@/modules/security/rate-limit";
+import {
+  isSuperAdminSurfaceBlockedOnHost,
+  resolveHostDomainZone,
+} from "@/modules/tenant/domain-zone";
 import { resolveTenantFromRequest } from "@/modules/tenant/resolve";
 
 const loginSchema = z.object({
   phone: z.string().trim().min(1, "Vui lòng nhập số điện thoại."),
   password: z.string().min(1, "Vui lòng nhập mật khẩu."),
-  scope: z.enum(["tenant", "super_admin"]).optional().default("tenant"),
+  scope: z.enum(["tenant", "super_admin"]).optional(),
   next: z.string().optional(),
 });
 
@@ -43,12 +47,43 @@ export async function POST(request: Request) {
     }
 
     const parsed = loginSchema.parse(rawBody);
+    const rawHost =
+      request.headers.get("x-forwarded-host") ?? request.headers.get("host");
+    const domainZone = resolveHostDomainZone({
+      host: rawHost,
+      baseDomain: process.env.BASE_DOMAIN,
+      superAdminDomain: process.env.SUPER_ADMIN_DOMAIN,
+    });
+    const isSuperAdminDomain = domainZone.zone === "super_admin";
+
+    if (isSuperAdminDomain && parsed.scope === "tenant") {
+      return NextResponse.json(
+        { error: "Không tìm thấy đường dẫn.", code: "NOT_FOUND" },
+        { status: 404, headers: { "Cache-Control": "no-store" } }
+      );
+    }
+
+    const effectiveScope =
+      parsed.scope ?? (isSuperAdminDomain ? "super_admin" : "tenant");
     const meta = extractRequestMeta(request);
     const clientIp = extractClientIpFromRequest(request);
     const origin = resolveRequestOrigin(request);
     const isSecure = isSecureOrigin(origin);
 
-    if (parsed.scope === "super_admin") {
+    if (effectiveScope === "super_admin") {
+      if (
+        isSuperAdminSurfaceBlockedOnHost({
+          host: rawHost,
+          baseDomain: process.env.BASE_DOMAIN,
+          superAdminDomain: process.env.SUPER_ADMIN_DOMAIN,
+        })
+      ) {
+        return NextResponse.json(
+          { error: "Không tìm thấy đường dẫn.", code: "NOT_FOUND" },
+          { status: 404, headers: { "Cache-Control": "no-store" } }
+        );
+      }
+
       const rl = await consumePublicRateLimit(db, {
         scope: "auth-login",
         tenantId: "super_admin",
@@ -76,7 +111,9 @@ export async function POST(request: Request) {
         ipAddress: meta.ipAddress,
       });
 
-      const redirectTo = resolvePostAuthRedirect(result.user, parsed.next);
+      const redirectTo = resolvePostAuthRedirect(result.user, parsed.next, {
+        cleanSuperAdminUrls: isSuperAdminDomain,
+      });
 
       const response = NextResponse.json({ user: result.user, redirectTo });
       response.cookies.set(

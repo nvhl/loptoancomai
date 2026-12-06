@@ -29,7 +29,15 @@ export async function GET(request: Request) {
     return new NextResponse("Invalid domain", { status: 400 });
   }
 
-  const baseDomain = process.env.BASE_DOMAIN?.trim().toLowerCase() || "";
+  const superAdminDomain =
+    process.env.SUPER_ADMIN_DOMAIN?.trim().toLowerCase().replace(/\.+$/, "") ||
+    "";
+  if (superAdminDomain && rawDomain === superAdminDomain) {
+    return new NextResponse("OK", { status: 200 });
+  }
+
+  const baseDomain =
+    process.env.BASE_DOMAIN?.trim().toLowerCase().replace(/\.+$/, "") || "";
   if (baseDomain) {
     if (rawDomain === baseDomain || rawDomain === `www.${baseDomain}`) {
       return new NextResponse("OK", { status: 200 });

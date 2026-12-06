@@ -34,15 +34,20 @@ sudo ufw enable
 
 ---
 
-## 3. Cấu hình DNS & Tên miền Multi-Tenant
+## 3. Cấu hình DNS & Mô hình 3 Vùng Tên miền (Multi-Tenant Isolation)
 
-1. **Tên miền chính & Subdomain tự động:**
-   - Tạo bản ghi `A` cho `webdayhoc.vn` → `<IP_VPS>`.
-   - Tạo bản ghi `A` wildcard `*.webdayhoc.vn` → `<IP_VPS>`.
-2. **Tên miền riêng cho từng giáo viên (ví dụ `loptoancomai.vn` và `loptoancokimnga.vn`):**
-   - Mỗi giáo viên trỏ bản ghi `A` của tên miền riêng (`loptoancomai.vn`, `loptoancokimnga.vn`, hoặc subdomain dạng `loptoancokimnga.tenmienchinh.vn`) → `<IP_VPS>` (hoặc `CNAME` → `webdayhoc.vn`).
-   - Super Admin nhập `customDomain` tương ứng trong `/super-admin`, hoặc dùng script bootstrap 2 giáo viên thực tế ở Mục 5.
-   - Khi có người truy cập lần đầu, Caddy sẽ gọi nội bộ `http://web:3000/api/internal/caddy-ask?domain=<host>`. Nếu tên miền thuộc tenant đang `isActive = true`, Caddy tự động cấp và gia hạn chứng chỉ SSL miễn phí. Các tên miền lạ bị từ chối (`403`) để chống lạm dụng cấp chứng chỉ.
+Hệ thống tách bạch nghiêm ngặt 3 vùng tên miền:
+
+1. **Vùng 1 — Cổng Super Admin độc lập (`SUPER_ADMIN_DOMAIN`, ví dụ `wdh-admin.nvhl.id.vn`):**
+   - Chỉ phục vụ duy nhất quản trị viên nền tảng (`/` và `/login` hiển thị trực tiếp form Đăng nhập Super Admin hoặc chuyển thẳng vào `/super-admin`, không cần `?mode=super-admin`).
+   - Mọi đường dẫn lớp học (`/t/...`, `/student`, `/admin`, `/lich-hoc`, `/register`, `/trial-exams/...`) trả về `404`.
+2. **Vùng 2 — Tên miền gốc nền tảng (`BASE_DOMAIN` & `APP_URL`, ví dụ `wdh.nvhl.id.vn`):**
+   - Dành cho giáo viên mới chưa có tên miền riêng (`https://wdh.nvhl.id.vn/t/<slug>`) và nhận callback Google OAuth tập trung (`https://wdh.nvhl.id.vn/api/auth/google/callback`).
+   - Tự động trả về `404` đối với `/super-admin` và đối với `/t/<slug>` của các giáo viên đã được gán `customDomain`.
+3. **Vùng 3 — Tên miền riêng từng giáo viên (`Tenant.customDomain`, ví dụ `loptoancomai.io.vn`, `loptoancokimnga.io.vn`):**
+   - Phục vụ trực tiếp trang chủ, lịch học, thi thử, góc học sinh và quản trị lớp của từng giáo viên.
+   - Mọi truy cập vào `/t/...` hoặc `/super-admin` trên tên miền riêng đều trả về `404`.
+   - Khi triển khai qua **Cloudflare Tunnel (`cloudflared`)**, tạo các **Published application routes** trỏ về `http://web:3000`. Khi triển khai trực tiếp trên VPS qua **Caddy**, Caddy gọi nội bộ `http://web:3000/api/internal/caddy-ask?domain=<host>` để cấp SSL On-Demand tự động cho `SUPER_ADMIN_DOMAIN`, `BASE_DOMAIN` và các `Tenant.customDomain` đang hoạt động.
 
 ---
 
@@ -57,9 +62,10 @@ nano .env
 
 Các biến bắt buộc cần điền thật trong `.env`:
 - `POSTGRES_USER`, `POSTGRES_PASSWORD` (mật khẩu mạnh ngẫu nhiên), `POSTGRES_DB`
-- `APP_URL="https://webdayhoc.vn"`
-- `BASE_DOMAIN="webdayhoc.vn"`
-- `CADDY_EMAIL="your-email@domain.com"`
+- `APP_URL="https://wdh.nvhl.id.vn"`
+- `BASE_DOMAIN="wdh.nvhl.id.vn"`
+- `SUPER_ADMIN_DOMAIN="wdh-admin.nvhl.id.vn"`
+- `CADDY_EMAIL="your-email@domain.com"` (nếu chạy profile `vps-direct` với Caddy)
 - `SESSION_SECRET` (tạo bằng `openssl rand -hex 32`)
 - `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET_NAME`
 - `SUPER_ADMIN_PHONE`, `SUPER_ADMIN_PASSWORD`, `SUPER_ADMIN_NAME` (cho bước seed đầu tiên)

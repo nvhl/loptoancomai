@@ -1,6 +1,14 @@
 import type { PrismaClient } from "@prisma/client";
 import { cookies, headers } from "next/headers";
 import { db } from "@/lib/db";
+import {
+  isLocalOrInternalHost,
+  normalizeDomainOption,
+  normalizeHostHeader,
+  resolveHostDomainZone,
+} from "@/modules/tenant/domain-zone";
+
+export { normalizeHostHeader };
 
 export const TENANT_COOKIE_NAME = "wdh_tenant";
 
@@ -31,51 +39,8 @@ const TENANT_SELECT = {
   isActive: true,
 } as const;
 
-function stripTrailingDots(value: string): string {
-  return value.replace(/\.+$/, "");
-}
-
 function normalizeDomainValue(rawDomain?: string | null): string | undefined {
-  if (!rawDomain) {
-    return undefined;
-  }
-  const normalized = stripTrailingDots(rawDomain.trim().toLowerCase());
-  return normalized || undefined;
-}
-
-/**
- * Normalize an HTTP `Host` / `X-Forwarded-Host` header value:
- * take the first comma-separated entry, lowercase, trim, strip `:port`
- * (preserving bracketed or bare IPv6 literals), and drop trailing dots.
- */
-export function normalizeHostHeader(
-  rawHost: string | null | undefined
-): string | null {
-  if (!rawHost) {
-    return null;
-  }
-
-  const firstEntry = rawHost.split(",")[0]?.trim().toLowerCase() ?? "";
-  if (!firstEntry) {
-    return null;
-  }
-
-  let withoutPort = firstEntry;
-  if (firstEntry.startsWith("[")) {
-    const bracketedMatch = firstEntry.match(/^(\[[^\]]+\])(?::\d+)?$/);
-    if (!bracketedMatch) {
-      return null;
-    }
-    withoutPort = bracketedMatch[1];
-  } else {
-    const colonCount = firstEntry.match(/:/g)?.length ?? 0;
-    if (colonCount === 1) {
-      withoutPort = firstEntry.replace(/:\d+$/, "");
-    }
-  }
-
-  const normalized = stripTrailingDots(withoutPort.trim());
-  return normalized || null;
+  return normalizeDomainOption(rawDomain);
 }
 
 function extractSingleLabelPrefix(
@@ -173,7 +138,17 @@ export async function resolveTenantByContext(
     baseDomain?: string;
   }
 ): Promise<TenantResolutionResult> {
-  const normalizedHost = normalizeHostHeader(input.host);
+  const domainZone = resolveHostDomainZone({
+    host: input.host,
+    baseDomain: input.baseDomain,
+    superAdminDomain: process.env.SUPER_ADMIN_DOMAIN,
+  });
+  if (domainZone.zone === "super_admin") {
+    return { tenant: null, source: "none" };
+  }
+
+  const normalizedHost = domainZone.normalizedHost;
+  const isLocalHost = isLocalOrInternalHost(normalizedHost);
   const normalizedCookieSlug = input.cookieSlug?.trim().toLowerCase() ?? "";
   const subdomainSlug = normalizedHost
     ? extractSubdomainSlug(normalizedHost, input.baseDomain)
@@ -189,6 +164,14 @@ export async function resolveTenantByContext(
       where: { slug: slugToLookup },
       select: TENANT_SELECT,
     });
+    if (
+      bySlug &&
+      !subdomainSlug &&
+      !isLocalHost &&
+      Boolean(bySlug.customDomain?.trim())
+    ) {
+      return { tenant: null, source: "none" };
+    }
     return {
       tenant: bySlug,
       source: bySlug ? (subdomainSlug ? "subdomain" : "cookie") : "none",
@@ -230,6 +213,9 @@ export async function resolveTenantByContext(
   if (normalizedCookieSlug) {
     const byCookie =
       matches.find((t) => t.slug === normalizedCookieSlug) ?? null;
+    if (byCookie && !isLocalHost && Boolean(byCookie.customDomain?.trim())) {
+      return { tenant: null, source: "none" };
+    }
     return {
       tenant: byCookie,
       source: byCookie ? "cookie" : "none",

@@ -13,6 +13,8 @@ import {
   validateSessionToken,
 } from "@/modules/auth/session";
 import { SuperAdminError } from "@/modules/super-admin/service";
+import { isSuperAdminSurfaceBlockedOnHost } from "@/modules/tenant/domain-zone";
+import { readServerRequestHostSafe } from "@/modules/tenant/server-host";
 
 async function resolveSuperSessionFromApiRequest(
   request?: Request
@@ -44,6 +46,25 @@ export async function requireSuperAdminApiSession(request?: Request): Promise<
   | { session: AuthenticatedSession; errorResponse?: undefined }
   | { session?: undefined; errorResponse: NextResponse }
 > {
+  const rawHost = request
+    ? (request.headers.get("x-forwarded-host") ?? request.headers.get("host"))
+    : await readServerRequestHostSafe();
+
+  if (
+    isSuperAdminSurfaceBlockedOnHost({
+      host: rawHost,
+      baseDomain: process.env.BASE_DOMAIN,
+      superAdminDomain: process.env.SUPER_ADMIN_DOMAIN,
+    })
+  ) {
+    return {
+      errorResponse: NextResponse.json(
+        { error: "Không tìm thấy đường dẫn.", code: "NOT_FOUND" },
+        { status: 404, headers: { "Cache-Control": "no-store" } }
+      ),
+    };
+  }
+
   const session = await resolveSuperSessionFromApiRequest(request);
   if (!session) {
     return {

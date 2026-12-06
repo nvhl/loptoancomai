@@ -34,6 +34,7 @@ describe("env validation", () => {
     expect(parsed.INITIAL_TEACHER_PASSWORD).toBeUndefined();
     expect(parsed.INITIAL_TEACHER_NAME).toBeUndefined();
     expect(parsed.BASE_DOMAIN).toBeUndefined();
+    expect(parsed.SUPER_ADMIN_DOMAIN).toBeUndefined();
     expect(parsed.R2_ENDPOINT_URL).toBeUndefined();
   });
 
@@ -128,8 +129,10 @@ describe("env validation", () => {
     const normalized = parseEnv({
       ...validEnvInput,
       BASE_DOMAIN: "  WebChamBai.VN. ",
+      SUPER_ADMIN_DOMAIN: "  WDH-Admin.NVHL.ID.VN. ",
     });
     expect(normalized.BASE_DOMAIN).toBe("webchambai.vn");
+    expect(normalized.SUPER_ADMIN_DOMAIN).toBe("wdh-admin.nvhl.id.vn");
   });
 
   it("validates optional R2_ENDPOINT_URL presence, blank handling, and protocol", () => {

@@ -149,7 +149,8 @@ function isNextPathAllowedForRole(role: UserRole, nextPath: string): boolean {
 
 export function resolvePostAuthRedirect(
   user: AuthenticatedUser,
-  nextPath?: string | null
+  nextPath?: string | null,
+  options?: { cleanSuperAdminUrls?: boolean }
 ): string {
   const safeNext = sanitizeNextPath(nextPath);
   const compatibleNext =
@@ -157,7 +158,10 @@ export function resolvePostAuthRedirect(
 
   if (user.mustChangePassword === true) {
     return buildAuthPageHref("/change-password", {
-      mode: user.role === UserRole.SUPER_ADMIN ? "super-admin" : null,
+      mode:
+        user.role === UserRole.SUPER_ADMIN && !options?.cleanSuperAdminUrls
+          ? "super-admin"
+          : null,
       next: compatibleNext,
     });
   }

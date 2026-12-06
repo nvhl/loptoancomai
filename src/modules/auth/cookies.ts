@@ -115,15 +115,45 @@ export async function getCurrentSuperSession(): Promise<AuthenticatedSession | n
 export async function resolveChangePasswordSession(params: {
   mode?: string | null;
   tenant: ResolvedTenant | null;
+  isSuperAdminDomain?: boolean;
+  superAdminBlocked?: boolean;
 }): Promise<{
   session: AuthenticatedSession | null;
   scope: "tenant" | "super_admin";
   redirectTo: string | null;
 }> {
+  if (params.isSuperAdminDomain) {
+    const superSession = await getCurrentSuperSession();
+    if (!superSession) {
+      return {
+        session: null,
+        scope: "super_admin",
+        redirectTo: "/login",
+      };
+    }
+
+    return {
+      session: superSession,
+      scope: "super_admin",
+      redirectTo: resolveAccessRedirect({
+        user: superSession.user,
+        pathname: "/change-password",
+      }),
+    };
+  }
+
   const isSuperAdminMode =
     params.mode === "super-admin" || params.mode === "super_admin";
 
   if (isSuperAdminMode) {
+    if (params.superAdminBlocked) {
+      return {
+        session: null,
+        scope: "tenant",
+        redirectTo: "/login",
+      };
+    }
+
     const superSession = await getCurrentSuperSession();
     if (!superSession) {
       return {
@@ -163,16 +193,18 @@ export async function resolveChangePasswordSession(params: {
     };
   }
 
-  const superSession = await getCurrentSuperSession();
-  if (superSession) {
-    return {
-      session: superSession,
-      scope: "super_admin",
-      redirectTo: resolveAccessRedirect({
-        user: superSession.user,
-        pathname: "/change-password",
-      }),
-    };
+  if (!params.superAdminBlocked) {
+    const superSession = await getCurrentSuperSession();
+    if (superSession) {
+      return {
+        session: superSession,
+        scope: "super_admin",
+        redirectTo: resolveAccessRedirect({
+          user: superSession.user,
+          pathname: "/change-password",
+        }),
+      };
+    }
   }
 
   return {

@@ -2,6 +2,10 @@ import Link from "next/link";
 import { AlertCircle, ArrowLeft, Globe } from "lucide-react";
 import { db } from "@/lib/db";
 import { getActiveTenantFromRequest } from "@/modules/tenant/resolve";
+import {
+  getServerDomainZone,
+  triggerServerNotFound,
+} from "@/modules/tenant/server-host";
 import { TrialNotFoundError } from "@/modules/trials/errors";
 import { getPublicTrialExam } from "@/modules/trials/service";
 import { PublicTrialExamWorkspace } from "./_components/PublicTrialExamWorkspace";
@@ -13,6 +17,11 @@ export default async function PublicTrialExamPage({
 }: {
   params: Promise<{ examId: string }>;
 }) {
+  const domainZone = await getServerDomainZone();
+  if (domainZone.zone === "super_admin") {
+    triggerServerNotFound();
+  }
+
   const { tenant, source } = await getActiveTenantFromRequest();
   if (!tenant) {
     return (

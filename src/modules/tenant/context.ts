@@ -17,6 +17,10 @@ import {
   hashSessionToken,
 } from "@/modules/auth/session";
 import {
+  isLocalOrInternalHost,
+  resolveHostDomainZone,
+} from "@/modules/tenant/domain-zone";
+import {
   getActiveTenantFromRequest,
   isNonCustomDomainHost,
   normalizeHostHeader,
@@ -24,6 +28,10 @@ import {
   TENANT_COOKIE_NAME,
   type TenantResolutionSource,
 } from "@/modules/tenant/resolve";
+import {
+  getServerDomainZone,
+  triggerServerNotFound,
+} from "@/modules/tenant/server-host";
 
 export interface TenantShellContext {
   tenant: ResolvedTenant;
@@ -44,6 +52,21 @@ const getRequestTenantShellSnapshot = cache(async () => {
     .toLowerCase()
     .replace(/\.+$/, "");
   const baseDomain = rawBaseDomain || undefined;
+  const domainZone = resolveHostDomainZone({
+    host: rawHost,
+    baseDomain,
+    superAdminDomain: process.env.SUPER_ADMIN_DOMAIN,
+  });
+
+  if (domainZone.zone === "super_admin") {
+    return {
+      tenant: null,
+      tenantSource: "none" as TenantResolutionSource,
+      session: null,
+      brandName: "",
+      teacherName: null,
+    };
+  }
 
   if (isNonCustomDomainHost(normalizedHost, baseDomain)) {
     const cookieSlug =
@@ -108,7 +131,11 @@ const getRequestTenantShellSnapshot = cache(async () => {
       `;
 
       const row = rows[0];
-      if (!row) {
+      if (
+        !row ||
+        (!isLocalOrInternalHost(normalizedHost) &&
+          Boolean(row.tCustomDomain?.trim()))
+      ) {
         return {
           tenant: null,
           tenantSource: "none" as TenantResolutionSource,
@@ -210,6 +237,11 @@ const getRequestTenantShellSnapshot = cache(async () => {
 export async function requireActiveTenantShell(
   pathname: string
 ): Promise<TenantShellContext> {
+  const domainZone = await getServerDomainZone();
+  if (domainZone.zone === "super_admin") {
+    triggerServerNotFound();
+  }
+
   const { tenant, tenantSource, session, brandName, teacherName } =
     await getRequestTenantShellSnapshot();
 

@@ -15,12 +15,21 @@ export function LogoutButton({ scope }: LogoutButtonProps) {
   async function handleLogout() {
     setLoading(true);
     try {
-      await fetch("/api/auth/logout", {
+      const response = await fetch("/api/auth/logout", {
         method: "POST",
         headers: scope ? { "Content-Type": "application/json" } : undefined,
         body: scope ? JSON.stringify({ scope }) : undefined,
       });
-      router.push(scope === "super_admin" ? "/login?mode=super-admin" : "/login");
+      const data = (await response.json().catch(() => null)) as {
+        redirectTo?: string;
+      } | null;
+      const targetHref =
+        typeof data?.redirectTo === "string" && data.redirectTo.startsWith("/")
+          ? data.redirectTo
+          : scope === "super_admin"
+            ? "/login?mode=super-admin"
+            : "/login";
+      router.push(targetHref);
       router.refresh();
     } finally {
       setLoading(false);

@@ -1,9 +1,35 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { sanitizeNextPath } from "@/modules/auth/guards";
+import {
+  buildNotFoundHtmlDocument,
+  isLocalOrInternalHost,
+  isTenantPathEntryBlockedOnHost,
+  normalizeHostHeader,
+} from "@/modules/tenant/domain-zone";
 import { TENANT_COOKIE_NAME } from "@/modules/tenant/resolve";
 
 const TENANT_COOKIE_MAX_AGE_SECONDS = 30 * 24 * 60 * 60;
+
+function buildHtmlNotFoundResponse(clearCookieSecure?: boolean): NextResponse {
+  const response = new NextResponse(buildNotFoundHtmlDocument(), {
+    status: 404,
+    headers: {
+      "Content-Type": "text/html; charset=utf-8",
+      "Cache-Control": "no-store",
+    },
+  });
+  if (clearCookieSecure !== undefined) {
+    response.cookies.set(TENANT_COOKIE_NAME, "", {
+      httpOnly: true,
+      sameSite: "lax",
+      path: "/",
+      maxAge: 0,
+      secure: clearCookieSecure,
+    });
+  }
+  return response;
+}
 
 function resolveRequestOrigin(request: Request): string {
   const requestUrl = new URL(request.url);
@@ -45,16 +71,44 @@ export async function GET(
     sanitizeNextPath(requestUrl.searchParams.get("next"), {
       allowAuthPaths: true,
     }) ?? "/";
+  const rawHost =
+    request.headers.get("x-forwarded-host") ?? request.headers.get("host");
+  const normalizedHost = normalizeHostHeader(rawHost);
+  const isLocalHost = isLocalOrInternalHost(normalizedHost);
   const origin = resolveRequestOrigin(request);
   const isSecure =
     process.env.NODE_ENV === "production" && origin.startsWith("https://");
 
+  if (
+    isTenantPathEntryBlockedOnHost({
+      host: rawHost,
+      baseDomain: process.env.BASE_DOMAIN,
+      superAdminDomain: process.env.SUPER_ADMIN_DOMAIN,
+    })
+  ) {
+    return buildHtmlNotFoundResponse();
+  }
+
+  if (!isLocalHost && normalizedHost) {
+    const hostCustomTenant = await db.tenant.findFirst({
+      where: { customDomain: normalizedHost },
+      select: { id: true },
+    });
+    if (hostCustomTenant) {
+      return buildHtmlNotFoundResponse();
+    }
+  }
+
   const tenant = normalizedSlug
     ? await db.tenant.findUnique({
         where: { slug: normalizedSlug },
-        select: { id: true, slug: true, isActive: true },
+        select: { id: true, slug: true, customDomain: true, isActive: true },
       })
     : null;
+
+  if (!isLocalHost && Boolean(tenant?.customDomain?.trim())) {
+    return buildHtmlNotFoundResponse(isSecure);
+  }
 
   if (!tenant || !tenant.isActive) {
     const response = NextResponse.redirect(

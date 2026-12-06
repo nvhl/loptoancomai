@@ -8,6 +8,10 @@ import {
   sanitizeNextPath,
 } from "@/modules/auth/guards";
 import { getActiveTenantFromRequest } from "@/modules/tenant/resolve";
+import {
+  getServerDomainZone,
+  triggerServerNotFound,
+} from "@/modules/tenant/server-host";
 import { AuthShell } from "../_components/AuthShell";
 import { CancelGoogleOnboardingButton } from "../_components/CancelGoogleOnboardingButton";
 import { CompleteProfileForm } from "../_components/CompleteProfileForm";
@@ -21,6 +25,11 @@ interface CompleteProfilePageProps {
 export default async function CompleteProfilePage({
   searchParams,
 }: CompleteProfilePageProps) {
+  const domainZone = await getServerDomainZone();
+  if (domainZone.zone === "super_admin") {
+    triggerServerNotFound();
+  }
+
   const resolvedParams = searchParams ? await searchParams : undefined;
   const nextPath = sanitizeNextPath(resolvedParams?.next);
 

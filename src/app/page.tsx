@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { UserRole } from "@prisma/client";
 import {
   AlertCircle,
@@ -8,6 +9,8 @@ import {
   GraduationCap,
   ShieldCheck,
 } from "lucide-react";
+import { AuthShell } from "@/app/(auth)/_components/AuthShell";
+import { LoginForm } from "@/app/(auth)/_components/LoginForm";
 import { LogoutButton } from "@/app/(auth)/_components/LogoutButton";
 import { PublicTenantLanding } from "@/app/_components/PublicTenantLanding";
 import { db } from "@/lib/db";
@@ -15,13 +18,28 @@ import {
   getCurrentSuperSession,
   getCurrentTenantSession,
 } from "@/modules/auth/cookies";
-import { getDefaultHome, resolveAccessRedirect } from "@/modules/auth/guards";
+import {
+  getDefaultHome,
+  resolveAccessRedirect,
+  resolvePostAuthRedirect,
+} from "@/modules/auth/guards";
 import { getPublicTenantHomepageData } from "@/modules/branding/service";
+import { isSuperAdminSurfaceBlockedOnHost } from "@/modules/tenant/domain-zone";
 import { getActiveTenantFromRequest } from "@/modules/tenant/resolve";
+import { getServerDomainZone } from "@/modules/tenant/server-host";
 
 export const dynamic = "force-dynamic";
 
 export async function generateMetadata(): Promise<Metadata> {
+  const domainZone = await getServerDomainZone();
+  if (domainZone.zone === "super_admin") {
+    return {
+      title: "Đăng nhập Super Admin — Web Dạy Học",
+      description:
+        "Cổng quản trị không gian giáo viên, tên miền và tài khoản hệ thống Web Dạy Học.",
+    };
+  }
+
   const { tenant } = await getActiveTenantFromRequest();
   if (!tenant || !tenant.isActive) {
     return {
@@ -60,6 +78,28 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 export default async function HomePage() {
+  const domainZone = await getServerDomainZone();
+  if (domainZone.zone === "super_admin") {
+    const superSession = await getCurrentSuperSession();
+    if (superSession?.user) {
+      redirect(
+        resolvePostAuthRedirect(superSession.user, null, {
+          cleanSuperAdminUrls: true,
+        })
+      );
+    }
+
+    return (
+      <AuthShell
+        brandLabel="Quản trị Nền tảng"
+        title="Đăng nhập Super Admin"
+        subtitle="Quản lý các không gian giáo viên, tên miền và tài khoản quản trị."
+      >
+        <LoginForm mode="super_admin" />
+      </AuthShell>
+    );
+  }
+
   const { tenant } = await getActiveTenantFromRequest();
 
   if (tenant && !tenant.isActive) {
@@ -128,7 +168,14 @@ export default async function HomePage() {
     );
   }
 
-  const superSession = await getCurrentSuperSession();
+  const superAdminBlocked = isSuperAdminSurfaceBlockedOnHost({
+    host: domainZone.normalizedHost,
+    baseDomain: process.env.BASE_DOMAIN,
+    superAdminDomain: process.env.SUPER_ADMIN_DOMAIN,
+  });
+  const superSession = superAdminBlocked
+    ? null
+    : await getCurrentSuperSession();
   const superUser = superSession?.user ?? null;
 
   return (

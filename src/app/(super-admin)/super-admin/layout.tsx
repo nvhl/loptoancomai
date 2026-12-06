@@ -3,6 +3,7 @@ import Link from "next/link";
 import { KeyRound, ShieldCheck } from "lucide-react";
 import { LogoutButton } from "@/app/(auth)/_components/LogoutButton";
 import { requireSuperAdminPageSession } from "@/modules/super-admin/page-auth";
+import { getServerDomainZone } from "@/modules/tenant/server-host";
 
 export const dynamic = "force-dynamic";
 
@@ -11,7 +12,14 @@ export default async function SuperAdminLayout({
 }: {
   children: ReactNode;
 }) {
-  const session = await requireSuperAdminPageSession();
+  const [session, domainZone] = await Promise.all([
+    requireSuperAdminPageSession(),
+    getServerDomainZone(),
+  ]);
+  const changePasswordHref =
+    domainZone.zone === "super_admin"
+      ? "/change-password"
+      : "/change-password?mode=super-admin";
 
   return (
     <div className="min-h-screen bg-[#EEF2F7] text-[#0F172A]">
@@ -48,7 +56,7 @@ export default async function SuperAdminLayout({
               </p>
             </div>
             <Link
-              href="/change-password?mode=super-admin"
+              href={changePasswordHref}
               title="Đổi mật khẩu"
               aria-label="Đổi mật khẩu"
               className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-[#CBD5E1] bg-white px-2.5 py-1.5 text-xs font-medium text-[#334155] transition-colors hover:border-[#94A3B8] hover:bg-[#F8FAFC] hover:text-[#0F172A] sm:min-h-[36px] sm:min-w-0 sm:px-3"

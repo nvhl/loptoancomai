@@ -13,9 +13,25 @@ import {
   resolveSafeErrorOrigin,
   signOAuthState,
 } from "@/modules/auth/oauth-state";
+import { resolveHostDomainZone } from "@/modules/tenant/domain-zone";
 import { resolveTenantFromRequest } from "@/modules/tenant/resolve";
 
 export async function GET(request: Request) {
+  const rawHost =
+    request.headers.get("x-forwarded-host") ?? request.headers.get("host");
+  if (
+    resolveHostDomainZone({
+      host: rawHost,
+      baseDomain: process.env.BASE_DOMAIN,
+      superAdminDomain: process.env.SUPER_ADMIN_DOMAIN,
+    }).zone === "super_admin"
+  ) {
+    return NextResponse.json(
+      { error: "Không tìm thấy đường dẫn.", code: "NOT_FOUND" },
+      { status: 404, headers: { "Cache-Control": "no-store" } }
+    );
+  }
+
   const returnOrigin = resolveRequestOrigin(request);
   const { appUrl, baseDomain, clientId, clientSecret, sessionSecret } =
     getOAuthRuntimeConfig(request);

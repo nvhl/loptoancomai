@@ -9,7 +9,12 @@ import {
   resolvePostAuthRedirect,
   sanitizeNextPath,
 } from "@/modules/auth/guards";
+import { isSuperAdminSurfaceBlockedOnHost } from "@/modules/tenant/domain-zone";
 import { getActiveTenantFromRequest } from "@/modules/tenant/resolve";
+import {
+  getServerDomainZone,
+  triggerServerNotFound,
+} from "@/modules/tenant/server-host";
 import { AuthShell } from "../_components/AuthShell";
 import { ChangePasswordForm } from "../_components/ChangePasswordForm";
 import { LogoutButton } from "../_components/LogoutButton";
@@ -25,10 +30,29 @@ export default async function ChangePasswordPage({
 }: ChangePasswordPageProps) {
   const resolvedParams = searchParams ? await searchParams : undefined;
   const nextPath = sanitizeNextPath(resolvedParams?.next);
-  const { tenant } = await getActiveTenantFromRequest();
+  const domainZone = await getServerDomainZone();
+  const isSuperAdminDomain = domainZone.zone === "super_admin";
+  const superAdminBlocked = isSuperAdminSurfaceBlockedOnHost({
+    host: domainZone.normalizedHost,
+    baseDomain: process.env.BASE_DOMAIN,
+    superAdminDomain: process.env.SUPER_ADMIN_DOMAIN,
+  });
+  const isSuperAdminMode =
+    resolvedParams?.mode === "super-admin" ||
+    resolvedParams?.mode === "super_admin";
+
+  if (!isSuperAdminDomain && isSuperAdminMode && superAdminBlocked) {
+    triggerServerNotFound();
+  }
+
+  const { tenant } = isSuperAdminDomain
+    ? { tenant: null }
+    : await getActiveTenantFromRequest();
   const { session, scope, redirectTo } = await resolveChangePasswordSession({
     mode: resolvedParams?.mode,
     tenant,
+    isSuperAdminDomain,
+    superAdminBlocked,
   });
 
   if (redirectTo || !session) {
@@ -63,7 +87,9 @@ export default async function ChangePasswordPage({
   });
   const hasExistingPassword = Boolean(dbUser?.passwordHash);
   const backHref = !session.user.mustChangePassword
-    ? resolvePostAuthRedirect(session.user, nextPath)
+    ? resolvePostAuthRedirect(session.user, nextPath, {
+        cleanSuperAdminUrls: isSuperAdminDomain,
+      })
     : null;
 
   return (

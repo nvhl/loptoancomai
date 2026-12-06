@@ -19,6 +19,10 @@ import { getDefaultHome, resolveAccessRedirect } from "@/modules/auth/guards";
 import { getAccessibleForegroundColor } from "@/modules/branding/sanitize";
 import { getPublicTenantSchedulePageData } from "@/modules/branding/service";
 import { getActiveTenantFromRequest } from "@/modules/tenant/resolve";
+import {
+  getServerDomainZone,
+  triggerServerNotFound,
+} from "@/modules/tenant/server-host";
 
 export const dynamic = "force-dynamic";
 
@@ -51,6 +55,11 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 export default async function PublicWeeklySchedulePage() {
+  const domainZone = await getServerDomainZone();
+  if (domainZone.zone === "super_admin") {
+    triggerServerNotFound();
+  }
+
   const { tenant } = await getActiveTenantFromRequest();
 
   if (!tenant || !tenant.isActive) {
