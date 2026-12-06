@@ -154,7 +154,7 @@ export function ExamPdfViewerPane({
       onContextMenu={handleBlockClipboard}
       onCopy={handleBlockClipboard}
       onCut={handleBlockClipboard}
-      className="select-none overflow-hidden rounded-xl border border-[#D5DDE8] bg-white"
+      className="relative z-0 isolate select-none overflow-hidden rounded-xl border border-[#D5DDE8] bg-white"
     >
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#D5DDE8] bg-[#F1F5F9] px-4 py-2.5">
         <div className="flex min-w-0 items-center gap-2">

@@ -113,6 +113,7 @@ export function PublicTrialExamWorkspace({
   isCookieTenant = false,
 }: PublicTrialExamProps) {
   const [mobilePane, setMobilePane] = useState<"pdf" | "sheet">("pdf");
+  const [isDesktopLg, setIsDesktopLg] = useState(true);
   const [part1, setPart1] = useState<Record<string, MultipleChoiceOption | null>>({});
   const [part2, setPart2] = useState<Record<string, TrueFalseQuadNullable>>({});
   const [part3, setPart3] = useState<Record<string, string | null>>({});
@@ -427,6 +428,18 @@ export function PublicTrialExamWorkspace({
     startedAtMs,
     storageKey,
   ]);
+
+  // Track lg breakpoint so hidden mobile PDF iframes unmount cleanly (prevents PDFium compositor bleed)
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
+      return;
+    }
+    const mq = window.matchMedia("(min-width: 1024px)");
+    const sync = () => setIsDesktopLg(mq.matches);
+    sync();
+    mq.addEventListener("change", sync);
+    return () => mq.removeEventListener("change", sync);
+  }, []);
 
   // 1-second timer tick while taking the trial exam
   useEffect(() => {
@@ -930,17 +943,19 @@ export function PublicTrialExamWorkspace({
                   </div>
                 )}
               </div>
-              <iframe
-                src={examPdfUrl}
-                title={`Đề thi ${exam.title}`}
-                onError={() => {
-                  if (!pdfAutoRetryRef.current) {
-                    pdfAutoRetryRef.current = true;
-                    void refreshExamPdfUrl();
-                  }
-                }}
-                className="min-h-0 w-full flex-1 bg-white"
-              />
+              {mobilePane === "pdf" || isDesktopLg ? (
+                <iframe
+                  src={examPdfUrl}
+                  title={`Đề thi ${exam.title}`}
+                  onError={() => {
+                    if (!pdfAutoRetryRef.current) {
+                      pdfAutoRetryRef.current = true;
+                      void refreshExamPdfUrl();
+                    }
+                  }}
+                  className="min-h-0 w-full flex-1 bg-white"
+                />
+              ) : null}
             </div>
           )}
         </section>

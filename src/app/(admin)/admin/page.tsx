@@ -127,7 +127,7 @@ export default async function AdminDashboardPage() {
               >
                 <div>
                   <div className="flex items-start justify-between gap-2">
-                    <span className="text-xs font-semibold leading-snug text-[#475569]">
+                    <span className="text-xs font-semibold leading-snug text-[#475569] xl:min-h-[2.25rem]">
                       {task.label}
                     </span>
                     <span

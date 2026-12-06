@@ -180,7 +180,8 @@ export function ExamProgressMatrixPanel({
 
       const options = {
         pixelRatio: 2,
-        cacheBust: true,
+        // Never append cache-busting query params to AWS SigV4 presigned R2 URLs (invalidates signature -> 403)
+        cacheBust: false,
         backgroundColor: "#FFFFFF",
         width: node.scrollWidth,
         height: node.scrollHeight,

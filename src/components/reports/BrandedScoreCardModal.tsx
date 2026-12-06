@@ -79,7 +79,8 @@ export function BrandedScoreCardModal({
       const exportPixelRatio = Math.max(3, Math.ceil(1000 / baseWidth));
       const dataUrl = await toPng(node, {
         pixelRatio: exportPixelRatio,
-        cacheBust: true,
+        // Preserve SigV4 presigned R2 URL signatures when capturing branded cards
+        cacheBust: false,
         backgroundColor: "#F8FAFC",
       });
       setExportedImageUrl(dataUrl);
