@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, Loader2, Pencil } from "lucide-react";
+import { ArrowLeft, Loader2, Pencil, X } from "lucide-react";
 import {
   BADGE_CLASSES,
   type CourseDetailDto,
@@ -108,7 +108,7 @@ export function CourseDetailManager({ initialCourse }: CourseDetailManagerProps)
         </span>
       </div>
 
-      <section className="rounded-xl border border-[#E4E3DD] bg-white p-5">
+      <section className="wdh-card p-5">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="min-w-0 space-y-1.5">
             <div className="flex flex-wrap items-center gap-2.5">
@@ -151,9 +151,13 @@ export function CourseDetailManager({ initialCourse }: CourseDetailManagerProps)
               setEditPublished(course.isPublished);
               setEditingCourse((prev) => !prev);
             }}
-            className="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-lg border border-[#E4E3DD] bg-white px-3.5 py-2 text-sm font-medium text-[#18181B] transition-colors duration-150 hover:bg-[#F2F0EA]"
+            className="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-lg border border-[#CBD5E1] bg-white px-3.5 py-2 text-sm font-medium text-[#0F172A] transition-colors duration-150 hover:bg-[#F8FAFC] sm:min-h-[40px]"
           >
-            <Pencil className="h-4 w-4 text-[#52525B]" />
+            {editingCourse ? (
+              <X className="h-4 w-4 text-[#475569]" />
+            ) : (
+              <Pencil className="h-4 w-4 text-[#475569]" />
+            )}
             <span>{editingCourse ? "Đóng chỉnh sửa" : "Chỉnh sửa khóa học"}</span>
           </button>
         </div>
@@ -161,7 +165,7 @@ export function CourseDetailManager({ initialCourse }: CourseDetailManagerProps)
         {editingCourse && (
           <form
             onSubmit={handleSaveCourse}
-            className="mt-4 space-y-4 border-t border-[#E4E3DD] pt-4"
+            className="mt-4 space-y-4 border-t border-[#E2E8F0] pt-4"
           >
             {courseError && (
               <div
@@ -176,7 +180,7 @@ export function CourseDetailManager({ initialCourse }: CourseDetailManagerProps)
               <div>
                 <label
                   htmlFor="edit-course-title"
-                  className="block text-sm font-medium text-[#18181B]"
+                  className="block text-xs font-semibold text-[#334155]"
                 >
                   Tên khóa học <span className="text-[#B91C1C]">*</span>
                 </label>
@@ -187,14 +191,14 @@ export function CourseDetailManager({ initialCourse }: CourseDetailManagerProps)
                   minLength={2}
                   value={editTitle}
                   onChange={(e) => setEditTitle(e.target.value)}
-                  className="mt-1.5 w-full min-h-[44px] rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm text-[#18181B]"
+                  className="wdh-input mt-1.5 min-h-[44px] w-full px-3 py-2 text-sm sm:min-h-[40px]"
                 />
               </div>
 
               <div>
                 <label
                   htmlFor="edit-course-grade"
-                  className="block text-sm font-medium text-[#18181B]"
+                  className="block text-xs font-semibold text-[#334155]"
                 >
                   Khối lớp
                 </label>
@@ -203,7 +207,7 @@ export function CourseDetailManager({ initialCourse }: CourseDetailManagerProps)
                   type="text"
                   value={editGrade}
                   onChange={(e) => setEditGrade(e.target.value)}
-                  className="mt-1.5 w-full min-h-[44px] rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm text-[#18181B]"
+                  className="wdh-input mt-1.5 min-h-[44px] w-full px-3 py-2 text-sm sm:min-h-[40px]"
                 />
               </div>
             </div>
@@ -211,7 +215,7 @@ export function CourseDetailManager({ initialCourse }: CourseDetailManagerProps)
             <div>
               <label
                 htmlFor="edit-course-desc"
-                className="block text-sm font-medium text-[#18181B]"
+                className="block text-xs font-semibold text-[#334155]"
               >
                 Mô tả ngắn
               </label>
@@ -220,20 +224,20 @@ export function CourseDetailManager({ initialCourse }: CourseDetailManagerProps)
                 rows={2}
                 value={editDescription}
                 onChange={(e) => setEditDescription(e.target.value)}
-                className="mt-1.5 w-full rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm text-[#18181B]"
+                className="wdh-input mt-1.5 w-full px-3 py-2 text-sm"
               />
             </div>
 
             <label
               htmlFor="edit-course-published"
-              className="inline-flex min-h-[44px] cursor-pointer items-center gap-2 text-sm text-[#18181B]"
+              className="inline-flex min-h-[44px] cursor-pointer items-center gap-2 text-sm text-[#0F172A]"
             >
               <input
                 id="edit-course-published"
                 type="checkbox"
                 checked={editPublished}
                 onChange={(e) => setEditPublished(e.target.checked)}
-                className="h-4 w-4 rounded border-[#E4E3DD] accent-[#1D4ED8]"
+                className="h-4 w-4 rounded border-[#CBD5E1] accent-[#1D4ED8]"
               />
               <span>Phát hành khóa học cho học sinh</span>
             </label>
@@ -242,7 +246,7 @@ export function CourseDetailManager({ initialCourse }: CourseDetailManagerProps)
               <button
                 type="submit"
                 disabled={savingCourse}
-                className="inline-flex min-h-[44px] cursor-pointer items-center gap-2 rounded-lg bg-[#1D4ED8] px-4 py-2 text-sm font-medium text-white transition-colors duration-150 hover:bg-[#1E40AF] disabled:opacity-60"
+                className="inline-flex min-h-[44px] cursor-pointer items-center gap-2 rounded-lg bg-[#1D4ED8] px-4 py-2 text-sm font-semibold text-white shadow-xs transition-colors duration-150 hover:bg-[#1E40AF] disabled:opacity-60 sm:min-h-[40px]"
               >
                 {savingCourse && <Loader2 className="h-4 w-4 animate-spin" />}
                 <span>Lưu thay đổi</span>
@@ -250,7 +254,7 @@ export function CourseDetailManager({ initialCourse }: CourseDetailManagerProps)
               <button
                 type="button"
                 onClick={() => setEditingCourse(false)}
-                className="inline-flex min-h-[44px] cursor-pointer items-center rounded-lg border border-[#E4E3DD] bg-white px-4 py-2 text-sm font-medium text-[#18181B] hover:bg-[#F2F0EA]"
+                className="inline-flex min-h-[44px] cursor-pointer items-center rounded-lg border border-[#CBD5E1] bg-white px-4 py-2 text-sm font-medium text-[#334155] hover:bg-[#F1F5F9] sm:min-h-[40px]"
               >
                 Hủy
               </button>
@@ -262,24 +266,18 @@ export function CourseDetailManager({ initialCourse }: CourseDetailManagerProps)
       <div
         role="tablist"
         aria-label="Quản lý chi tiết khóa học"
-        className="flex gap-6 border-b border-[#E4E3DD]"
+        className="wdh-tabs"
       >
         <button
           type="button"
           role="tab"
           aria-selected={activeTab === "roster"}
           onClick={() => setActiveTab("roster")}
-          className={`inline-flex min-h-[44px] cursor-pointer items-center gap-2 border-b-2 px-1 pb-2.5 text-sm font-medium transition-colors duration-150 ${
-            activeTab === "roster"
-              ? "border-[#1D4ED8] text-[#1D4ED8]"
-              : "border-transparent text-[#52525B] hover:text-[#18181B]"
-          }`}
+          className="wdh-tab"
         >
-          <span>Lớp học & Danh sách HS</span>
+          <span>Lớp học &amp; Danh sách HS</span>
           {totalPending > 0 && (
-            <span
-              className={`rounded-md border px-1.5 py-0.5 text-xs font-medium tabular-nums ${BADGE_CLASSES.pending}`}
-            >
+            <span className="rounded-full bg-[#FEF3C7] px-2 py-0.5 font-sans text-xs font-semibold text-[#B45309] tabular-nums">
               {totalPending}
             </span>
           )}
@@ -290,14 +288,10 @@ export function CourseDetailManager({ initialCourse }: CourseDetailManagerProps)
           role="tab"
           aria-selected={activeTab === "curriculum"}
           onClick={() => setActiveTab("curriculum")}
-          className={`inline-flex min-h-[44px] cursor-pointer items-center gap-2 border-b-2 px-1 pb-2.5 text-sm font-medium transition-colors duration-150 ${
-            activeTab === "curriculum"
-              ? "border-[#1D4ED8] text-[#1D4ED8]"
-              : "border-transparent text-[#52525B] hover:text-[#18181B]"
-          }`}
+          className="wdh-tab"
         >
-          <span>Cây Học liệu</span>
-          <span className="tabular-nums text-xs text-[#52525B]">
+          <span>Cây học liệu</span>
+          <span className="font-sans text-xs text-[#475569] tabular-nums">
             ({totalLessons})
           </span>
         </button>

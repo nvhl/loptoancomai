@@ -1,8 +1,8 @@
 # Project Status (`WebDayHoc`)
 
 - **Current Phase:** Toàn bộ Phase 1–6.5, gói **Prod Cleanup, Security/R2 Hardening & Rebrand (`WebDayHoc` / `wdh`)**, **Phase 7 (QA Suite 6 Tầng, Tối ưu Hiệu năng 500 VU & GitHub Actions CI)** và **Gói Nâng cấp Toàn diện UX & Logic Nghiệp vụ (`0007_exam_attempt_answers_updated_at`)** đã hoàn tất và tích hợp trên `main`, sẵn sàng triển khai VPS cho 2 giáo viên thực tế (`loptoancomai` & `loptoancokimnga`)
-- **Status:** Đạt toàn bộ Final Quality Gate (`57/57` Vitest files, `470/470` tests pass; `120 passed, 54 skipped, 0 failed` Playwright E2E/Security/UI/A11y/Web Vitals trên `desktop-chrome`, `mobile-iphone`, `zalo-webview`; `5/5` 500-VU PostgreSQL 16 load SLAs pass; `tsc` 0 errors; `next build --turbopack` exited 0 với `32/32` static pages) — chi tiết tại [docs/QA_REPORT.md](./QA_REPORT.md)
-- **Last Updated:** 2026-12-04
+- **Status:** Đạt toàn bộ Final Quality Gate (`58/58` Vitest files, `477/477` tests pass; `123 passed, 54 skipped, 0 failed` Playwright E2E/Security/UI/A11y/Web Vitals trên `desktop-chrome`, `mobile-iphone`, `zalo-webview`; `5/5` 500-VU PostgreSQL 16 load SLAs pass; `tsc` 0 errors; `next build --turbopack` exited 0 với `32/32` static pages) — chi tiết tại [docs/QA_REPORT.md](./QA_REPORT.md)
+- **Last Updated:** 2026-12-06
 
 ## Lộ trình Tổng quan
 - [x] **Phase 1:** Foundation, Core Schema, Auth (SĐT + Google OAuth, tối đa 2 thiết bị HS), R2 Presigned Storage, Seed và Protected Shells (`/admin`, `/student`)
@@ -17,6 +17,7 @@
 - [x] **Prod Cleanup & Rebrand (`WebDayHoc` / `wdh`):** Đổi thương hiệu sang `Web Dạy Học` (`WebDayHoc` / `wdh_*`), xóa 4 API route dư & toggle chết, khóa Rate Limit cho Auth/Join-Class, dọn session hết hạn & file R2 mồ côi, hoàn thiện `Dockerfile` (bundle seed `.mjs`) + `icon.tsx`, nâng cấp `/admin` & luồng `"Đổi MK"` *(Hoàn tất trên `main`)*
 - [x] **Phase 7:** Bộ kiểm thử toàn diện 6 tầng (Playwright E2E chức năng trên `desktop-chrome`/`mobile-iphone`/`zalo-webview`, OWASP ASVS Multi-Tenant IDOR & RSC Leak/Security Headers, Responsive `360px`–`1440px` + WCAG 2.2 AA + Chaos UX, Load Benchmark 500 HS trên PostgreSQL 16 + Web Vitals/Bundle Budget + Native PG16 DR Drill, tối ưu `0006` + `docker/cluster.mjs` & GitHub Actions CI `.github/workflows/ci.yml`) *(Hoàn tất trên `main`, báo cáo tại [docs/QA_REPORT.md](./QA_REPORT.md))*
 - [x] **UX & Feature Logic Upgrades (`0007`):** Rà soát & nâng cấp toàn diện UX, tính logic liên tính năng và bảo mật trên cả 4 cổng (Công khai & Thi thử, `/student`, `/admin`, `/super-admin`), bổ sung `ExamAttempt.answersUpdatedAt`, liên kết Google OAuth với SĐT sẵn có, bảo vệ bài đang làm qua hạn paywall & cửa sổ `+30s..+60s`, sửa SSR/race Điểm danh, độ chính xác Báo cáo/Ma trận/Excel, dọn R2 mồ côi đệ quy, thêm `cloneExam`, sắp xếp học liệu, quản lý thành viên tenant & mở rộng Playwright E2E lên `120` kịch bản pass *(Hoàn tất trên `main`)*
+- [x] **UI/UX Desktop & Mobile (`375px`) Bento Overhaul + Live Demo Seed:** Rà soát toàn bộ trạng thái, popup/modal trên 4 cổng, chuẩn hóa bố cục học phí/điểm danh/chấm bài, chuyển toàn bộ `.wdh-tabs` & bộ lọc Phần I–IV sang lưới đối xứng Bento không cuộn ngang trên mobile (`375px`), bổ sung menu điều hướng 2 cột `#admin-mobile-nav-panel`, mở rộng test (`58/58` Vitest `477/477`, `123` E2E), và thêm `scripts/seed-live-demo.ts` đóng gói trong `Dockerfile` *(Hoàn tất trên `main`)*
 
 ## Kết quả Kiểm thử hiện tại (Final Quality Gate — Post UX & Logic Upgrades)
 - `npx tsc --noEmit`: **0 errors** (kèm 0 code `any`, `@ts-ignore`, `@ts-expect-error` trên `src/`, `tests/`, `e2e/`, `scripts/`)

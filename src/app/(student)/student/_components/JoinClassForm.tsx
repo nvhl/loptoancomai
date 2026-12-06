@@ -110,113 +110,112 @@ export function JoinClassForm() {
   return (
     <section
       aria-labelledby="join-class-heading"
-      className="rounded-xl border border-[#E4E3DD] bg-white p-5"
+      className="wdh-card px-4 py-3.5 sm:px-5"
     >
-      <div className="flex items-start gap-3">
-        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#E4E3DD] bg-[#F8F7F4] text-[#1D4ED8]">
-          <KeyRound className="h-4 w-4" />
+      <form
+        onSubmit={handleSubmit}
+        className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between"
+        noValidate
+      >
+        <div className="flex items-center gap-3">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#BFDBFE] bg-[#EFF6FF] text-[#1D4ED8]">
+            <KeyRound className="h-4 w-4" />
+          </div>
+          <div className="min-w-0">
+            <h2
+              id="join-class-heading"
+              className="text-sm font-bold text-[#0F172A]"
+            >
+              Tham gia lớp bằng mã lớp
+            </h2>
+            <p className="text-xs text-[#475569]">
+              Nhập mã do giáo viên cung cấp để mở lớp học mới.
+            </p>
+          </div>
         </div>
-        <div className="min-w-0 flex-1">
-          <h2
-            id="join-class-heading"
-            className="text-base font-semibold tracking-[-0.01em] text-[#18181B]"
-          >
-            Tham gia lớp bằng mã lớp
-          </h2>
-          <p className="mt-0.5 text-sm text-[#52525B]">
-            Nhập mã lớp từ giáo viên để đăng ký vào ca học và mở danh sách bài giảng.
-          </p>
-        </div>
-      </div>
 
-      <form onSubmit={handleSubmit} className="mt-4 space-y-3" noValidate>
-        <div>
-          <label
-            htmlFor="joinCodeInput"
-            className="block text-sm font-medium text-[#18181B]"
-          >
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center md:shrink-0">
+          <label htmlFor="joinCodeInput" className="sr-only">
             Mã lớp học
           </label>
-          <div className="mt-1.5 flex flex-col gap-2 sm:flex-row sm:items-center">
-            <input
-              id="joinCodeInput"
-              name="joinCode"
-              type="text"
-              value={joinCode}
-              onChange={(event) => setJoinCode(event.target.value)}
-              placeholder="Ví dụ: TOAN12A"
-              autoComplete="off"
-              spellCheck={false}
-              disabled={submitting}
-              className="min-h-[44px] w-full rounded-lg border border-[#E4E3DD] bg-white px-3.5 py-2 font-mono text-sm uppercase tracking-wide text-[#18181B] placeholder:normal-case placeholder:tracking-normal placeholder:text-[#52525B] focus:border-[#1D4ED8] focus:outline-none disabled:bg-[#F8F7F4] sm:max-w-xs"
-            />
-            <button
-              type="submit"
-              disabled={submitting}
-              className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-2 rounded-lg bg-[#1D4ED8] px-4 py-2 text-sm font-medium text-white transition-colors duration-150 hover:bg-[#1E40AF] disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              {submitting ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <KeyRound className="h-4 w-4" />
-              )}
-              <span>{submitting ? "Đang xử lý..." : "Tham gia lớp"}</span>
-            </button>
-          </div>
+          <input
+            id="joinCodeInput"
+            name="joinCode"
+            type="text"
+            value={joinCode}
+            onChange={(event) => setJoinCode(event.target.value)}
+            placeholder="Nhập mã lớp (VD: TOAN12A)"
+            autoComplete="off"
+            spellCheck={false}
+            disabled={submitting}
+            className="wdh-input min-h-[44px] w-full px-3.5 py-2 font-mono text-sm uppercase tracking-wide placeholder:font-sans placeholder:normal-case placeholder:tracking-normal disabled:bg-[#F8FAFC] sm:min-h-[40px] sm:w-64"
+          />
+          <button
+            type="submit"
+            disabled={submitting}
+            className="inline-flex min-h-[44px] shrink-0 cursor-pointer items-center justify-center gap-2 rounded-lg bg-[#1D4ED8] px-4 py-2 text-sm font-semibold text-white shadow-xs transition-colors duration-150 hover:bg-[#1E40AF] disabled:cursor-not-allowed disabled:opacity-60 sm:min-h-[40px]"
+          >
+            {submitting ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <KeyRound className="h-4 w-4" />
+            )}
+            <span>{submitting ? "Đang xử lý..." : "Tham gia lớp"}</span>
+          </button>
         </div>
+      </form>
 
-        {prefilledNotice && !result ? (
-          <p className="text-xs font-medium text-[#1D4ED8]">
-            Mã lớp <span className="font-mono font-bold">{prefilledNotice}</span> đã được điền sẵn — nhấn &ldquo;Tham gia lớp&rdquo; để xác nhận.
-          </p>
-        ) : null}
+      {prefilledNotice && !result ? (
+        <p className="mt-2.5 text-xs font-medium text-[#1D4ED8]">
+          Mã lớp <span className="font-mono font-bold">{prefilledNotice}</span> đã được điền sẵn — nhấn &ldquo;Tham gia lớp&rdquo; để xác nhận.
+        </p>
+      ) : null}
 
-        {errorMessage && (
-          <div
-            role="alert"
-            className="rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-3.5 py-2.5 text-sm text-[#B91C1C]"
-          >
-            {errorMessage}
-          </div>
-        )}
+      {errorMessage && (
+        <div
+          role="alert"
+          className="mt-3 rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-3.5 py-2.5 text-sm text-[#B91C1C]"
+        >
+          {errorMessage}
+        </div>
+      )}
 
-        {result && result.status === "ACTIVE" && (
-          <div
-            role="status"
-            className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#A7F3D0] bg-[#ECFDF5] px-3.5 py-2.5 text-sm text-[#047857]"
-          >
-            <span className="flex items-center gap-2 font-medium">
-              <CheckCircle2 className="h-4 w-4 shrink-0" />
-              <span>
-                {result.created
-                  ? `Đã tham gia lớp ${result.classGroup.name} thuộc khóa ${result.classGroup.course.title}.`
-                  : `Bạn đang theo học lớp ${result.classGroup.name} thuộc khóa ${result.classGroup.course.title}.`}
-              </span>
-            </span>
-            <Link
-              href={`/student/classes/${result.classGroupId}`}
-              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg bg-[#047857] px-3.5 py-2 text-sm font-medium text-white transition-colors duration-150 hover:bg-[#065F46] sm:min-h-[36px]"
-            >
-              <span>Vào học</span>
-              <ArrowRight className="h-4 w-4" />
-            </Link>
-          </div>
-        )}
-
-        {result && result.status === "PENDING" && (
-          <div
-            role="status"
-            className="flex items-center gap-2 rounded-lg border border-[#FDE68A] bg-[#FFFBEB] px-3.5 py-2.5 text-sm font-medium text-[#B45309]"
-          >
-            <Clock className="h-4 w-4 shrink-0" />
+      {result && result.status === "ACTIVE" && (
+        <div
+          role="status"
+          className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#A7F3D0] bg-[#ECFDF5] px-3.5 py-2.5 text-sm text-[#047857]"
+        >
+          <span className="flex items-center gap-2 font-medium">
+            <CheckCircle2 className="h-4 w-4 shrink-0" />
             <span>
               {result.created
-                ? `Đã gửi yêu cầu tham gia lớp ${result.classGroup.name}. Vui lòng chờ giáo viên duyệt.`
-                : `Yêu cầu tham gia lớp ${result.classGroup.name} đang chờ giáo viên duyệt.`}
+                ? `Đã tham gia lớp ${result.classGroup.name} thuộc khóa ${result.classGroup.course.title}.`
+                : `Bạn đang theo học lớp ${result.classGroup.name} thuộc khóa ${result.classGroup.course.title}.`}
             </span>
-          </div>
-        )}
-      </form>
+          </span>
+          <Link
+            href={`/student/classes/${result.classGroupId}`}
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg bg-[#047857] px-3.5 py-2 text-sm font-semibold text-white transition-colors duration-150 hover:bg-[#065F46] sm:min-h-[36px]"
+          >
+            <span>Vào học</span>
+            <ArrowRight className="h-4 w-4" />
+          </Link>
+        </div>
+      )}
+
+      {result && result.status === "PENDING" && (
+        <div
+          role="status"
+          className="mt-3 flex items-center gap-2 rounded-lg border border-[#FDE68A] bg-[#FFFBEB] px-3.5 py-2.5 text-sm font-medium text-[#B45309]"
+        >
+          <Clock className="h-4 w-4 shrink-0" />
+          <span>
+            {result.created
+              ? `Đã gửi yêu cầu tham gia lớp ${result.classGroup.name}. Vui lòng chờ giáo viên duyệt.`
+              : `Yêu cầu tham gia lớp ${result.classGroup.name} đang chờ giáo viên duyệt.`}
+          </span>
+        </div>
+      )}
     </section>
   );
 }

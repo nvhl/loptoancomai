@@ -54,7 +54,7 @@ export default async function CompleteProfilePage({
       subtitle="Bổ sung họ tên, số điện thoại và lớp học trước khi vào lớp."
       footer={
         <div className="flex flex-wrap items-center justify-center gap-3">
-          <span className="text-xs text-slate-500">
+          <span className="text-xs text-[#52525B]">
             Đăng nhập nhầm tài khoản?
           </span>
           <CancelGoogleOnboardingButton nextPath={nextPath} />

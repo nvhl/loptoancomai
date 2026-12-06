@@ -116,7 +116,7 @@ export function LoginForm({
       {error ? (
         <div
           role="alert"
-          className="flex items-start gap-2.5 rounded-xl border border-red-200 bg-red-50 px-3.5 py-3 text-sm text-red-700"
+          className="flex items-start gap-2.5 rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-3.5 py-3 text-sm text-[#B91C1C]"
         >
           <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
           <span>{error}</span>
@@ -127,12 +127,12 @@ export function LoginForm({
         <div>
           <label
             htmlFor="login-phone"
-            className="mb-1.5 block text-sm font-medium text-slate-700"
+            className="mb-1.5 block text-sm font-medium text-[#18181B]"
           >
             Số điện thoại
           </label>
           <div className="relative">
-            <Phone className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <Phone className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#52525B]" />
             <input
               id="login-phone"
               name="phone"
@@ -142,11 +142,11 @@ export function LoginForm({
               value={phone}
               onChange={(e) => setPhone(e.target.value)}
               placeholder="0912 345 678"
-              className="min-h-[44px] w-full rounded-xl border border-slate-300 bg-white py-2.5 pl-9 pr-3.5 text-sm text-slate-900 placeholder:text-slate-500 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+              className="min-h-[44px] w-full rounded-xl border border-[#C2CDD9] bg-white py-2.5 pl-9 pr-3.5 text-sm text-[#0F172A] tabular-nums placeholder:text-[#64748B] hover:border-[#94A3B8] focus:border-[#1D4ED8] focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/15"
             />
           </div>
           {!isSuperAdmin && (
-            <p className="mt-1 text-xs text-slate-500">
+            <p className="mt-1 text-xs text-[#52525B]">
               Học sinh đăng nhập bằng SĐT phụ huynh đã đăng ký.
             </p>
           )}
@@ -155,7 +155,7 @@ export function LoginForm({
         <div>
           <label
             htmlFor="login-password"
-            className="mb-1.5 block text-sm font-medium text-slate-700"
+            className="mb-1.5 block text-sm font-medium text-[#18181B]"
           >
             Mật khẩu
           </label>
@@ -172,7 +172,7 @@ export function LoginForm({
           {!isSuperAdmin && (
             <p className="mt-1.5 flex items-start gap-1.5 text-xs leading-relaxed text-[#52525B]">
               <Info
-                className="mt-0.5 h-3.5 w-3.5 shrink-0 text-blue-600"
+                className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#1D4ED8]"
                 aria-hidden="true"
               />
               <span>
@@ -186,7 +186,7 @@ export function LoginForm({
         <button
           type="submit"
           disabled={loading}
-          className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
+          className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-[#1D4ED8] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#1E40AF] disabled:cursor-not-allowed disabled:opacity-60"
         >
           {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
           <span>{loading ? "Đang đăng nhập..." : "Đăng nhập"}</span>
@@ -196,30 +196,30 @@ export function LoginForm({
       {!isSuperAdmin ? (
         <>
           <div className="relative flex items-center py-1">
-            <div className="flex-grow border-t border-slate-200" />
-            <span className="mx-3 shrink-0 text-xs font-medium uppercase text-[#52525B]">
+            <div className="flex-grow border-t border-[#D5DDE8]" />
+            <span className="mx-3 shrink-0 text-xs font-medium text-[#52525B]">
               Hoặc
             </span>
-            <div className="flex-grow border-t border-slate-200" />
+            <div className="flex-grow border-t border-[#D5DDE8]" />
           </div>
 
           {isZaloWebView ? (
             <div
               role="note"
-              className="space-y-3 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-3 text-xs text-amber-950"
+              className="space-y-3 rounded-xl border border-[#FDE68A] bg-[#FFFBEB] px-3.5 py-3 text-xs text-[#92400E]"
             >
               <div className="flex items-start gap-2">
                 <AlertCircle
-                  className="mt-0.5 h-4 w-4 shrink-0 text-amber-700"
+                  className="mt-0.5 h-4 w-4 shrink-0 text-[#B45309]"
                   aria-hidden="true"
                 />
                 <div className="space-y-1">
-                  <p className="font-semibold text-amber-950">
+                  <p className="font-semibold text-[#92400E]">
                     Đăng nhập Google cần mở bằng Safari / Chrome
                   </p>
-                  <p className="leading-relaxed text-amber-900">
+                  <p className="leading-relaxed text-[#92400E]">
                     Trình duyệt trong Zalo chặn đăng nhập Google (lỗi{" "}
-                    <code className="rounded bg-white/80 px-1 py-0.5 font-mono text-[11px]">
+                    <code className="rounded bg-white/80 px-1 py-0.5 font-mono text-xs">
                       403 disallowed_useragent
                     </code>
                     ). Hãy đăng nhập bằng số điện thoại và mật khẩu ở trên, hoặc
@@ -233,7 +233,7 @@ export function LoginForm({
                   href={externalHandoffHref || "#"}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-lg border border-amber-300 bg-white px-3 py-2 text-xs font-semibold text-amber-950 transition hover:bg-amber-100/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-600/40"
+                  className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-lg border border-[#FDE68A] bg-white px-3 py-2 text-xs font-semibold text-[#92400E] transition hover:bg-[#FEF3C7]/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B45309]/40"
                 >
                   <ExternalLink className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                   <span>Mở bằng Safari / Chrome</span>
@@ -241,12 +241,12 @@ export function LoginForm({
                 <button
                   type="button"
                   onClick={() => void handleCopyPageLink()}
-                  className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-amber-300 bg-white px-3 py-2 text-xs font-semibold text-amber-950 transition hover:bg-amber-100/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-600/40"
+                  className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-[#FDE68A] bg-white px-3 py-2 text-xs font-semibold text-[#92400E] transition hover:bg-[#FEF3C7]/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B45309]/40"
                 >
                   {copiedPageLink ? (
                     <>
                       <Check
-                        className="h-3.5 w-3.5 shrink-0 text-emerald-700"
+                        className="h-3.5 w-3.5 shrink-0 text-[#047857]"
                         aria-hidden="true"
                       />
                       <span>Đã sao chép</span>
@@ -262,7 +262,7 @@ export function LoginForm({
 
               {copyError ? (
                 <div className="space-y-1.5 pt-0.5">
-                  <p className="text-[11px] font-medium text-red-700">
+                  <p className="text-xs font-medium text-[#B91C1C]">
                     {copyError}
                   </p>
                   <input
@@ -271,7 +271,7 @@ export function LoginForm({
                     value={externalHandoffHref}
                     aria-label="Đường dẫn mở trong trình duyệt ngoài"
                     onFocus={(e) => e.currentTarget.select()}
-                    className="w-full rounded-lg border border-amber-300 bg-white px-2.5 py-2 font-mono text-[11px] text-slate-800 focus:outline-none focus:ring-2 focus:ring-amber-600/30"
+                    className="min-h-[44px] w-full rounded-lg border border-[#FDE68A] bg-white px-2.5 py-2 font-mono text-xs text-[#18181B] focus:outline-none focus:ring-2 focus:ring-[#B45309]/30 sm:min-h-[36px]"
                   />
                 </div>
               ) : null}
@@ -279,7 +279,7 @@ export function LoginForm({
           ) : (
             <a
               href={googleHref}
-              className="inline-flex min-h-[44px] w-full items-center justify-center gap-2.5 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 shadow-xs transition hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600/20"
+              className="inline-flex min-h-[44px] w-full items-center justify-center gap-2.5 rounded-xl border border-[#CBD5E1] bg-white px-4 py-2.5 text-sm font-semibold text-[#0F172A] transition hover:border-[#94A3B8] hover:bg-[#F8FAFC] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1D4ED8]/20"
             >
               <svg className="h-4 w-4" viewBox="0 0 24 24" aria-hidden="true">
                 <path

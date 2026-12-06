@@ -265,7 +265,7 @@ export function RegexAnswerPasteModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#18181B]/45 p-4"
+      className="wdh-modal-backdrop fixed inset-0 z-50 flex items-center justify-center p-4"
       onClick={onClose}
     >
       <div
@@ -273,17 +273,17 @@ export function RegexAnswerPasteModal({
         aria-modal="true"
         aria-labelledby="regex-paste-modal-title"
         onClick={(e) => e.stopPropagation()}
-        className="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-xl border border-[#E4E3DD] bg-white shadow-xl"
+        className="wdh-modal-shell flex max-h-[94vh] w-full max-w-3xl flex-col overflow-hidden"
       >
-        <div className="flex items-start justify-between gap-4 border-b border-[#E4E3DD] px-5 py-4">
+        <div className="flex items-start justify-between gap-4 border-b border-[#E2E8F0] bg-white px-5 py-3">
           <div className="min-w-0">
             <h2
               id="regex-paste-modal-title"
-              className="text-base font-semibold tracking-[-0.01em] text-[#18181B]"
+              className="text-base font-bold tracking-[-0.01em] text-[#0F172A]"
             >
               Dán nhanh đáp án 3 phần GDPT 2018
             </h2>
-            <p className="mt-0.5 text-xs text-[#52525B]">
+            <p className="mt-0.5 text-xs text-[#475569]">
               Dán trực tiếp từ Word/PDF đáp án; hệ thống tự nhận diện và điền vào lưới câu hỏi.
             </p>
           </div>
@@ -291,18 +291,18 @@ export function RegexAnswerPasteModal({
             type="button"
             onClick={onClose}
             aria-label="Đóng hộp thoại dán đáp án"
-            className="inline-flex min-h-[44px] min-w-[44px] sm:min-h-[36px] sm:min-w-[36px] cursor-pointer items-center justify-center rounded-lg border border-[#E4E3DD] bg-white text-[#52525B] hover:bg-[#F2F0EA] hover:text-[#18181B]"
+            className="inline-flex min-h-[44px] min-w-[44px] cursor-pointer items-center justify-center rounded-lg border border-[#CBD5E1] bg-white text-[#475569] hover:bg-[#F1F5F9] hover:text-[#0F172A] sm:min-h-[36px] sm:min-w-[36px]"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4">
-          <div className="grid gap-4 sm:grid-cols-3">
+        <div className="flex-1 space-y-3 overflow-y-auto px-5 py-3">
+          <div className="grid gap-3 sm:grid-cols-3">
             <div>
               <label
                 htmlFor="regex-p1-score"
-                className="block text-xs font-medium text-[#18181B]"
+                className="block text-xs font-semibold text-[#334155]"
               >
                 Điểm mặc định Phần I
               </label>
@@ -317,14 +317,14 @@ export function RegexAnswerPasteModal({
                   setSubmitError(null);
                   setPart1DefaultScore(e.target.value);
                 }}
-                className="tabular-nums mt-1 w-full min-h-[44px] rounded-lg border border-[#E4E3DD] bg-white px-3 py-1.5 text-sm text-[#18181B]"
+                className="wdh-input mt-1 min-h-[44px] w-full px-3 py-1.5 text-sm tabular-nums sm:min-h-[40px]"
               />
             </div>
 
             <div>
               <label
                 htmlFor="regex-p2-score"
-                className="block text-xs font-medium text-[#18181B]"
+                className="block text-xs font-semibold text-[#334155]"
               >
                 Điểm mặc định Phần II
               </label>
@@ -339,14 +339,14 @@ export function RegexAnswerPasteModal({
                   setSubmitError(null);
                   setPart2DefaultScore(e.target.value);
                 }}
-                className="tabular-nums mt-1 w-full min-h-[44px] rounded-lg border border-[#E4E3DD] bg-white px-3 py-1.5 text-sm text-[#18181B]"
+                className="wdh-input mt-1 min-h-[44px] w-full px-3 py-1.5 text-sm tabular-nums sm:min-h-[40px]"
               />
             </div>
 
             <div>
               <label
                 htmlFor="regex-p3-score"
-                className="block text-xs font-medium text-[#18181B]"
+                className="block text-xs font-semibold text-[#334155]"
               >
                 Điểm mặc định Phần III
               </label>
@@ -361,7 +361,7 @@ export function RegexAnswerPasteModal({
                   setSubmitError(null);
                   setPart3DefaultScore(e.target.value);
                 }}
-                className="tabular-nums mt-1 w-full min-h-[44px] rounded-lg border border-[#E4E3DD] bg-white px-3 py-1.5 text-sm text-[#18181B]"
+                className="wdh-input mt-1 min-h-[44px] w-full px-3 py-1.5 text-sm tabular-nums sm:min-h-[40px]"
               />
             </div>
           </div>
@@ -369,80 +369,98 @@ export function RegexAnswerPasteModal({
           <div>
             <label
               htmlFor="regex-part1-text"
-              className="block text-sm font-medium text-[#18181B]"
+              className="block text-sm font-semibold text-[#0F172A]"
             >
               Phần I — Trắc nghiệm 4 lựa chọn (A, B, C, D)
             </label>
-            <p className="mt-0.5 text-xs text-[#52525B]">
-              Ví dụ: <code className="font-mono">1A 2C 3D</code> hoặc{" "}
-              <code className="font-mono">1. A, 2) B, Câu 3: C</code>
+            <p className="mt-0.5 text-xs leading-relaxed text-[#475569]">
+              Ví dụ:{" "}
+              <code className="rounded bg-[#F1F5F9] px-1.5 py-0.5 font-mono text-[11px] text-[#0F172A]">
+                1A 2C 3D
+              </code>{" "}
+              hoặc{" "}
+              <code className="rounded bg-[#F1F5F9] px-1.5 py-0.5 font-mono text-[11px] text-[#0F172A]">
+                1. A, 2) B, Câu 3: C
+              </code>
             </p>
             <textarea
               id="regex-part1-text"
-              rows={3}
+              rows={2}
               value={part1Text}
               onChange={(e) => {
                 setSubmitError(null);
                 setPart1Text(e.target.value);
               }}
-              placeholder="1A 2B 3C 4D 5A 6B 7C 8D 9A 10B 11C 12D"
-              className="mt-1.5 w-full rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 font-mono text-sm text-[#18181B] placeholder:text-[#52525B]"
+              placeholder="VD: 1A 2B 3C 4D 5A 6B 7C 8D 9A 10B 11C 12D"
+              className="wdh-input mt-1 w-full px-3 py-1.5 font-mono text-xs leading-snug placeholder:text-[#64748B]/75"
             />
           </div>
 
           <div>
             <label
               htmlFor="regex-part2-text"
-              className="block text-sm font-medium text-[#18181B]"
+              className="block text-sm font-semibold text-[#0F172A]"
             >
               Phần II — Trắc nghiệm Đúng/Sai 4 ý (a, b, c, d)
             </label>
-            <p className="mt-0.5 text-xs text-[#52525B]">
-              Ví dụ: <code className="font-mono">1: ĐSĐĐ; 2: SĐSĐ</code> hoặc{" "}
-              <code className="font-mono">Câu 3: a) Đ b) S c) Đ d) S</code>{" "}
-              (hỗ trợ Đ/S/D/T/F)
+            <p className="mt-0.5 text-xs leading-relaxed text-[#475569]">
+              Ví dụ:{" "}
+              <code className="rounded bg-[#F1F5F9] px-1.5 py-0.5 font-mono text-[11px] text-[#0F172A]">
+                1: ĐSĐĐ; 2: SĐSĐ
+              </code>{" "}
+              hoặc{" "}
+              <code className="rounded bg-[#F1F5F9] px-1.5 py-0.5 font-mono text-[11px] text-[#0F172A]">
+                Câu 3: a) Đ b) S c) Đ d) S
+              </code>{" "}
+              <span>(hỗ trợ Đ/S/D/T/F)</span>
             </p>
             <textarea
               id="regex-part2-text"
-              rows={3}
+              rows={4}
               value={part2Text}
               onChange={(e) => {
                 setSubmitError(null);
                 setPart2Text(e.target.value);
               }}
-              placeholder={"1: ĐSĐĐ\n2: SĐSĐ\nCâu 3: a) Đ b) Đ c) S d) S"}
-              className="mt-1.5 w-full rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 font-mono text-sm text-[#18181B] placeholder:text-[#52525B]"
+              placeholder={"VD:\n1: ĐSĐĐ\n2: SĐSĐ\nCâu 3: a) Đ b) Đ c) S d) S"}
+              className="wdh-input mt-1 w-full px-3 py-1.5 font-mono text-xs leading-snug placeholder:text-[#64748B]/75"
             />
           </div>
 
           <div>
             <label
               htmlFor="regex-part3-text"
-              className="block text-sm font-medium text-[#18181B]"
+              className="block text-sm font-semibold text-[#0F172A]"
             >
               Phần III — Trả lời ngắn (mỗi dòng 1 câu)
             </label>
-            <p className="mt-0.5 text-xs text-[#52525B]">
+            <p className="mt-0.5 text-xs leading-relaxed text-[#475569]">
               Nhiều đáp án đúng cách nhau bằng dấu{" "}
-              <code className="font-mono">;</code> (ví dụ{" "}
-              <code className="font-mono">2: 0.5; 1/2</code>), tối đa 30 ký tự/phương án.
+              <code className="rounded bg-[#F1F5F9] px-1.5 py-0.5 font-mono text-[11px] text-[#0F172A]">
+                ;
+              </code>{" "}
+              (ví dụ{" "}
+              <code className="rounded bg-[#F1F5F9] px-1.5 py-0.5 font-mono text-[11px] text-[#0F172A]">
+                2: 0.5; 1/2
+              </code>
+              ), tối đa 30 ký tự/phương án.
             </p>
             <textarea
               id="regex-part3-text"
-              rows={3}
+              rows={4}
               value={part3Text}
               onChange={(e) => {
                 setSubmitError(null);
                 setPart3Text(e.target.value);
               }}
-              placeholder={"1: -2,5\n2: 0.5; 1/2\nCâu 3: 1200"}
-              className="mt-1.5 w-full rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 font-mono text-sm text-[#18181B] placeholder:text-[#52525B]"
+              placeholder={"VD:\n1: -2,5\n2: 0.5; 1/2\nCâu 3: 1200"}
+              className="wdh-input mt-1 w-full px-3 py-1.5 font-mono text-xs leading-snug placeholder:text-[#64748B]/75"
             />
           </div>
 
           <label
             htmlFor="regex-replace-parts"
-            className="inline-flex min-h-[44px] cursor-pointer items-center gap-2 text-sm text-[#18181B]"
+            className="inline-flex min-h-[44px] cursor-pointer items-center gap-2.5 pt-0.5 text-xs font-medium text-[#0F172A] sm:min-h-[34px] sm:text-sm"
           >
             <input
               id="regex-replace-parts"
@@ -452,10 +470,10 @@ export function RegexAnswerPasteModal({
                 setSubmitError(null);
                 setReplaceExistingParts(e.target.checked);
               }}
-              className="h-4 w-4 rounded border-[#E4E3DD] accent-[#1D4ED8]"
+              className="h-4 w-4 shrink-0 rounded border-[#CBD5E1] accent-[#1D4ED8]"
             />
             <span>
-              Ghi đè toàn bộ câu trong những phần có nhập dữ liệu (mặc định chỉ cập nhật câu trùng và thêm câu mới)
+              Ghi đè toàn bộ câu ở phần vừa dán (mặc định chỉ cập nhật câu trùng và thêm câu mới)
             </span>
           </label>
 
@@ -536,18 +554,18 @@ export function RegexAnswerPasteModal({
           )}
         </div>
 
-        <div className="flex flex-wrap items-center justify-end gap-2.5 border-t border-[#E4E3DD] bg-[#F8F7F4] px-5 py-3">
+        <div className="flex flex-wrap items-center justify-end gap-2.5 border-t border-[#E2E8F0] bg-[#F8FAFC] px-5 py-3">
           <button
             type="button"
             onClick={onClose}
-            className="inline-flex min-h-[44px] cursor-pointer items-center rounded-lg border border-[#E4E3DD] bg-white px-4 py-2 text-sm font-medium text-[#18181B] hover:bg-[#F2F0EA]"
+            className="inline-flex min-h-[44px] cursor-pointer items-center rounded-lg border border-[#CBD5E1] bg-white px-4 py-2 text-sm font-medium text-[#0F172A] hover:bg-[#F1F5F9] sm:min-h-[38px]"
           >
             Hủy
           </button>
           <button
             type="button"
             onClick={handleApply}
-            className="inline-flex min-h-[44px] cursor-pointer items-center gap-2 rounded-lg bg-[#1D4ED8] px-4 py-2 text-sm font-medium text-white transition-colors duration-150 hover:bg-[#1E40AF]"
+            className="inline-flex min-h-[44px] cursor-pointer items-center gap-2 rounded-lg bg-[#1D4ED8] px-4 py-2 text-sm font-semibold text-white shadow-xs transition-colors duration-150 hover:bg-[#1E40AF] sm:min-h-[38px]"
           >
             <ClipboardPaste className="h-4 w-4" />
             <span>Áp dụng vào lưới đáp án</span>

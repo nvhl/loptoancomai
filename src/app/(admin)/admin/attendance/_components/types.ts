@@ -114,13 +114,13 @@ export const ATTENDANCE_STATUS_META: Record<
   EXCUSED: {
     label: "Vắng có phép",
     shortLabel: "Vắng CP",
-    activeClass: "border-[#B45309] bg-[#B45309] text-white",
-    badgeClass: "border-[#FDE68A] bg-[#FFFBEB] text-[#B45309]",
+    activeClass: "border-[#6D28D9] bg-[#6D28D9] text-white",
+    badgeClass: "border-[#DDD6FE] bg-[#F5F3FF] text-[#6D28D9]",
   },
   LATE: {
     label: "Đi muộn",
     shortLabel: "Đi muộn",
-    activeClass: "border-[#D97706] bg-[#D97706] text-white",
+    activeClass: "border-[#B45309] bg-[#B45309] text-white",
     badgeClass: "border-[#FDE68A] bg-[#FFFBEB] text-[#B45309]",
   },
   MAKEUP: {

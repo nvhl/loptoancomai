@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { BankRoutingMode, BillingMode, EnrollmentStatus } from "@prisma/client";
 import {
@@ -22,7 +22,9 @@ import {
   Trash2,
   Upload,
   Wallet,
+  X,
 } from "lucide-react";
+import { Select } from "@/components/ui/Select";
 import {
   BADGE_CLASSES,
   type ClassGroupDetailDto,
@@ -757,11 +759,11 @@ export function ClassRosterPanel({
 
   return (
     <div className="min-w-0 space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-col items-stretch gap-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-3">
         <div
           role="tablist"
           aria-label="Chọn ca học"
-          className="flex flex-wrap items-center gap-2"
+          className="grid w-full grid-cols-1 gap-1 rounded-xl bg-[#E5EBF3] p-1 sm:inline-flex sm:w-auto sm:flex-wrap"
         >
           {classGroups.map((group) => {
             const selected = group.id === activeGroup?.id;
@@ -775,27 +777,27 @@ export function ClassRosterPanel({
                   setSelectedGroupId(group.id);
                   resetGroupTransientUi();
                 }}
-                className={`inline-flex min-h-[44px] cursor-pointer items-center gap-2 rounded-lg border px-3.5 py-2 text-sm font-medium transition-colors duration-150 ${
+                className={`inline-flex min-h-[44px] w-full cursor-pointer items-center justify-between gap-2 rounded-md px-3.5 py-1.5 text-left text-sm transition-all duration-150 sm:min-h-[36px] sm:w-auto sm:justify-start ${
                   selected
-                    ? "border-[#1D4ED8] bg-[#EFF6FF] text-[#1D4ED8]"
-                    : "border-[#E4E3DD] bg-white text-[#18181B] hover:bg-[#F2F0EA]"
+                    ? "bg-white font-semibold text-[#0F172A] shadow-xs"
+                    : "font-medium text-[#475569] hover:text-[#0F172A]"
                 }`}
               >
-                <span>{group.name}</span>
-                <span
-                  className={`font-mono tabular-nums text-xs ${
-                    selected ? "text-[#1E40AF]" : "text-[#52525B]"
-                  }`}
-                >
-                  {group.joinCode}
-                </span>
-                {group.pendingCount > 0 && (
+                <span className="min-w-0">{group.name}</span>
+                <span className="flex shrink-0 items-center gap-1.5">
                   <span
-                    className={`rounded px-1.5 py-0.5 text-xs font-semibold tabular-nums ${BADGE_CLASSES.pending}`}
+                    className={`font-mono text-xs tabular-nums ${
+                      selected ? "text-[#1D4ED8]" : "text-[#475569]"
+                    }`}
                   >
-                    {group.pendingCount}
+                    {group.joinCode}
                   </span>
-                )}
+                  {group.pendingCount > 0 && (
+                    <span className="rounded-full bg-[#FEF3C7] px-1.5 py-0.5 text-[11px] font-semibold text-[#B45309] tabular-nums">
+                      {group.pendingCount}
+                    </span>
+                  )}
+                </span>
               </button>
             );
           })}
@@ -807,9 +809,17 @@ export function ClassRosterPanel({
             setErrorMessage(null);
             setShowAddGroup((prev) => !prev);
           }}
-          className="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-lg border border-[#E4E3DD] bg-white px-3.5 py-2 text-sm font-medium text-[#18181B] transition-colors duration-150 hover:bg-[#F2F0EA]"
+          className={`inline-flex min-h-[44px] w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg border px-3.5 py-2 text-sm font-semibold shadow-xs transition-colors duration-150 sm:min-h-[38px] sm:w-auto ${
+            showAddGroup
+              ? "border-[#CBD5E1] bg-white text-[#0F172A] hover:bg-[#F8FAFC]"
+              : "border-[#BFDBFE] bg-[#EFF6FF] text-[#1D4ED8] hover:bg-[#DBEAFE]"
+          }`}
         >
-          <Plus className="h-4 w-4 text-[#1D4ED8]" />
+          {showAddGroup ? (
+            <X className="h-4 w-4 text-[#475569]" />
+          ) : (
+            <Plus className="h-4 w-4" />
+          )}
           <span>{showAddGroup ? "Đóng biểu mẫu" : "Thêm ca học"}</span>
         </button>
       </div>
@@ -817,7 +827,7 @@ export function ClassRosterPanel({
       {showAddGroup && (
         <form
           onSubmit={handleCreateClassGroup}
-          className="space-y-4 rounded-xl border border-[#E4E3DD] bg-white p-5"
+          className="space-y-4 rounded-xl border border-[#D5DDE8] bg-white p-5"
         >
           <h3 className="text-base font-semibold tracking-[-0.01em] text-[#18181B]">
             Thêm ca học hoặc lớp mới
@@ -838,7 +848,7 @@ export function ClassRosterPanel({
                 value={newGroupName}
                 onChange={(e) => setNewGroupName(e.target.value)}
                 placeholder="Ví dụ: Ca Tối Thứ 5"
-                className="mt-1.5 w-full min-h-[44px] rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm text-[#18181B]"
+                className="mt-1.5 w-full min-h-[44px] rounded-lg border border-[#D5DDE8] bg-white px-3 py-2 text-sm text-[#18181B]"
               />
             </div>
 
@@ -855,7 +865,7 @@ export function ClassRosterPanel({
                 value={newGroupCode}
                 onChange={(e) => setNewGroupCode(e.target.value.toUpperCase())}
                 placeholder="Để trống để tự sinh"
-                className="mt-1.5 w-full min-h-[44px] rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 font-mono text-sm uppercase text-[#18181B] placeholder:font-sans placeholder:normal-case"
+                className="mt-1.5 w-full min-h-[44px] rounded-lg border border-[#D5DDE8] bg-white px-3 py-2 font-mono text-sm uppercase text-[#18181B] placeholder:font-sans placeholder:normal-case"
               />
             </div>
 
@@ -881,7 +891,7 @@ export function ClassRosterPanel({
                     setNewGroupScheduleText(combined.slice(0, 200));
                   }}
                   placeholder="VD: Thứ 2 · 17h30"
-                  className="mt-1 w-full min-h-[44px] rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm text-[#18181B]"
+                  className="mt-1 w-full min-h-[44px] rounded-lg border border-[#D5DDE8] bg-white px-3 py-2 text-sm text-[#18181B]"
                 />
               </div>
               <div>
@@ -905,7 +915,7 @@ export function ClassRosterPanel({
                     setNewGroupScheduleText(combined.slice(0, 200));
                   }}
                   placeholder="VD: Thứ 5 · 17h30"
-                  className="mt-1 w-full min-h-[44px] rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm text-[#18181B]"
+                  className="mt-1 w-full min-h-[44px] rounded-lg border border-[#D5DDE8] bg-white px-3 py-2 text-sm text-[#18181B]"
                 />
               </div>
             </div>
@@ -923,8 +933,8 @@ export function ClassRosterPanel({
                 maxLength={200}
                 value={newGroupScheduleText}
                 onChange={(e) => setNewGroupScheduleText(e.target.value)}
-                placeholder="VD: Thứ 2 · 17:30 | Thứ 5 · 17:30 · Phòng 2"
-                className="mt-1.5 w-full min-h-[44px] rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm text-[#18181B]"
+                placeholder="VD: Thứ 2 · 17:30 | Thứ 5 · 17:30"
+                className="mt-1.5 w-full min-h-[44px] rounded-lg border border-[#D5DDE8] bg-white px-3 py-2 text-sm text-[#18181B]"
               />
             </div>
 
@@ -933,7 +943,7 @@ export function ClassRosterPanel({
                 htmlFor="new-group-zalo"
                 className="block text-sm font-medium text-[#18181B]"
               >
-                Link nhóm Zalo lớp (tùy chọn, https://zalo.me/...)
+                Link nhóm Zalo lớp (tùy chọn)
               </label>
               <input
                 id="new-group-zalo"
@@ -942,7 +952,7 @@ export function ClassRosterPanel({
                 value={newGroupZaloGroupUrl}
                 onChange={(e) => setNewGroupZaloGroupUrl(e.target.value)}
                 placeholder="https://zalo.me/g/..."
-                className="mt-1.5 w-full min-h-[44px] rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm text-[#18181B]"
+                className="mt-1.5 w-full min-h-[44px] rounded-lg border border-[#D5DDE8] bg-white px-3 py-2 text-sm text-[#18181B]"
               />
             </div>
           </div>
@@ -956,7 +966,7 @@ export function ClassRosterPanel({
               type="checkbox"
               checked={newGroupAutoApprove}
               onChange={(e) => setNewGroupAutoApprove(e.target.checked)}
-              className="h-4 w-4 rounded border-[#E4E3DD] accent-[#1D4ED8]"
+              className="h-4 w-4 rounded border-[#D5DDE8] accent-[#1D4ED8]"
             />
             <span>Tự động duyệt khi học sinh nhập mã lớp</span>
           </label>
@@ -973,7 +983,7 @@ export function ClassRosterPanel({
             <button
               type="button"
               onClick={() => setShowAddGroup(false)}
-              className="inline-flex min-h-[44px] cursor-pointer items-center rounded-lg border border-[#E4E3DD] bg-white px-4 py-2 text-sm font-medium text-[#18181B] hover:bg-[#F2F0EA]"
+              className="inline-flex min-h-[44px] cursor-pointer items-center rounded-lg border border-[#D5DDE8] bg-white px-4 py-2 text-sm font-medium text-[#18181B] hover:bg-[#F1F5F9]"
             >
               Hủy
             </button>
@@ -1000,21 +1010,21 @@ export function ClassRosterPanel({
       )}
 
       {activeGroup && (
-        <section className="overflow-hidden rounded-xl border border-[#E4E3DD] bg-white">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E4E3DD] px-5 py-4">
+        <section className="wdh-card overflow-hidden">
+          <div className="wdh-panel-head flex flex-wrap items-start justify-between gap-4 px-5 py-4">
             <div className="space-y-1">
               <div className="flex flex-wrap items-center gap-2.5">
                 <h2 className="text-base font-semibold tracking-[-0.01em] text-[#18181B]">
                   {activeGroup.name}
                 </h2>
-                <span className="font-mono tabular-nums rounded border border-[#E4E3DD] bg-[#F8F7F4] px-2 py-0.5 text-xs font-semibold text-[#18181B]">
+                <span className="font-mono tabular-nums rounded border border-[#D5DDE8] bg-[#F8FAFC] px-2 py-0.5 text-xs font-semibold text-[#18181B]">
                   {activeGroup.joinCode}
                 </span>
                 <button
                   type="button"
                   onClick={() => handleCopyCode(activeGroup.joinCode)}
                   aria-label={`Sao chép mã lớp ${activeGroup.joinCode}`}
-                  className="inline-flex min-h-[44px] sm:min-h-[36px] cursor-pointer items-center gap-1.5 rounded-md border border-[#E4E3DD] bg-white px-2.5 py-1 text-xs font-medium text-[#18181B] hover:bg-[#F2F0EA]"
+                  className="inline-flex min-h-[44px] sm:min-h-[36px] cursor-pointer items-center gap-1.5 rounded-md border border-[#D5DDE8] bg-white px-2.5 py-1 text-xs font-medium text-[#18181B] hover:bg-[#F1F5F9]"
                 >
                   {copiedCode === activeGroup.joinCode ? (
                     <>
@@ -1073,7 +1083,7 @@ export function ClassRosterPanel({
                     href={activeGroup.zaloGroupUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 font-medium text-[#1D4ED8] hover:underline"
+                    className="inline-flex min-h-[44px] items-center gap-1 font-medium text-[#1D4ED8] hover:underline sm:min-h-0"
                   >
                     <ExternalLink className="h-3 w-3" />
                     <span>Nhóm Zalo lớp</span>
@@ -1082,7 +1092,7 @@ export function ClassRosterPanel({
               )}
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap sm:items-center">
               <button
                 type="button"
                 onClick={() => {
@@ -1112,16 +1122,24 @@ export function ClassRosterPanel({
                   }
                   setShowEditGroup((prev) => !prev);
                 }}
-                className="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm font-medium text-[#18181B] hover:bg-[#F2F0EA]"
+                className={`inline-flex min-h-[44px] cursor-pointer items-center justify-center gap-1.5 rounded-lg border px-3 py-2 text-sm font-medium transition-colors sm:justify-start ${
+                  showEditGroup
+                    ? "border-[#93C5FD] bg-[#EFF6FF] text-[#1D4ED8]"
+                    : "border-[#D5DDE8] bg-white text-[#18181B] hover:bg-[#F1F5F9]"
+                }`}
               >
-                <Pencil className="h-4 w-4 text-[#52525B]" />
+                {showEditGroup ? (
+                  <X className="h-4 w-4 text-[#1D4ED8]" />
+                ) : (
+                  <Pencil className="h-4 w-4 text-[#52525B]" />
+                )}
                 <span>Sửa ca học</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => setShowExcelPanel((prev) => !prev)}
-                className="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm font-medium text-[#18181B] hover:bg-[#F2F0EA]"
+                className="inline-flex min-h-[44px] cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-[#D5DDE8] bg-white px-3 py-2 text-sm font-medium text-[#18181B] hover:bg-[#F1F5F9] sm:justify-start"
               >
                 <FileSpreadsheet className="h-4 w-4 text-[#047857]" />
                 <span>
@@ -1130,7 +1148,7 @@ export function ClassRosterPanel({
               </button>
 
               {confirmDeleteGroup ? (
-                <div className="inline-flex items-center gap-2 rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-2.5 py-1">
+                <div className="col-span-2 inline-flex flex-wrap items-center justify-center gap-2 rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-2.5 py-1 sm:col-span-1 sm:justify-start">
                   <span className="text-xs font-medium text-[#B91C1C]">
                     Xóa ca học?
                   </span>
@@ -1164,7 +1182,7 @@ export function ClassRosterPanel({
                     setConfirmDeleteGroup(true);
                   }}
                   aria-label={`Xóa ca học ${activeGroup.name}`}
-                  className="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm font-medium text-[#B91C1C] hover:bg-[#FEF2F2] disabled:opacity-60"
+                  className="col-span-2 inline-flex min-h-[44px] cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-[#D5DDE8] bg-white px-3 py-2 text-sm font-medium text-[#B91C1C] hover:bg-[#FEF2F2] disabled:opacity-60 sm:col-span-1 sm:justify-start"
                 >
                   <Trash2 className="h-4 w-4" />
                   <span>Xóa ca học</span>
@@ -1176,7 +1194,7 @@ export function ClassRosterPanel({
           {showEditGroup && (
             <form
               onSubmit={handleUpdateClassGroup}
-              className="space-y-4 border-b border-[#E4E3DD] bg-[#F8F7F4]/60 px-5 py-4"
+              className="space-y-4 border-b border-[#D5DDE8] bg-[#F8FAFC]/60 px-5 py-4"
             >
               <div className="grid gap-4 sm:grid-cols-2">
                 <div>
@@ -1193,7 +1211,7 @@ export function ClassRosterPanel({
                     minLength={2}
                     value={editGroupName}
                     onChange={(e) => setEditGroupName(e.target.value)}
-                    className="mt-1.5 w-full min-h-[44px] rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm text-[#18181B]"
+                    className="mt-1.5 w-full min-h-[44px] rounded-lg border border-[#D5DDE8] bg-white px-3 py-2 text-sm text-[#18181B]"
                   />
                 </div>
                 <div>
@@ -1211,7 +1229,7 @@ export function ClassRosterPanel({
                     onChange={(e) =>
                       setEditGroupCode(e.target.value.toUpperCase())
                     }
-                    className="mt-1.5 w-full min-h-[44px] rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 font-mono text-sm uppercase text-[#18181B]"
+                    className="mt-1.5 w-full min-h-[44px] rounded-lg border border-[#D5DDE8] bg-white px-3 py-2 font-mono text-sm uppercase text-[#18181B]"
                   />
                 </div>
                 <div>
@@ -1235,7 +1253,7 @@ export function ClassRosterPanel({
                       setEditGroupScheduleText(combined.slice(0, 200));
                     }}
                     placeholder="VD: Thứ 2 · 17h30"
-                    className="mt-1 w-full min-h-[44px] rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm text-[#18181B]"
+                    className="mt-1 w-full min-h-[44px] rounded-lg border border-[#D5DDE8] bg-white px-3 py-2 text-sm text-[#18181B]"
                   />
                 </div>
                 <div>
@@ -1259,7 +1277,7 @@ export function ClassRosterPanel({
                       setEditGroupScheduleText(combined.slice(0, 200));
                     }}
                     placeholder="VD: Thứ 5 · 17h30"
-                    className="mt-1 w-full min-h-[44px] rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm text-[#18181B]"
+                    className="mt-1 w-full min-h-[44px] rounded-lg border border-[#D5DDE8] bg-white px-3 py-2 text-sm text-[#18181B]"
                   />
                 </div>
                 <div className="sm:col-span-2">
@@ -1275,8 +1293,8 @@ export function ClassRosterPanel({
                     maxLength={200}
                     value={editGroupScheduleText}
                     onChange={(e) => setEditGroupScheduleText(e.target.value)}
-                    placeholder="VD: Thứ 2 · 17:30 | Thứ 5 · 17:30 · Phòng 2"
-                    className="mt-1.5 w-full min-h-[44px] rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm text-[#18181B]"
+                    placeholder="VD: Thứ 2 · 17:30 | Thứ 5 · 17:30"
+                    className="mt-1.5 w-full min-h-[44px] rounded-lg border border-[#D5DDE8] bg-white px-3 py-2 text-sm text-[#18181B]"
                   />
                 </div>
                 <div className="sm:col-span-2">
@@ -1284,7 +1302,7 @@ export function ClassRosterPanel({
                     htmlFor="edit-group-zalo"
                     className="block text-sm font-medium text-[#18181B]"
                   >
-                    Link nhóm Zalo lớp (tùy chọn, https://zalo.me/...)
+                    Link nhóm Zalo lớp (tùy chọn)
                   </label>
                   <input
                     id="edit-group-zalo"
@@ -1293,40 +1311,40 @@ export function ClassRosterPanel({
                     value={editGroupZaloGroupUrl}
                     onChange={(e) => setEditGroupZaloGroupUrl(e.target.value)}
                     placeholder="https://zalo.me/g/..."
-                    className="mt-1.5 w-full min-h-[44px] rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm text-[#18181B]"
+                    className="mt-1.5 w-full min-h-[44px] rounded-lg border border-[#D5DDE8] bg-white px-3 py-2 text-sm text-[#18181B]"
                   />
                 </div>
               </div>
 
-              <div className="grid gap-4 rounded-lg border border-[#E4E3DD] bg-white p-3.5 sm:grid-cols-2 lg:grid-cols-4">
-                <div>
+              <div className="grid min-w-0 items-end gap-4 rounded-lg border border-[#D5DDE8] bg-white p-3.5 sm:grid-cols-2">
+                <div className="min-w-0">
                   <label
                     htmlFor="edit-billing-mode"
                     className="block text-xs font-semibold text-[#18181B]"
                   >
                     Chế độ thu học phí
                   </label>
-                  <select
+                  <Select
                     id="edit-billing-mode"
                     value={editBillingMode}
                     onChange={(e) =>
                       setEditBillingMode(e.target.value as BillingMode)
                     }
-                    className="mt-1.5 w-full min-h-[44px] rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm text-[#18181B]"
+                    className="mt-1.5 w-full min-h-[44px] sm:min-h-[40px] rounded-lg border border-[#D5DDE8] bg-white px-3 py-2 text-sm text-[#18181B]"
                   >
-                    <option value={BillingMode.FREE}>Miễn phí (FREE)</option>
+                    <option value={BillingMode.FREE}>Miễn phí</option>
                     <option value={BillingMode.MONTHLY}>
-                      Thu theo tháng (MONTHLY)
+                      Thu theo tháng
                     </option>
                     <option value={BillingMode.ONE_TIME}>
-                      Thu trọn gói khóa (ONE_TIME)
+                      Thu trọn gói khóa
                     </option>
-                  </select>
+                  </Select>
                 </div>
 
                 {editBillingMode !== BillingMode.FREE && (
                   <>
-                    <div>
+                    <div className="min-w-0">
                       <label
                         htmlFor="edit-tuition-amount"
                         className="block text-xs font-semibold text-[#18181B]"
@@ -1340,18 +1358,18 @@ export function ClassRosterPanel({
                         step={10000}
                         value={editTuitionAmount}
                         onChange={(e) => setEditTuitionAmount(e.target.value)}
-                        className="mt-1.5 w-full min-h-[44px] rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 font-mono tabular-nums text-sm text-[#18181B]"
+                        className="mt-1.5 w-full min-h-[44px] sm:min-h-[40px] rounded-lg border border-[#D5DDE8] bg-white px-3 py-2 font-sans tabular-nums text-sm text-[#18181B]"
                       />
                     </div>
 
-                    <div>
+                    <div className="min-w-0">
                       <label
                         htmlFor="edit-bank-routing"
                         className="block text-xs font-semibold text-[#18181B]"
                       >
                         Điều phối tài khoản VietQR
                       </label>
-                      <select
+                      <Select
                         id="edit-bank-routing"
                         value={editBankRoutingMode}
                         onChange={(e) =>
@@ -1359,7 +1377,7 @@ export function ClassRosterPanel({
                             e.target.value as BankRoutingMode
                           )
                         }
-                        className="mt-1.5 w-full min-h-[44px] rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm text-[#18181B]"
+                        className="mt-1.5 w-full min-h-[44px] sm:min-h-[40px] rounded-lg border border-[#D5DDE8] bg-white px-3 py-2 text-sm text-[#18181B]"
                       >
                         <option value={BankRoutingMode.ROTATE_BY_CAP}>
                           Xoay vòng theo trần tháng
@@ -1367,25 +1385,25 @@ export function ClassRosterPanel({
                         <option value={BankRoutingMode.FIXED}>
                           Cố định 1 tài khoản
                         </option>
-                      </select>
+                      </Select>
                     </div>
 
                     {editBankRoutingMode === BankRoutingMode.FIXED && (
-                      <div>
+                      <div className="min-w-0">
                         <label
                           htmlFor="edit-fixed-bank"
                           className="block text-xs font-semibold text-[#18181B]"
                         >
                           Tài khoản nhận cố định
                         </label>
-                        <select
+                        <Select
                           id="edit-fixed-bank"
                           value={editFixedBankAccountId}
                           disabled={loadingBankAccounts}
                           onChange={(e) =>
                             setEditFixedBankAccountId(e.target.value)
                           }
-                          className="mt-1.5 w-full min-h-[44px] rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm text-[#18181B] disabled:bg-[#F8F7F4]"
+                          className="mt-1.5 w-full min-h-[44px] sm:min-h-[40px] rounded-lg border border-[#D5DDE8] bg-white px-3 py-2 text-sm text-[#18181B]"
                         >
                           <option value="">-- Chọn tài khoản ngân hàng --</option>
                           {bankAccounts.map((bank) => (
@@ -1401,7 +1419,7 @@ export function ClassRosterPanel({
                               {!bank.isActive ? " (Đang tắt)" : ""}
                             </option>
                           ))}
-                        </select>
+                        </Select>
                         {loadingBankAccounts && (
                           <p className="mt-1 text-xs text-[#52525B]">
                             Đang tải danh sách tài khoản ngân hàng...
@@ -1451,7 +1469,7 @@ export function ClassRosterPanel({
                     type="checkbox"
                     checked={editGroupAutoApprove}
                     onChange={(e) => setEditGroupAutoApprove(e.target.checked)}
-                    className="h-4 w-4 rounded border-[#E4E3DD] accent-[#1D4ED8]"
+                    className="h-4 w-4 rounded border-[#D5DDE8] accent-[#1D4ED8]"
                   />
                   <span>Tự động duyệt khi học sinh nhập mã lớp</span>
                 </label>
@@ -1465,7 +1483,7 @@ export function ClassRosterPanel({
                     type="checkbox"
                     checked={editGroupActive}
                     onChange={(e) => setEditGroupActive(e.target.checked)}
-                    className="h-4 w-4 rounded border-[#E4E3DD] accent-[#1D4ED8]"
+                    className="h-4 w-4 rounded border-[#D5DDE8] accent-[#1D4ED8]"
                   />
                   <span>Mở lớp nhận học sinh</span>
                 </label>
@@ -1485,7 +1503,7 @@ export function ClassRosterPanel({
                 <button
                   type="button"
                   onClick={() => setShowEditGroup(false)}
-                  className="inline-flex min-h-[44px] cursor-pointer items-center rounded-lg border border-[#E4E3DD] bg-white px-4 py-2 text-sm font-medium text-[#18181B] hover:bg-[#F2F0EA]"
+                  className="inline-flex min-h-[44px] cursor-pointer items-center rounded-lg border border-[#D5DDE8] bg-white px-4 py-2 text-sm font-medium text-[#18181B] hover:bg-[#F1F5F9]"
                 >
                   Hủy
                 </button>
@@ -1494,7 +1512,7 @@ export function ClassRosterPanel({
           )}
 
           {showExcelPanel && (
-            <div className="space-y-4 border-b border-[#E4E3DD] bg-[#F8F7F4]/60 px-5 py-4">
+            <div className="space-y-4 border-b border-[#D5DDE8] bg-[#F8FAFC]/60 px-5 py-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <h3 className="text-sm font-semibold text-[#18181B]">
@@ -1507,7 +1525,7 @@ export function ClassRosterPanel({
 
                 <a
                   href={`/api/admin/class-groups/${activeGroup.id}/import-template`}
-                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-[#E4E3DD] bg-white px-3.5 py-2 text-sm font-medium text-[#18181B] hover:bg-[#F2F0EA]"
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-[#D5DDE8] bg-white px-3.5 py-2 text-sm font-medium text-[#18181B] hover:bg-[#F1F5F9]"
                 >
                   <Download className="h-4 w-4 text-[#1D4ED8]" />
                   <span>Tải file mẫu Excel</span>
@@ -1519,22 +1537,50 @@ export function ClassRosterPanel({
                 className="flex flex-wrap items-end gap-3"
               >
                 <div className="min-w-0 flex-1">
-                  <label
-                    htmlFor="excel-upload-input"
-                    className="block text-xs font-medium text-[#18181B]"
-                  >
-                    Chọn file .xlsx
-                  </label>
-                  <input
-                    ref={excelInputRef}
-                    id="excel-upload-input"
-                    type="file"
-                    accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-                    onChange={(e) =>
-                      setExcelFile(e.target.files?.[0] ?? null)
-                    }
-                    className="mt-1 block w-full min-h-[44px] rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm text-[#18181B] file:mr-3 file:rounded file:border-0 file:bg-[#F2F0EA] file:px-3 file:py-1 file:text-xs file:font-medium file:text-[#18181B]"
-                  />
+                  <span className="block text-xs font-semibold text-[#334155]">
+                    Chọn tệp Excel (.xlsx)
+                  </span>
+                  <div className="relative mt-1 flex min-h-[44px] items-center gap-2.5 rounded-lg border border-[#CBD5E1] bg-white px-2.5 py-1.5 sm:min-h-[40px]">
+                    <input
+                      ref={excelInputRef}
+                      id="excel-upload-input"
+                      type="file"
+                      accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                      onChange={(e) =>
+                        setExcelFile(e.target.files?.[0] ?? null)
+                      }
+                      className="sr-only"
+                    />
+                    <label
+                      htmlFor="excel-upload-input"
+                      className="inline-flex min-h-[36px] shrink-0 cursor-pointer items-center gap-1.5 rounded-md border border-[#CBD5E1] bg-[#F8FAFC] px-3 py-1 text-xs font-semibold text-[#0F172A] transition-colors hover:bg-[#F1F5F9] sm:min-h-[32px]"
+                    >
+                      <FileSpreadsheet className="h-3.5 w-3.5 shrink-0 text-[#1D4ED8]" />
+                      <span>Chọn tệp .xlsx</span>
+                    </label>
+                    <span
+                      className={`min-w-0 flex-1 truncate text-sm ${
+                        excelFile ? "font-medium text-[#0F172A]" : "text-[#475569]"
+                      }`}
+                    >
+                      {excelFile ? excelFile.name : "Chưa chọn tệp nào"}
+                    </span>
+                    {excelFile && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setExcelFile(null);
+                          if (excelInputRef.current) {
+                            excelInputRef.current.value = "";
+                          }
+                        }}
+                        aria-label="Xóa tệp đã chọn"
+                        className="inline-flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-md text-[#475569] hover:bg-[#F1F5F9] hover:text-[#0F172A] sm:h-7 sm:w-7"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </div>
                 </div>
 
                 <button
@@ -1552,7 +1598,7 @@ export function ClassRosterPanel({
               </form>
 
               {importReport && (
-                <div className="space-y-3 border-t border-[#E4E3DD] pt-3">
+                <div className="space-y-3 border-t border-[#D5DDE8] pt-3">
                   <div className="flex flex-wrap gap-4 text-xs text-[#18181B] tabular-nums">
                     <span>
                       Tổng dòng đọc được:{" "}
@@ -1590,7 +1636,7 @@ export function ClassRosterPanel({
                               <td className="tabular-nums px-3 py-2 font-medium text-[#18181B]">
                                 {errItem.row}
                               </td>
-                              <td className="font-mono tabular-nums px-3 py-2 text-[#52525B]">
+                              <td className="font-sans tabular-nums px-3 py-2 text-[#52525B]">
                                 {errItem.phone ?? "Không có"}
                               </td>
                               <td className="px-3 py-2 text-[#B91C1C]">
@@ -1607,7 +1653,7 @@ export function ClassRosterPanel({
             </div>
           )}
 
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E4E3DD] px-5 py-3">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#D5DDE8] px-5 py-3">
             <div className="flex flex-wrap items-center gap-2.5">
               <form
                 onSubmit={(e) => {
@@ -1617,9 +1663,9 @@ export function ClassRosterPanel({
                   setConfirmResetUserId(null);
                   setAppliedSearch(searchInput);
                 }}
-                className="flex items-center gap-2"
+                className="flex w-full items-center gap-2 sm:w-auto"
               >
-                <div className="relative flex items-center">
+                <div className="relative flex min-w-0 flex-1 items-center sm:flex-initial">
                   <Search className="pointer-events-none absolute left-3 h-4 w-4 text-[#52525B]" />
                   <label htmlFor="roster-search" className="sr-only">
                     Tìm học sinh
@@ -1638,23 +1684,23 @@ export function ClassRosterPanel({
                         setAppliedSearch("");
                       }
                     }}
-                    placeholder="Tìm tên, SĐT, trường/lớp..."
-                    className="min-h-[44px] w-56 sm:w-60 rounded-lg border border-[#E4E3DD] bg-white pl-9 pr-3 py-2 text-sm text-[#18181B] placeholder:text-[#71717A]"
+                    placeholder="Tìm tên, SĐT, lớp..."
+                    className="min-h-[44px] sm:min-h-[40px] w-full rounded-lg border border-[#D5DDE8] bg-white pl-9 pr-3 py-2 text-sm text-[#18181B] placeholder:text-[#52525B] sm:w-64"
                   />
                 </div>
                 <button
                   type="submit"
-                  className="inline-flex min-h-[44px] shrink-0 cursor-pointer items-center rounded-lg border border-[#E4E3DD] bg-[#F8F7F4] px-3.5 py-2 text-sm font-medium text-[#18181B] hover:bg-[#F2F0EA]"
+                  className="inline-flex min-h-[44px] sm:min-h-[40px] shrink-0 cursor-pointer items-center rounded-lg border border-[#D5DDE8] bg-[#F8FAFC] px-3.5 py-2 text-sm font-medium text-[#18181B] hover:bg-[#F1F5F9]"
                 >
                   Tìm
                 </button>
               </form>
 
-              <div>
+              <div className="min-w-0">
                 <label htmlFor="roster-status-filter" className="sr-only">
                   Lọc theo trạng thái
                 </label>
-                <select
+                <Select
                   id="roster-status-filter"
                   value={statusFilter}
                   onChange={(e) => {
@@ -1664,13 +1710,13 @@ export function ClassRosterPanel({
                     setAppliedSearch(searchInput);
                     setStatusFilter(e.target.value as "" | EnrollmentStatus);
                   }}
-                  className="min-h-[44px] rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm text-[#18181B]"
+                  className="min-h-[44px] sm:min-h-[40px] w-full rounded-lg border border-[#D5DDE8] bg-white px-3 py-2 text-sm text-[#18181B] sm:w-auto sm:min-w-[168px]"
                 >
                   <option value="">Tất cả trạng thái</option>
                   <option value={EnrollmentStatus.PENDING}>Chờ duyệt</option>
                   <option value={EnrollmentStatus.ACTIVE}>Đang học</option>
                   <option value={EnrollmentStatus.SUSPENDED}>Tạm khóa</option>
-                </select>
+                </Select>
               </div>
             </div>
 
@@ -1691,7 +1737,7 @@ export function ClassRosterPanel({
             )}
           </div>
 
-          <div className="overflow-x-auto">
+          <div>
             {loadingRoster ? (
               <div className="flex items-center justify-center gap-2 px-5 py-10 text-sm text-[#52525B]">
                 <Loader2 className="h-4 w-4 animate-spin" />
@@ -1711,18 +1757,9 @@ export function ClassRosterPanel({
                 </p>
               </div>
             ) : (
-              <table className="w-full min-w-[700px] text-left text-sm">
-                <thead className="border-b border-[#E4E3DD] bg-[#F8F7F4] text-xs font-semibold text-[#52525B]">
-                  <tr>
-                    <th className="px-4 py-3">Học sinh</th>
-                    <th className="px-4 py-3">Số điện thoại</th>
-                    <th className="px-4 py-3">Trường / Lớp</th>
-                    <th className="px-4 py-3">Trạng thái</th>
-                    <th className="px-4 py-3">Ngày tham gia</th>
-                    <th className="px-4 py-3 text-right">Thao tác</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#E4E3DD]">
+              <>
+                {/* Mobile Card List (< sm) */}
+                <div className="divide-y divide-[#E2E8F0] sm:hidden">
                   {pagination.items.map((item) => {
                     const isConfirmingReset =
                       confirmResetUserId === item.userId;
@@ -1743,21 +1780,54 @@ export function ClassRosterPanel({
                       editingParentPhoneId === item.id;
 
                     return (
-                      <tr key={item.id} className="hover:bg-[#F8F7F4]/50">
-                        <td className="px-4 py-3 font-medium text-[#18181B]">
-                          <div>{item.student.fullName}</div>
-                          {item.student.mustChangePassword && (
-                            <span className="text-xs font-normal text-[#B45309]">
-                              Cần đổi mật khẩu khi đăng nhập
-                            </span>
-                          )}
-                        </td>
-                        <td className="px-4 py-3 text-[#18181B]">
-                          <div className="font-mono tabular-nums">
-                            {item.student.phone ?? "Chưa cập nhật"}
+                      <article
+                        key={`mobile-${item.id}`}
+                        className="space-y-3 p-4"
+                      >
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="text-sm font-semibold text-[#18181B]">
+                              {item.student.fullName}
+                            </p>
+                            {item.student.mustChangePassword && (
+                              <p className="mt-0.5 text-xs text-[#B45309]">
+                                Cần đổi mật khẩu khi đăng nhập
+                              </p>
+                            )}
                           </div>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span
+                              className={`inline-flex items-center whitespace-nowrap rounded-md border px-2 py-0.5 text-xs font-medium ${
+                                STATUS_BADGE_MAP[item.status]
+                              }`}
+                            >
+                              {STATUS_LABELS[item.status]}
+                            </span>
+                            {hasActiveManualAccess && item.manualAccessUntil && (
+                              <span className="inline-flex items-center gap-1 whitespace-nowrap rounded border border-[#BFDBFE] bg-[#EFF6FF] px-2 py-0.5 font-sans text-xs font-medium text-[#1D4ED8] tabular-nums">
+                                <Clock className="h-3 w-3 shrink-0" />
+                                Mở tạm tới{" "}
+                                {formatShortViDate(item.manualAccessUntil)}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="space-y-1.5 text-xs text-[#52525B]">
+                          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                            <span className="font-sans tabular-nums font-medium text-[#18181B]">
+                              SĐT: {item.student.phone ?? "Chưa cập nhật"}
+                            </span>
+                            <span>
+                              {item.student.schoolGrade ?? "Chưa ghi chú"}
+                            </span>
+                            <span className="font-sans tabular-nums">
+                              Tham gia: {formatShortViDate(item.joinedAt)}
+                            </span>
+                          </div>
+
                           {isEditingParentPhone ? (
-                            <div className="mt-1.5 flex items-center gap-1.5">
+                            <div className="flex flex-wrap items-center gap-1.5 pt-1">
                               <input
                                 type="tel"
                                 maxLength={20}
@@ -1766,7 +1836,7 @@ export function ClassRosterPanel({
                                   setParentPhoneDraft(e.target.value)
                                 }
                                 placeholder="SĐT phụ huynh"
-                                className="min-h-[44px] w-32 rounded border border-[#E4E3DD] bg-white px-2 font-mono text-xs text-[#18181B] sm:min-h-[36px]"
+                                className="min-h-[44px] min-w-[140px] flex-1 rounded-lg border border-[#D5DDE8] bg-white px-3 font-sans tabular-nums text-xs text-[#18181B]"
                               />
                               <button
                                 type="button"
@@ -1774,26 +1844,26 @@ export function ClassRosterPanel({
                                 onClick={() =>
                                   void handleSaveParentPhone(item.id)
                                 }
-                                className="min-h-[44px] rounded bg-[#1D4ED8] px-2 text-xs font-medium text-white hover:bg-[#1E40AF] disabled:opacity-50 sm:min-h-[36px]"
+                                className="inline-flex min-h-[44px] cursor-pointer items-center justify-center rounded-lg bg-[#1D4ED8] px-3.5 text-xs font-medium text-white hover:bg-[#1E40AF] disabled:opacity-50"
                               >
                                 Lưu
                               </button>
                               <button
                                 type="button"
                                 onClick={() => setEditingParentPhoneId(null)}
-                                className="min-h-[44px] px-1.5 text-xs text-[#52525B] sm:min-h-[36px]"
+                                className="inline-flex min-h-[44px] cursor-pointer items-center justify-center rounded-lg border border-[#D5DDE8] bg-white px-3 text-xs font-medium text-[#52525B] hover:bg-[#F1F5F9]"
                               >
                                 Hủy
                               </button>
                             </div>
                           ) : (
-                            <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-[#52525B]">
-                              {item.student.parentPhone ? (
-                                <span className="inline-flex items-center gap-1 font-mono text-[#047857]">
-                                  <Phone className="h-3 w-3" />
+                            <div className="flex flex-wrap items-center gap-2">
+                              {item.student.parentPhone && (
+                                <span className="inline-flex items-center gap-1 font-sans tabular-nums text-[#047857]">
+                                  <Phone className="h-3 w-3 shrink-0" />
                                   PH: {item.student.parentPhone}
                                 </span>
-                              ) : null}
+                              )}
                               <button
                                 type="button"
                                 disabled={rowBusy}
@@ -1803,60 +1873,37 @@ export function ClassRosterPanel({
                                   );
                                   setEditingParentPhoneId(item.id);
                                 }}
-                                className="text-[11px] font-medium text-[#1D4ED8] hover:underline"
+                                className="inline-flex min-h-[44px] cursor-pointer items-center text-xs font-medium text-[#1D4ED8] hover:underline"
                               >
                                 {item.student.parentPhone
                                   ? "Sửa SĐT PH"
-                                  : "+ SĐT PH riêng"}
+                                  : "Thêm SĐT PH riêng"}
                               </button>
                             </div>
                           )}
-                        </td>
-                        <td className="px-4 py-3 text-[#52525B]">
-                          {item.student.schoolGrade ?? "Chưa ghi chú"}
-                        </td>
-                        <td className="px-4 py-3">
-                          <div className="flex flex-col items-start gap-1">
-                            <span
-                              className={`inline-flex items-center rounded-md border px-2 py-0.5 text-xs font-medium ${
-                                STATUS_BADGE_MAP[item.status]
-                              }`}
-                            >
-                              {STATUS_LABELS[item.status]}
-                            </span>
-                            {hasActiveManualAccess && item.manualAccessUntil && (
-                              <span className="inline-flex items-center gap-1 rounded border border-[#BFDBFE] bg-[#EFF6FF] px-1.5 py-0.5 text-[11px] font-medium text-[#1D4ED8] tabular-nums">
-                                <Clock className="h-3 w-3" />
-                                Mở tạm tới{" "}
-                                {formatShortViDate(item.manualAccessUntil)}
-                              </span>
-                            )}
-                          </div>
-                        </td>
-                        <td className="tabular-nums px-4 py-3 text-xs text-[#52525B]">
-                          {formatShortViDate(item.joinedAt)}
-                        </td>
-                        <td className="px-4 py-3">
-                          <div className="flex flex-wrap items-center justify-end gap-2">
-                            {item.status === EnrollmentStatus.PENDING && (
-                              <button
-                                type="button"
-                                disabled={rowBusy}
-                                onClick={() =>
-                                  handleApproveEnrollments([item.id])
-                                }
-                                className="inline-flex min-h-[44px] sm:min-h-[36px] cursor-pointer items-center rounded-md bg-[#1D4ED8] px-2.5 py-1 text-xs font-medium text-white hover:bg-[#1E40AF] disabled:opacity-60"
-                              >
-                                Duyệt
-                              </button>
-                            )}
+                        </div>
 
-                            {item.status !== EnrollmentStatus.SUSPENDED ? (
-                              isConfirmingSuspend ? (
-                                <div className="inline-flex items-center gap-2 rounded-md border border-[#FECACA] bg-[#FEF2F2] px-2 py-1">
-                                  <span className="text-xs font-medium text-[#B91C1C]">
-                                    Tạm khóa?
-                                  </span>
+                        <div className="grid grid-cols-2 gap-2 pt-1 [&>*:nth-child(odd):last-child]:col-span-2">
+                          {item.status === EnrollmentStatus.PENDING && (
+                            <button
+                              type="button"
+                              disabled={rowBusy}
+                              onClick={() =>
+                                handleApproveEnrollments([item.id])
+                              }
+                              className="inline-flex min-h-[44px] cursor-pointer items-center justify-center whitespace-nowrap rounded-lg bg-[#1D4ED8] px-3.5 py-2 text-xs font-medium text-white hover:bg-[#1E40AF] disabled:opacity-60"
+                            >
+                              Duyệt
+                            </button>
+                          )}
+
+                          {item.status !== EnrollmentStatus.SUSPENDED ? (
+                            isConfirmingSuspend ? (
+                              <div className="col-span-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-2.5 py-1.5">
+                                <span className="text-xs font-medium text-[#B91C1C]">
+                                  Tạm khóa?
+                                </span>
+                                <div className="flex items-center gap-1.5">
                                   <button
                                     type="button"
                                     disabled={rowBusy}
@@ -1867,7 +1914,7 @@ export function ClassRosterPanel({
                                         EnrollmentStatus.SUSPENDED
                                       );
                                     }}
-                                    className="min-h-[44px] sm:min-h-[36px] cursor-pointer rounded bg-[#B91C1C] px-2.5 py-1 text-xs font-medium text-white hover:bg-[#991B1B] disabled:opacity-60"
+                                    className="min-h-[44px] cursor-pointer rounded-md bg-[#B91C1C] px-3 py-1 text-xs font-medium text-white hover:bg-[#991B1B] disabled:opacity-60"
                                   >
                                     Xác nhận
                                   </button>
@@ -1877,141 +1924,91 @@ export function ClassRosterPanel({
                                     onClick={() =>
                                       setConfirmSuspendEnrollmentId(null)
                                     }
-                                    className="min-h-[44px] sm:min-h-[36px] cursor-pointer rounded px-2 py-1 text-xs font-medium text-[#52525B] hover:text-[#18181B]"
+                                    className="min-h-[44px] cursor-pointer rounded-md px-2.5 py-1 text-xs font-medium text-[#52525B]"
                                   >
                                     Hủy
                                   </button>
                                 </div>
-                              ) : (
-                                <button
-                                  type="button"
-                                  disabled={rowBusy}
-                                  onClick={() => {
-                                    setConfirmResetUserId(null);
-                                    setConfirmSuspendEnrollmentId(item.id);
-                                  }}
-                                  className="inline-flex min-h-[44px] sm:min-h-[36px] cursor-pointer items-center rounded-md border border-[#E4E3DD] bg-white px-2.5 py-1 text-xs font-medium text-[#B91C1C] hover:bg-[#FEF2F2] disabled:opacity-60"
-                                >
-                                  Tạm khóa
-                                </button>
-                              )
+                              </div>
                             ) : (
                               <button
                                 type="button"
                                 disabled={rowBusy}
-                                onClick={() =>
-                                  handleUpdateEnrollmentStatus(
-                                    item.id,
-                                    EnrollmentStatus.ACTIVE
-                                  )
-                                }
-                                className="inline-flex min-h-[44px] sm:min-h-[36px] cursor-pointer items-center rounded-md border border-[#E4E3DD] bg-white px-2.5 py-1 text-xs font-medium text-[#047857] hover:bg-[#ECFDF5] disabled:opacity-60"
+                                onClick={() => {
+                                  setConfirmResetUserId(null);
+                                  setConfirmSuspendEnrollmentId(item.id);
+                                }}
+                                className="inline-flex min-h-[44px] cursor-pointer items-center justify-center whitespace-nowrap rounded-lg border border-[#D5DDE8] bg-white px-3 py-2 text-xs font-medium text-[#B91C1C] hover:bg-[#FEF2F2] disabled:opacity-60"
                               >
-                                Mở khóa
+                                Tạm khóa
                               </button>
-                            )}
+                            )
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={rowBusy}
+                              onClick={() =>
+                                handleUpdateEnrollmentStatus(
+                                  item.id,
+                                  EnrollmentStatus.ACTIVE
+                                )
+                              }
+                              className="inline-flex min-h-[44px] cursor-pointer items-center justify-center whitespace-nowrap rounded-lg border border-[#D5DDE8] bg-white px-3 py-2 text-xs font-medium text-[#047857] hover:bg-[#ECFDF5] disabled:opacity-60"
+                            >
+                              Mở khóa
+                            </button>
+                          )}
 
-                            {activeGroup.billingMode !== BillingMode.FREE &&
-                              item.status === EnrollmentStatus.ACTIVE &&
-                              (isEditingManualAccess ? (
-                                <div className="inline-flex flex-wrap items-center gap-1.5 rounded-md border border-[#BFDBFE] bg-[#EFF6FF] px-2 py-1">
-                                  <input
-                                    type="date"
-                                    aria-label="Ngày hết hạn mở tạm"
-                                    value={manualAccessDateInput}
-                                    onChange={(e) =>
-                                      setManualAccessDateInput(e.target.value)
-                                    }
-                                    className="min-h-[44px] rounded border border-[#E4E3DD] bg-white px-2 py-1 text-xs text-[#18181B] sm:min-h-[36px]"
-                                  />
-                                  <button
-                                    type="button"
-                                    disabled={rowBusy || !manualAccessDateInput}
-                                    onClick={() => {
-                                      const iso = parseVnDateInputToEndOfDayIso(
-                                        manualAccessDateInput
-                                      );
-                                      if (!iso) {
-                                        setErrorMessage(
-                                          "Ngày hết hạn mở tạm không hợp lệ."
-                                        );
-                                        return;
-                                      }
-                                      void handleSaveManualAccess(item.id, iso);
-                                    }}
-                                    className="min-h-[44px] cursor-pointer rounded bg-[#1D4ED8] px-2.5 py-1 text-xs font-medium text-white hover:bg-[#1E40AF] disabled:opacity-50 sm:min-h-[36px]"
-                                  >
-                                    Lưu
-                                  </button>
-                                  {hasActiveManualAccess && (
-                                    <button
-                                      type="button"
-                                      disabled={rowBusy}
-                                      onClick={() =>
-                                        void handleSaveManualAccess(
-                                          item.id,
-                                          null
-                                        )
-                                      }
-                                      className="min-h-[44px] cursor-pointer rounded border border-[#FECACA] bg-white px-2 py-1 text-xs font-medium text-[#B91C1C] hover:bg-[#FEF2F2] sm:min-h-[36px]"
-                                    >
-                                      Gỡ
-                                    </button>
-                                  )}
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      setManualAccessEnrollmentId(null)
-                                    }
-                                    className="min-h-[44px] cursor-pointer rounded px-2 py-1 text-xs text-[#52525B] hover:text-[#18181B] sm:min-h-[36px]"
-                                  >
-                                    Hủy
-                                  </button>
-                                </div>
-                              ) : (
-                                <button
-                                  type="button"
-                                  disabled={rowBusy}
-                                  onClick={() => {
-                                    const defaultDate = item.manualAccessUntil
-                                      ? formatIsoToVnDateInput(
-                                          item.manualAccessUntil,
-                                          7
-                                        )
-                                      : getVnDateInputValue(7);
-                                    setManualAccessDateInput(defaultDate);
-                                    setManualAccessEnrollmentId(item.id);
-                                  }}
-                                  className="inline-flex min-h-[44px] sm:min-h-[36px] cursor-pointer items-center gap-1 rounded-md border border-[#BFDBFE] bg-[#EFF6FF] px-2.5 py-1 text-xs font-medium text-[#1D4ED8] hover:bg-[#DBEAFE] disabled:opacity-60"
-                                >
-                                  <Clock className="h-3.5 w-3.5" />
-                                  <span>
-                                    {hasActiveManualAccess
-                                      ? "Gia hạn tạm"
-                                      : "Mở tạm"}
-                                  </span>
-                                </button>
-                              ))}
-
-                            {isConfirmingReset ? (
-                              <div className="inline-flex items-center gap-2 rounded-md border border-[#FDE68A] bg-[#FFFBEB] px-2 py-1">
-                                <span className="text-xs font-medium text-[#B45309]">
-                                  Về 123456?
-                                </span>
-                                <button
-                                  type="button"
-                                  disabled={rowBusy}
-                                  onClick={() =>
-                                    handleConfirmResetPassword(item.userId)
+                          {activeGroup.billingMode !== BillingMode.FREE &&
+                            item.status === EnrollmentStatus.ACTIVE &&
+                            (isEditingManualAccess ? (
+                              <div className="col-span-2 flex w-full flex-wrap items-center gap-1.5 rounded-lg border border-[#BFDBFE] bg-[#EFF6FF] p-2">
+                                <input
+                                  type="date"
+                                  aria-label="Ngày hết hạn mở tạm"
+                                  value={manualAccessDateInput}
+                                  onChange={(e) =>
+                                    setManualAccessDateInput(e.target.value)
                                   }
-                                  className="min-h-[44px] sm:min-h-[36px] cursor-pointer rounded bg-[#1D4ED8] px-2.5 py-1 text-xs font-medium text-white hover:bg-[#1E40AF]"
-                                >
-                                  Xác nhận
-                                </button>
+                                  className="min-h-[44px] flex-1 rounded-md border border-[#D5DDE8] bg-white px-2.5 py-1 font-sans tabular-nums text-xs text-[#18181B]"
+                                />
                                 <button
                                   type="button"
-                                  onClick={() => setConfirmResetUserId(null)}
-                                  className="min-h-[44px] sm:min-h-[36px] cursor-pointer rounded px-2 py-1 text-xs font-medium text-[#52525B] hover:text-[#18181B]"
+                                  disabled={rowBusy || !manualAccessDateInput}
+                                  onClick={() => {
+                                    const iso = parseVnDateInputToEndOfDayIso(
+                                      manualAccessDateInput
+                                    );
+                                    if (!iso) {
+                                      setErrorMessage(
+                                        "Ngày hết hạn mở tạm không hợp lệ."
+                                      );
+                                      return;
+                                    }
+                                    void handleSaveManualAccess(item.id, iso);
+                                  }}
+                                  className="min-h-[44px] cursor-pointer rounded-md bg-[#1D4ED8] px-3 py-1 text-xs font-medium text-white hover:bg-[#1E40AF] disabled:opacity-50"
+                                >
+                                  Lưu
+                                </button>
+                                {hasActiveManualAccess && (
+                                  <button
+                                    type="button"
+                                    disabled={rowBusy}
+                                    onClick={() =>
+                                      void handleSaveManualAccess(item.id, null)
+                                    }
+                                    className="min-h-[44px] cursor-pointer rounded-md border border-[#FECACA] bg-white px-2.5 py-1 text-xs font-medium text-[#B91C1C]"
+                                  >
+                                    Gỡ
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setManualAccessEnrollmentId(null)
+                                  }
+                                  className="min-h-[44px] cursor-pointer rounded-md px-2.5 py-1 text-xs text-[#52525B]"
                                 >
                                   Hủy
                                 </button>
@@ -2021,28 +2018,429 @@ export function ClassRosterPanel({
                                 type="button"
                                 disabled={rowBusy}
                                 onClick={() => {
-                                  setConfirmSuspendEnrollmentId(null);
-                                  setConfirmResetUserId(item.userId);
+                                  const defaultDate = item.manualAccessUntil
+                                    ? formatIsoToVnDateInput(
+                                        item.manualAccessUntil,
+                                        7
+                                      )
+                                    : getVnDateInputValue(7);
+                                  setManualAccessDateInput(defaultDate);
+                                  setManualAccessEnrollmentId(item.id);
                                 }}
-                                aria-label={`Đặt lại mật khẩu cho ${item.student.fullName}`}
-                                className="inline-flex min-h-[44px] sm:min-h-[36px] cursor-pointer items-center gap-1.5 rounded-md border border-[#E4E3DD] bg-white px-2.5 py-1 text-xs font-medium text-[#18181B] hover:bg-[#F2F0EA] disabled:opacity-60"
+                                className="inline-flex min-h-[44px] cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-lg border border-[#BFDBFE] bg-[#EFF6FF] px-3 py-2 text-xs font-medium text-[#1D4ED8] hover:bg-[#DBEAFE] disabled:opacity-60"
                               >
-                                <KeyRound className="h-3.5 w-3.5 text-[#52525B]" />
-                                <span>Đặt lại mật khẩu</span>
+                                <Clock className="h-3.5 w-3.5 shrink-0" />
+                                <span>
+                                  {hasActiveManualAccess
+                                    ? "Gia hạn tạm"
+                                    : "Mở tạm"}
+                                </span>
                               </button>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
+                            ))}
+
+                          {isConfirmingReset ? (
+                            <div className="col-span-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#FDE68A] bg-[#FFFBEB] px-2.5 py-1.5">
+                              <span className="text-xs font-medium text-[#B45309]">
+                                Về 123456?
+                              </span>
+                              <div className="flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  disabled={rowBusy}
+                                  onClick={() =>
+                                    handleConfirmResetPassword(item.userId)
+                                  }
+                                  className="min-h-[44px] cursor-pointer rounded-md bg-[#1D4ED8] px-3 py-1 text-xs font-medium text-white hover:bg-[#1E40AF]"
+                                >
+                                  Xác nhận
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmResetUserId(null)}
+                                  className="min-h-[44px] cursor-pointer rounded-md px-2.5 py-1 text-xs font-medium text-[#52525B]"
+                                >
+                                  Hủy
+                                </button>
+                              </div>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={rowBusy}
+                              onClick={() => {
+                                setConfirmSuspendEnrollmentId(null);
+                                setConfirmResetUserId(item.userId);
+                              }}
+                              aria-label={`Đặt lại mật khẩu cho ${item.student.fullName}`}
+                              className="inline-flex min-h-[44px] cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-[#D5DDE8] bg-white px-3 py-2 text-xs font-medium text-[#18181B] hover:bg-[#F1F5F9] disabled:opacity-60"
+                            >
+                              <KeyRound className="h-3.5 w-3.5 shrink-0 text-[#52525B]" />
+                              <span>Đặt lại mật khẩu</span>
+                            </button>
+                          )}
+                        </div>
+                      </article>
                     );
                   })}
-                </tbody>
-              </table>
+                </div>
+
+                {/* Desktop Table (>= sm) */}
+                <div className="hidden overflow-x-auto sm:block">
+                  <table className="w-full min-w-[680px] text-left text-sm">
+                    <thead className="border-b border-[#E2E8F0] bg-[#F8FAFC] text-[11px] font-semibold uppercase tracking-[0.04em] text-[#475569]">
+                      <tr>
+                        <th className="whitespace-nowrap px-3 py-3">Học sinh</th>
+                        <th className="whitespace-nowrap px-3 py-3">Số điện thoại</th>
+                        <th className="whitespace-nowrap px-3 py-3">Trường / Lớp</th>
+                        <th className="whitespace-nowrap px-3 py-3">Trạng thái</th>
+                        <th className="hidden whitespace-nowrap px-3 py-3 2xl:table-cell">Ngày tham gia</th>
+                        <th className="whitespace-nowrap px-3 py-3 text-right">Thao tác</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#E2E8F0]">
+                      {pagination.items.map((item) => {
+                        const isConfirmingReset =
+                          confirmResetUserId === item.userId;
+                        const isConfirmingSuspend =
+                          confirmSuspendEnrollmentId === item.id;
+                        const isEditingManualAccess =
+                          manualAccessEnrollmentId === item.id;
+                        const hasActiveManualAccess =
+                          item.manualAccessUntil !== null &&
+                          new Date(item.manualAccessUntil).getTime() >= Date.now();
+                        const rowBusy =
+                          busyKey === `approve-${item.id}` ||
+                          busyKey === `status-${item.id}` ||
+                          busyKey === `reset-${item.userId}` ||
+                          busyKey === `manual-${item.id}` ||
+                          busyKey === `parent-${item.id}`;
+                        const isEditingParentPhone =
+                          editingParentPhoneId === item.id;
+
+                        return (
+                          <Fragment key={item.id}>
+                          <tr
+                            className={`transition-colors ${
+                              isEditingManualAccess
+                                ? "bg-[#F8FAFC]"
+                                : "hover:bg-[#F8FAFC]"
+                            }`}
+                          >
+                            <td className="px-3 py-3 align-top font-medium text-[#0F172A]">
+                              <div className="whitespace-nowrap">{item.student.fullName}</div>
+                              {item.student.mustChangePassword && (
+                                <span className="text-xs font-normal text-[#B45309]">
+                                  Cần đổi mật khẩu khi đăng nhập
+                                </span>
+                              )}
+                            </td>
+                            <td className="px-3 py-3 align-top text-[#0F172A]">
+                              <div className="font-sans tabular-nums">
+                                {item.student.phone ?? "Chưa cập nhật"}
+                              </div>
+                              {isEditingParentPhone ? (
+                                <div className="mt-1.5 flex items-center gap-1.5">
+                                  <input
+                                    type="tel"
+                                    maxLength={20}
+                                    value={parentPhoneDraft}
+                                    onChange={(e) =>
+                                      setParentPhoneDraft(e.target.value)
+                                    }
+                                    placeholder="SĐT phụ huynh"
+                                    className="min-h-[44px] w-32 rounded border border-[#D5DDE8] bg-white px-2 font-sans tabular-nums text-xs text-[#18181B] sm:min-h-[36px]"
+                                  />
+                                  <button
+                                    type="button"
+                                    disabled={rowBusy}
+                                    onClick={() =>
+                                      void handleSaveParentPhone(item.id)
+                                    }
+                                    className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded bg-[#1D4ED8] px-3 text-xs font-medium text-white hover:bg-[#1E40AF] disabled:opacity-50 sm:min-h-[36px] sm:min-w-0 sm:px-2.5"
+                                  >
+                                    Lưu
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setEditingParentPhoneId(null)}
+                                    className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded px-2.5 text-xs text-[#52525B] hover:bg-[#F1F5F9] sm:min-h-[36px] sm:min-w-0 sm:px-2"
+                                  >
+                                    Hủy
+                                  </button>
+                                </div>
+                              ) : (
+                                <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-[#52525B]">
+                                  {item.student.parentPhone ? (
+                                    <span className="inline-flex items-center gap-1 whitespace-nowrap font-sans tabular-nums text-[#047857]">
+                                      <Phone className="h-3 w-3 shrink-0" />
+                                      <span>PH: {item.student.parentPhone}</span>
+                                    </span>
+                                  ) : null}
+                                  <button
+                                    type="button"
+                                    disabled={rowBusy}
+                                    onClick={() => {
+                                      setParentPhoneDraft(
+                                        item.student.parentPhone ?? ""
+                                      );
+                                      setEditingParentPhoneId(item.id);
+                                    }}
+                                    className="inline-flex min-h-[44px] items-center whitespace-nowrap text-xs font-medium text-[#1D4ED8] hover:underline sm:min-h-0"
+                                  >
+                                    {item.student.parentPhone
+                                      ? "Sửa SĐT PH"
+                                      : "+ SĐT PH riêng"}
+                                  </button>
+                                </div>
+                              )}
+                            </td>
+                            <td className="px-3 py-3 align-top text-[#475569]">
+                              <div className="whitespace-nowrap">{item.student.schoolGrade ?? "Chưa ghi chú"}</div>
+                              <div className="mt-0.5 whitespace-nowrap font-sans text-xs text-[#475569] tabular-nums 2xl:hidden">
+                                Tham gia: {formatShortViDate(item.joinedAt)}
+                              </div>
+                            </td>
+                            <td className="px-3 py-3 align-top">
+                              <div className="flex flex-col items-start gap-1">
+                                <span
+                                  className={`inline-flex items-center whitespace-nowrap rounded-md border px-2 py-0.5 text-xs font-medium ${
+                                    STATUS_BADGE_MAP[item.status]
+                                  }`}
+                                >
+                                  {STATUS_LABELS[item.status]}
+                                </span>
+                                {hasActiveManualAccess && item.manualAccessUntil && (
+                                  <span className="inline-flex items-center gap-1 whitespace-nowrap rounded border border-[#BFDBFE] bg-[#EFF6FF] px-1.5 py-0.5 font-sans text-xs font-medium text-[#1D4ED8] tabular-nums">
+                                    <Clock className="h-3 w-3 shrink-0" />
+                                    Mở tạm tới{" "}
+                                    {formatShortViDate(item.manualAccessUntil)}
+                                  </span>
+                                )}
+                              </div>
+                            </td>
+                            <td className="hidden font-sans tabular-nums whitespace-nowrap px-3 py-3 align-top text-xs text-[#475569] 2xl:table-cell">
+                              {formatShortViDate(item.joinedAt)}
+                            </td>
+                            <td className="px-3 py-3 align-top">
+                              <div className="flex flex-nowrap items-center justify-end gap-1.5">
+                                {item.status === EnrollmentStatus.PENDING && (
+                                  <button
+                                    type="button"
+                                    disabled={rowBusy}
+                                    onClick={() =>
+                                      handleApproveEnrollments([item.id])
+                                    }
+                                    className="inline-flex min-h-[44px] sm:min-h-[36px] shrink-0 cursor-pointer items-center whitespace-nowrap rounded-md bg-[#1D4ED8] px-2.5 py-1 text-xs font-medium text-white hover:bg-[#1E40AF] disabled:opacity-60"
+                                  >
+                                    Duyệt
+                                  </button>
+                                )}
+
+                                {item.status !== EnrollmentStatus.SUSPENDED ? (
+                                  isConfirmingSuspend ? (
+                                    <div className="inline-flex items-center gap-2 rounded-md border border-[#FECACA] bg-[#FEF2F2] px-2 py-1">
+                                      <span className="text-xs font-medium text-[#B91C1C]">
+                                        Tạm khóa?
+                                      </span>
+                                      <button
+                                        type="button"
+                                        disabled={rowBusy}
+                                        onClick={() => {
+                                          setConfirmSuspendEnrollmentId(null);
+                                          void handleUpdateEnrollmentStatus(
+                                            item.id,
+                                            EnrollmentStatus.SUSPENDED
+                                          );
+                                        }}
+                                        className="min-h-[44px] sm:min-h-[36px] cursor-pointer rounded bg-[#B91C1C] px-2.5 py-1 text-xs font-medium text-white hover:bg-[#991B1B] disabled:opacity-60"
+                                      >
+                                        Xác nhận
+                                      </button>
+                                      <button
+                                        type="button"
+                                        disabled={rowBusy}
+                                        onClick={() =>
+                                          setConfirmSuspendEnrollmentId(null)
+                                        }
+                                        className="min-h-[44px] sm:min-h-[36px] cursor-pointer rounded px-2 py-1 text-xs font-medium text-[#52525B] hover:text-[#18181B]"
+                                      >
+                                        Hủy
+                                      </button>
+                                    </div>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      disabled={rowBusy}
+                                      onClick={() => {
+                                        setConfirmResetUserId(null);
+                                        setConfirmSuspendEnrollmentId(item.id);
+                                      }}
+                                      className="inline-flex min-h-[44px] sm:min-h-[36px] shrink-0 cursor-pointer items-center whitespace-nowrap rounded-md border border-[#D5DDE8] bg-white px-2.5 py-1 text-xs font-medium text-[#B91C1C] hover:bg-[#FEF2F2] disabled:opacity-60"
+                                    >
+                                      Tạm khóa
+                                    </button>
+                                  )
+                                ) : (
+                                  <button
+                                    type="button"
+                                    disabled={rowBusy}
+                                    onClick={() =>
+                                      handleUpdateEnrollmentStatus(
+                                        item.id,
+                                        EnrollmentStatus.ACTIVE
+                                      )
+                                    }
+                                    className="inline-flex min-h-[44px] sm:min-h-[36px] shrink-0 cursor-pointer items-center whitespace-nowrap rounded-md border border-[#D5DDE8] bg-white px-2.5 py-1 text-xs font-medium text-[#047857] hover:bg-[#ECFDF5] disabled:opacity-60"
+                                  >
+                                    Mở khóa
+                                  </button>
+                                )}
+
+                                {activeGroup.billingMode !== BillingMode.FREE &&
+                                  item.status === EnrollmentStatus.ACTIVE && (
+                                    <button
+                                      type="button"
+                                      disabled={rowBusy}
+                                      onClick={() => {
+                                        if (isEditingManualAccess) {
+                                          setManualAccessEnrollmentId(null);
+                                          return;
+                                        }
+                                        const defaultDate = item.manualAccessUntil
+                                          ? formatIsoToVnDateInput(
+                                              item.manualAccessUntil,
+                                              7
+                                            )
+                                          : getVnDateInputValue(7);
+                                        setManualAccessDateInput(defaultDate);
+                                        setManualAccessEnrollmentId(item.id);
+                                      }}
+                                      className={`inline-flex min-h-[44px] shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-md border px-2.5 py-1 text-xs font-medium disabled:opacity-60 sm:min-h-[34px] ${
+                                        isEditingManualAccess
+                                          ? "border-[#1D4ED8] bg-[#1D4ED8] text-white"
+                                          : "border-[#BFDBFE] bg-[#EFF6FF] text-[#1D4ED8] hover:bg-[#DBEAFE]"
+                                      }`}
+                                    >
+                                      <Clock className="h-3.5 w-3.5 shrink-0" />
+                                      <span>
+                                        {hasActiveManualAccess
+                                          ? "Gia hạn tạm"
+                                          : "Mở tạm"}
+                                      </span>
+                                    </button>
+                                  )}
+
+                                {isConfirmingReset ? (
+                                  <div className="inline-flex items-center gap-2 rounded-md border border-[#FDE68A] bg-[#FFFBEB] px-2 py-1">
+                                    <span className="text-xs font-medium text-[#B45309]">
+                                      Về 123456?
+                                    </span>
+                                    <button
+                                      type="button"
+                                      disabled={rowBusy}
+                                      onClick={() =>
+                                        handleConfirmResetPassword(item.userId)
+                                      }
+                                      className="min-h-[44px] sm:min-h-[36px] cursor-pointer rounded bg-[#1D4ED8] px-2.5 py-1 text-xs font-medium text-white hover:bg-[#1E40AF]"
+                                    >
+                                      Xác nhận
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setConfirmResetUserId(null)}
+                                      className="min-h-[44px] sm:min-h-[36px] cursor-pointer rounded px-2 py-1 text-xs font-medium text-[#52525B] hover:text-[#18181B]"
+                                    >
+                                      Hủy
+                                    </button>
+                                  </div>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    disabled={rowBusy}
+                                    onClick={() => {
+                                      setConfirmSuspendEnrollmentId(null);
+                                      setConfirmResetUserId(item.userId);
+                                    }}
+                                    aria-label={`Đặt lại mật khẩu cho ${item.student.fullName}`}
+                                    className="inline-flex min-h-[44px] sm:min-h-[34px] shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-md border border-[#D5DDE8] bg-white px-2.5 py-1 text-xs font-medium text-[#18181B] hover:bg-[#F1F5F9] disabled:opacity-60"
+                                  >
+                                    <KeyRound className="h-3.5 w-3.5 shrink-0 text-[#52525B]" />
+                                    <span>Đặt lại MK</span>
+                                  </button>
+                                )}
+                                </div>
+                              {isEditingManualAccess && (
+                                <div className="mt-2 ml-auto w-full max-w-[336px] space-y-1.5 rounded-lg border border-[#BFDBFE] bg-[#EFF6FF] p-2.5 text-left">
+                                  <div className="text-[11px] font-semibold text-[#1E3A8A]">
+                                    Mở tạm tới hết ngày:
+                                  </div>
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    <input
+                                      type="date"
+                                      aria-label="Ngày hết hạn mở tạm"
+                                      value={manualAccessDateInput}
+                                      onChange={(e) =>
+                                        setManualAccessDateInput(e.target.value)
+                                      }
+                                      className="wdh-input min-h-[44px] min-w-[130px] flex-1 rounded-md px-2 py-1 font-sans text-xs tabular-nums sm:min-h-[34px]"
+                                    />
+                                    <button
+                                      type="button"
+                                      disabled={rowBusy || !manualAccessDateInput}
+                                      onClick={() => {
+                                        const iso = parseVnDateInputToEndOfDayIso(
+                                          manualAccessDateInput
+                                        );
+                                        if (!iso) {
+                                          setErrorMessage(
+                                            "Ngày hết hạn mở tạm không hợp lệ."
+                                          );
+                                          return;
+                                        }
+                                        void handleSaveManualAccess(item.id, iso);
+                                      }}
+                                      className="min-h-[44px] shrink-0 cursor-pointer rounded-md bg-[#1D4ED8] px-2.5 py-1 text-xs font-semibold text-white hover:bg-[#1E40AF] disabled:opacity-50 sm:min-h-[34px]"
+                                    >
+                                      Lưu
+                                    </button>
+                                    {hasActiveManualAccess && (
+                                      <button
+                                        type="button"
+                                        disabled={rowBusy}
+                                        onClick={() =>
+                                          void handleSaveManualAccess(item.id, null)
+                                        }
+                                        className="min-h-[44px] shrink-0 cursor-pointer rounded-md border border-[#FECACA] bg-white px-2.5 py-1 text-xs font-medium text-[#B91C1C] hover:bg-[#FEF2F2] sm:min-h-[34px]"
+                                      >
+                                        Gỡ
+                                      </button>
+                                    )}
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setManualAccessEnrollmentId(null)
+                                      }
+                                      className="min-h-[44px] shrink-0 cursor-pointer rounded-md border border-[#CBD5E1] bg-white px-2.5 py-1 text-xs font-medium text-[#475569] hover:bg-[#F8FAFC] sm:min-h-[34px]"
+                                    >
+                                      Hủy
+                                    </button>
+                                  </div>
+                                </div>
+                              )}
+                            </td>
+                          </tr>
+                          </Fragment>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </>
             )}
           </div>
 
           {!loadingRoster && pagination.totalItems > 0 && (
-            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#E4E3DD] bg-[#F8F7F4]/60 px-5 py-3 text-xs text-[#52525B]">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#D5DDE8] bg-[#F8FAFC]/60 px-5 py-3 text-xs text-[#52525B]">
               <p className="tabular-nums">
                 Hiển thị {pagination.startIndex + 1}–{pagination.endIndex} /{" "}
                 {pagination.totalItems} học sinh
@@ -2058,7 +2456,7 @@ export function ClassRosterPanel({
                     onClick={() =>
                       setCurrentPage((p) => Math.max(1, p - 1))
                     }
-                    className="inline-flex min-h-[44px] sm:min-h-[34px] cursor-pointer items-center gap-1 rounded-md border border-[#E4E3DD] bg-white px-2.5 py-1 font-medium text-[#18181B] hover:bg-[#F2F0EA] disabled:cursor-not-allowed disabled:opacity-45"
+                    className="inline-flex min-h-[44px] sm:min-h-[34px] cursor-pointer items-center gap-1 rounded-md border border-[#D5DDE8] bg-white px-2.5 py-1 font-medium text-[#18181B] hover:bg-[#F1F5F9] disabled:cursor-not-allowed disabled:opacity-45"
                   >
                     <ChevronLeft className="h-3.5 w-3.5" />
                     <span>Trang trước</span>
@@ -2074,7 +2472,7 @@ export function ClassRosterPanel({
                         Math.min(pagination.totalPages, p + 1)
                       )
                     }
-                    className="inline-flex min-h-[44px] sm:min-h-[34px] cursor-pointer items-center gap-1 rounded-md border border-[#E4E3DD] bg-white px-2.5 py-1 font-medium text-[#18181B] hover:bg-[#F2F0EA] disabled:cursor-not-allowed disabled:opacity-45"
+                    className="inline-flex min-h-[44px] sm:min-h-[34px] cursor-pointer items-center gap-1 rounded-md border border-[#D5DDE8] bg-white px-2.5 py-1 font-medium text-[#18181B] hover:bg-[#F1F5F9] disabled:cursor-not-allowed disabled:opacity-45"
                   >
                     <span>Trang sau</span>
                     <ChevronRight className="h-3.5 w-3.5" />

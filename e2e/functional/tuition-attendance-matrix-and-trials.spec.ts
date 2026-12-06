@@ -446,7 +446,7 @@ test.describe("Spec 3: Tuition Paywall/VietQR, Attendance/Zalo, Progress Matrix/
       );
       expect(uploadedReceiptWebp).toBeTruthy();
 
-      // Teacher sees PENDING_REVIEW and 1-click approves (`Duyệt ✓`)
+      // Teacher sees PENDING_REVIEW and 1-click approves (`Duyệt`)
       await teacherPage.reload({ waitUntil: "networkidle" });
       await teacherPage
         .locator("#tuition-class-filter")
@@ -462,7 +462,9 @@ test.describe("Spec 3: Tuition Paywall/VietQR, Attendance/Zalo, Progress Matrix/
             res.request().method() === "PATCH" &&
             res.ok()
         ),
-        pendingInvoiceCard.getByRole("button", { name: /Duyệt ✓/ }).click(),
+        pendingInvoiceCard
+          .getByRole("button", { name: "Duyệt", exact: true })
+          .click(),
       ]);
       await expect(teacherPage.locator("body")).toContainText(
         "Đã xác nhận thanh toán học phí (mở khóa học liệu tự động)."

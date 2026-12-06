@@ -1,12 +1,17 @@
 @import "tailwindcss";
 
 :root {
-  --canvas: #F8F7F4;
+  --canvas: #EEF2F7;
   --surface: #FFFFFF;
-  --rail: #F2F0EA;
-  --border: #E4E3DD;
-  --ink: #18181B;
-  --ink-muted: #52525B;
+  --surface-subtle: #F8FAFC;
+  --surface-tray: #E5EBF3;
+  --rail: #FFFFFF;
+  --border: #D5DDE8;
+  --border-strong: #B8C5D6;
+  --border-input: #C2CDD9;
+  --ink: #0F172A;
+  --ink-muted: #475569;
+  --ink-subtle: #475569;
   --accent: #1D4ED8;
   --accent-hover: #1E40AF;
   --accent-tint: #EFF6FF;
@@ -19,12 +24,12 @@
 
 ::selection {
   background-color: #DBEAFE;
-  color: #18181B;
+  color: #0F172A;
 }
 
 body {
   caret-color: #1D4ED8;
-  scrollbar-color: #D4D3CC #F8F7F4;
+  scrollbar-color: #C2CDD9 #EEF2F7;
 }
 
 :focus-visible {
@@ -36,22 +41,249 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+@layer components {
+  .wdh-card {
+    border-radius: 0.75rem;
+    border: 1px solid #D5DDE8;
+    background-color: #FFFFFF;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
+  }
+
+  .wdh-panel-head {
+    border-bottom: 1px solid #E2E8F0;
+    background-color: #F8FAFC;
+    padding: 0.875rem 1.25rem;
+  }
+
+  .wdh-tabs {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.375rem;
+    padding: 0.375rem;
+    border-radius: 0.75rem;
+    background-color: #E5EBF3;
+    box-shadow: none;
+    overflow: visible;
+  }
+
+  .wdh-tab {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.375rem;
+    width: 100%;
+    min-width: 0;
+    min-height: 44px;
+    padding: 0.5rem 0.625rem;
+    border-radius: 0.5rem;
+    border-bottom: 0;
+    text-align: center;
+    white-space: normal;
+    line-height: 1.25;
+    cursor: pointer;
+    font-size: 0.75rem;
+    font-weight: 500;
+    color: #475569;
+    transition: color 150ms ease, background-color 150ms ease, box-shadow 150ms ease, border-color 150ms ease;
+  }
+
+  .wdh-tab:hover {
+    color: #0F172A;
+  }
+
+  .wdh-tab[aria-selected="true"],
+  .wdh-tab[aria-pressed="true"],
+  .wdh-tab[data-active="true"] {
+    background-color: #FFFFFF;
+    font-weight: 600;
+    color: #1D4ED8;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08), inset 0 0 0 1px #BFDBFE;
+  }
+
+  @media (min-width: 768px) {
+    .wdh-tabs {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.25rem;
+      padding: 0;
+      border-radius: 0;
+      background-color: transparent;
+      box-shadow: inset 0 -1px 0 #D5DDE8;
+    }
+
+    .wdh-tab {
+      width: auto;
+      flex-shrink: 0;
+      justify-content: flex-start;
+      gap: 0.5rem;
+      text-align: left;
+      white-space: nowrap;
+      min-height: 42px;
+      padding: 0.625rem 0.75rem;
+      border-radius: 0;
+      border-bottom: 2px solid transparent;
+      font-size: 0.8125rem;
+    }
+
+    .wdh-tab[aria-selected="true"],
+    .wdh-tab[aria-pressed="true"],
+    .wdh-tab[data-active="true"] {
+      background-color: transparent;
+      border-bottom-color: #1D4ED8;
+      box-shadow: none;
+    }
+  }
+
+  @media (min-width: 1280px) {
+    .wdh-tab {
+      padding: 0.625rem 0.9rem;
+      font-size: 0.875rem;
+    }
+  }
+
+  .wdh-seg-tray {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.125rem;
+    border-radius: 0.5rem;
+    background-color: #E5EBF3;
+    padding: 0.25rem;
+  }
+
+  .wdh-input {
+    border-radius: 0.5rem;
+    border: 1px solid #C2CDD9;
+    background-color: #FFFFFF;
+    color: #0F172A;
+    transition: border-color 150ms ease, box-shadow 150ms ease;
+  }
+
+  .wdh-input:hover:not(:disabled) {
+    border-color: #94A3B8;
+  }
+
+  .wdh-input:focus {
+    border-color: #1D4ED8;
+    box-shadow: 0 0 0 3px rgba(29, 78, 216, 0.12);
+    outline: none;
+  }
+
+  .wdh-modal-backdrop {
+    background-color: rgba(15, 23, 42, 0.55);
+    backdrop-filter: blur(2px);
+  }
+
+  .wdh-modal-shell {
+    border-radius: 1rem;
+    border: 1px solid #CBD5E1;
+    background-color: #FFFFFF;
+    box-shadow: 0 24px 60px -15px rgba(15, 23, 42, 0.28);
+  }
+
+  .wdh-select-shell {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
+  }
+
+  .wdh-select-overlay {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    opacity: 0;
+    cursor: pointer;
+    color-scheme: light;
+    background-color: #FFFFFF;
+    color: #0F172A;
+    font: inherit;
+    appearance: none;
+    -webkit-appearance: none;
+    -moz-appearance: none;
+  }
+
+  .wdh-select-overlay option,
+  .wdh-select-overlay optgroup {
+    background-color: #FFFFFF;
+    color: #0F172A;
+  }
+
+  .wdh-select-overlay:disabled {
+    cursor: not-allowed;
+  }
+}
+
+/* Unlayered state & layout guards so Tailwind @layer utilities (e.g. bg-white, border-[#E4E3DD], block)
+   never silently override Select shell flex layout, focus highlight, or disabled surface. */
+[data-select-shell] {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-width: 0;
+  max-width: 100%;
+  border-color: #C2CDD9;
+}
+
+[data-select-shell]:not([data-disabled="true"]):hover {
+  border-color: #94A3B8;
+}
+
+[data-select-shell]:focus-within {
+  border-color: var(--accent, #1D4ED8);
+  box-shadow: 0 0 0 3px rgba(29, 78, 216, 0.12);
+}
+
+[data-select-shell]:has(> select:focus-visible) {
+  outline: 2px solid var(--accent, #1D4ED8);
+  outline-offset: 2px;
+}
+
+[data-select-shell][data-disabled="true"] {
+  cursor: not-allowed;
+  background-color: #F1F5F9;
+  color: #475569;
+  opacity: 0.85;
+}
+
+@media (forced-colors: active) {
+  .wdh-select-overlay {
+    opacity: 1;
+    appearance: auto;
+    -webkit-appearance: auto;
+    -moz-appearance: auto;
+    padding-inline: 0.75rem;
+    color-scheme: auto;
+    background-color: Field;
+    color: FieldText;
+  }
+}
+
 ::-webkit-scrollbar {
   width: 8px;
   height: 8px;
 }
 
 ::-webkit-scrollbar-track {
-  background: #F8F7F4;
+  background: #EEF2F7;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #D4D3CC;
+  background: #C2CDD9;
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #B8B6AE;
+  background: #94A3B8;
 }
 
 @media (prefers-reduced-motion: reduce) {

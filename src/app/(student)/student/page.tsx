@@ -182,56 +182,56 @@ export default async function StudentDashboardPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-xl font-semibold tracking-[-0.02em] text-[#18181B] sm:text-2xl">
+          <h1 className="text-2xl font-bold tracking-[-0.025em] text-[#0F172A]">
             Lớp học của tôi
           </h1>
-          <p className="mt-1 text-sm text-[#52525B]">
-            Nhập mã lớp từ giáo viên để đăng ký hoặc chọn lớp đang học để xem bài giảng và tài liệu.
+          <p className="mt-1 text-sm text-[#475569]">
+            Chọn lớp đang học để xem bài giảng, tài liệu và đề kiểm tra hoặc nhập mã lớp mới từ giáo viên.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Link
             href="/lich-hoc"
-            className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-[#E4E3DD] bg-white px-3.5 py-2 text-sm font-medium text-[#18181B] transition-colors hover:bg-[#F2F0EA] sm:min-h-[38px]"
+            className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-[#CBD5E1] bg-white px-3.5 py-2 text-sm font-semibold text-[#0F172A] shadow-xs transition-colors hover:bg-[#F8FAFC] sm:min-h-[38px]"
           >
             <CalendarClock className="h-4 w-4 text-[#1D4ED8]" />
             <span>Xem thời khóa biểu chung</span>
           </Link>
         </div>
-      </div>
+      </header>
 
       <JoinClassForm />
 
       <section
         aria-labelledby="enrolled-classes-heading"
-        className="overflow-hidden rounded-xl border border-[#E4E3DD] bg-white"
+        className="wdh-card overflow-hidden"
       >
-        <div className="flex items-center justify-between gap-3 border-b border-[#E4E3DD] px-5 py-3.5">
+        <div className="wdh-panel-head flex items-center justify-between gap-3">
           <h2
             id="enrolled-classes-heading"
-            className="text-base font-semibold tracking-[-0.01em] text-[#18181B]"
+            className="text-base font-bold tracking-[-0.01em] text-[#0F172A]"
           >
             Danh sách lớp đã tham gia
           </h2>
-          <span className="tabular-nums text-xs font-medium text-[#52525B]">
+          <span className="tabular-nums rounded-md border border-[#CBD5E1] bg-white px-2.5 py-0.5 text-xs font-semibold text-[#334155]">
             {enrollments.length} lớp
           </span>
         </div>
 
         {enrollments.length === 0 ? (
           <div className="px-5 py-10 text-center">
-            <BookOpen className="mx-auto h-8 w-8 text-[#52525B]" />
-            <p className="mt-3 text-sm font-medium text-[#18181B]">
+            <BookOpen className="mx-auto h-8 w-8 text-[#475569]" />
+            <p className="mt-3 text-sm font-semibold text-[#0F172A]">
               Bạn chưa tham gia lớp học nào.
             </p>
-            <p className="mt-1 text-sm text-[#52525B]">
+            <p className="mt-1 text-sm text-[#475569]">
               Hãy nhập mã lớp do giáo viên cung cấp vào ô phía trên để bắt đầu học.
             </p>
           </div>
         ) : (
-          <div className="divide-y divide-[#E4E3DD]">
+          <div className="divide-y divide-[#E2E8F0]">
             {enrollments.map((item) => {
               const statusUi = ENROLLMENT_STATUS_UI[item.status];
               const canEnterClass =
@@ -261,49 +261,49 @@ export default async function StudentDashboardPage() {
               return (
                 <div
                   key={item.id}
-                  className="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between"
+                  className="flex flex-col gap-3 px-5 py-4 transition-colors hover:bg-[#F8FAFC]/80 sm:flex-row sm:items-center sm:justify-between"
                 >
                   <div className="min-w-0 space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      <h3 className="text-base font-semibold text-[#18181B]">
+                      <h3 className="text-base font-bold text-[#0F172A]">
                         {item.course.title}
                       </h3>
                       <span
-                        className={`inline-flex items-center rounded-md border px-2 py-0.5 text-xs font-medium ${statusUi.badgeClass}`}
+                        className={`inline-flex items-center rounded-md border px-2 py-0.5 text-xs font-semibold ${statusUi.badgeClass}`}
                       >
                         {statusUi.label}
                       </span>
                       {openExamSummary && openExamSummary.openExamCount > 0 && openExamSummary.firstOpenExamHref ? (
                         <Link
                           href={openExamSummary.firstOpenExamHref}
-                          className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md border border-[#A7F3D0] bg-[#ECFDF5] px-2.5 py-1 text-xs font-semibold text-[#047857] transition-colors hover:bg-[#D1FAE5] tabular-nums sm:min-h-0 sm:gap-1 sm:px-2 sm:py-0.5"
+                          className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md border border-[#A7F3D0] bg-[#ECFDF5] px-2.5 py-1 text-xs font-semibold text-[#047857] transition-colors hover:bg-[#D1FAE5] tabular-nums sm:min-h-[26px] sm:gap-1 sm:px-2 sm:py-0.5"
                         >
                           <ClipboardList className="h-3 w-3 shrink-0" />
                           <span>{openExamSummary.openExamCount} đề đang mở</span>
                         </Link>
                       ) : null}
                       {needsTuition && (
-                        <span className="inline-flex items-center gap-1 rounded-md border border-[#FDE68A] bg-[#FFFBEB] px-2 py-0.5 text-xs font-medium text-[#B45309]">
+                        <span className="inline-flex items-center gap-1 rounded-md border border-[#FCD34D] bg-[#FFFBEB] px-2 py-0.5 text-xs font-semibold text-[#B45309]">
                           <Wallet className="h-3 w-3" />
                           <span>Cần hoàn tất học phí</span>
                         </span>
                       )}
                       {inGracePeriod && (
-                        <span className="inline-flex items-center gap-1 rounded-md border border-[#BFDBFE] bg-[#EFF6FF] px-2 py-0.5 text-xs font-medium text-[#1D4ED8]">
+                        <span className="inline-flex items-center gap-1 rounded-md border border-[#BFDBFE] bg-[#EFF6FF] px-2 py-0.5 text-xs font-semibold text-[#1D4ED8]">
                           <Wallet className="h-3 w-3" />
                           <span>Có kỳ học phí mới</span>
                         </span>
                       )}
                     </div>
 
-                    <p className="tabular-nums text-sm text-[#52525B]">
-                      <span>{item.classGroup.name}</span>
+                    <p className="tabular-nums text-sm text-[#475569]">
+                      <span className="font-medium text-[#334155]">{item.classGroup.name}</span>
                       {item.course.gradeLevel ? (
                         <span> · {item.course.gradeLevel}</span>
                       ) : null}
                       <span>
                         {" · Mã lớp "}
-                        <span className="font-mono text-xs text-[#18181B]">
+                        <span className="font-mono text-xs font-semibold text-[#0F172A]">
                           {item.classGroup.joinCode}
                         </span>
                       </span>
@@ -318,10 +318,10 @@ export default async function StudentDashboardPage() {
                     )}
 
                     {blockedReason && (
-                      <p className="text-xs text-[#52525B]">{blockedReason}</p>
+                      <p className="text-xs text-[#475569]">{blockedReason}</p>
                     )}
                     {needsTuition && !blockedReason && (
-                      <p className="text-xs text-[#B45309]">
+                      <p className="text-xs font-medium text-[#B45309]">
                         Bạn vẫn có thể xem các bài Học thử miễn phí. Đóng học phí để mở khóa toàn bộ tài liệu &amp; đề thi.
                       </p>
                     )}
@@ -333,9 +333,9 @@ export default async function StudentDashboardPage() {
                         href={zaloGroupUrl}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 rounded-lg border border-[#BFDBFE] bg-[#EFF6FF] px-3.5 py-2 text-sm font-medium text-[#1D4ED8] transition-colors hover:bg-[#DBEAFE] sm:min-h-[36px]"
+                        className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 rounded-lg border border-[#CBD5E1] bg-white px-3.5 py-2 text-xs font-semibold text-[#334155] transition-colors hover:bg-[#F8FAFC] sm:min-h-[38px]"
                       >
-                        <MessageCircle className="h-4 w-4 shrink-0" />
+                        <MessageCircle className="h-4 w-4 shrink-0 text-[#1D4ED8]" />
                         <span>Nhóm Zalo lớp</span>
                       </a>
                     ) : null}
@@ -343,7 +343,7 @@ export default async function StudentDashboardPage() {
                     {(needsTuition || inGracePeriod) && (
                       <Link
                         href="/student/tuition"
-                        className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 rounded-lg border border-[#FDE68A] bg-[#FFFBEB] px-3.5 py-2 text-sm font-semibold text-[#B45309] transition-colors hover:bg-[#FEF3C7] sm:min-h-[36px]"
+                        className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 rounded-lg border border-[#FCD34D] bg-[#FFFBEB] px-3.5 py-2 text-xs font-semibold text-[#B45309] transition-colors hover:bg-[#FEF3C7] sm:min-h-[38px]"
                       >
                         <Wallet className="h-4 w-4" />
                         <span>Đóng học phí</span>
@@ -353,7 +353,7 @@ export default async function StudentDashboardPage() {
                     {canEnterClass ? (
                       <Link
                         href={`/student/classes/${item.classGroupId}`}
-                        className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-2 rounded-lg bg-[#1D4ED8] px-4 py-2 text-sm font-medium text-white transition-colors duration-150 hover:bg-[#1E40AF] sm:min-h-[36px]"
+                        className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-2 rounded-lg bg-[#1D4ED8] px-4 py-2 text-sm font-semibold text-white shadow-xs transition-colors duration-150 hover:bg-[#1E40AF] sm:min-h-[38px]"
                       >
                         <span>{needsTuition ? "Xem học thử" : "Vào học"}</span>
                         <ArrowRight className="h-4 w-4" />

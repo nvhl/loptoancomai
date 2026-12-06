@@ -1109,36 +1109,37 @@ export function BrandingAdminWorkspace({
 
   return (
     <div className="space-y-6 pb-16">
-      {/* Header */}
-      <div className="flex flex-col gap-4 rounded-2xl border border-[#E4E3DD] bg-white p-5 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="text-xl font-bold text-[#18181B]">
+      {/* Page Header sitting cleanly on canvas */}
+      <header className="flex flex-col gap-4 xl:flex-row xl:items-end xl:justify-between">
+        <div className="min-w-0">
+          <h1 className="text-2xl font-bold tracking-[-0.025em] text-[#0F172A]">
             Thương hiệu &amp; Trang chủ Công khai
           </h1>
-          <p className="mt-1 text-sm text-[#52525B]">
+          <p className="mt-1 text-sm text-[#475569]">
             Tùy chỉnh hồ sơ giáo viên, lịch tuyển sinh, Bảng vàng và kênh liên hệ phụ huynh.
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex shrink-0 flex-wrap items-center gap-2.5">
           {isDirty && (
-            <span className="rounded-lg border border-[#FDE68A] bg-[#FFFBEB] px-2.5 py-1 text-xs font-medium text-[#B45309]">
-              Chưa lưu thay đổi
+            <span className="inline-flex items-center gap-1.5 rounded-lg border border-[#FCD34D] bg-[#FFFBEB] px-2.5 py-1 text-xs font-semibold text-[#B45309]">
+              <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#D97706]" aria-hidden="true" />
+              <span>Chưa lưu thay đổi</span>
             </span>
           )}
           <a
             href="/"
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-[#E4E3DD] bg-[#F8F7F4] px-4 py-2 text-sm font-medium text-[#18181B] transition hover:bg-[#F2F0EA]"
+            className="inline-flex min-h-[44px] shrink-0 items-center gap-2 whitespace-nowrap rounded-lg border border-[#CBD5E1] bg-white px-4 py-2 text-sm font-semibold text-[#0F172A] shadow-xs transition hover:bg-[#F8FAFC] sm:min-h-[40px]"
           >
-            <ExternalLink className="h-4 w-4 text-[#52525B]" />
+            <ExternalLink className="h-4 w-4 shrink-0 text-[#475569]" />
             Xem trang chủ
           </a>
           <button
             type="button"
             onClick={handleSaveSettings}
             disabled={saving}
-            className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-[#1D4ED8] px-5 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-[#1E40AF] disabled:opacity-60"
+            className="inline-flex min-h-[44px] shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap rounded-lg bg-[#1D4ED8] px-5 py-2 text-sm font-semibold text-white shadow-xs transition hover:bg-[#1E40AF] disabled:opacity-60 sm:min-h-[40px]"
           >
             {saving ? (
               <Loader2 className="h-4 w-4 animate-spin" />
@@ -1148,7 +1149,7 @@ export function BrandingAdminWorkspace({
             Lưu thay đổi
           </button>
         </div>
-      </div>
+      </header>
 
       {feedback && (
         <div
@@ -1163,8 +1164,8 @@ export function BrandingAdminWorkspace({
         </div>
       )}
 
-      {/* Navigation Tabs */}
-      <div className="flex gap-2 overflow-x-auto pb-1">
+      {/* Unified underline Navigation Tabs */}
+      <nav className="wdh-tabs" aria-label="Cấu hình thương hiệu">
         {tabs.map((tab) => {
           const Icon = tab.icon;
           const active = activeTab === tab.id;
@@ -1172,373 +1173,382 @@ export function BrandingAdminWorkspace({
             <button
               key={tab.id}
               type="button"
+              aria-pressed={active}
+              data-active={active ? "true" : undefined}
               onClick={() => setActiveTab(tab.id)}
-              className={`inline-flex min-h-[44px] shrink-0 items-center gap-2 rounded-xl border px-4 py-2 text-sm font-medium transition ${
-                active
-                  ? "border-[#1D4ED8] bg-[#EFF6FF] text-[#1D4ED8]"
-                  : "border-[#E4E3DD] bg-white text-[#52525B] hover:bg-[#F8F7F4]"
-              }`}
+              className="wdh-tab"
             >
-              <Icon className="h-4 w-4" />
-              {tab.label}
+              <Icon className="h-4 w-4 shrink-0" />
+              <span>{tab.label}</span>
             </button>
           );
         })}
-      </div>
+      </nav>
 
       {/* TAB 1: PROFILE & CONTACT */}
       {activeTab === "profile" && (
-        <div className="grid gap-6 lg:grid-cols-2">
-          <section className="space-y-4 rounded-2xl border border-[#E4E3DD] bg-white p-5">
-            <h2 className="text-base font-semibold text-[#18181B]">
-              Nhận diện &amp; Giới thiệu Giáo viên
-            </h2>
-
-            <div className="space-y-1.5">
-              <label
-                htmlFor="branding-brand-name"
-                className="text-xs font-medium text-[#52525B]"
-              >
-                Tên lớp / Thương hiệu hiển thị *
-              </label>
-              <input
-                id="branding-brand-name"
-                type="text"
-                value={brandName}
-                onChange={(e) => setBrandName(e.target.value)}
-                maxLength={120}
-                className="min-h-[44px] w-full rounded-xl border border-[#E4E3DD] bg-[#F8F7F4] px-3.5 text-sm text-[#18181B] focus:border-[#1D4ED8] focus:bg-white focus:outline-none"
-                placeholder="VD: Lớp Toán Cô Mai"
-              />
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-2">
+          <section className="wdh-card min-w-0 overflow-hidden">
+            <div className="wdh-panel-head">
+              <h2 className="flex items-center gap-2 text-base font-bold text-[#0F172A]">
+                <Palette className="h-4 w-4 shrink-0 text-[#1D4ED8]" />
+                <span>Nhận diện &amp; Giới thiệu Giáo viên</span>
+              </h2>
             </div>
 
-            <div className="space-y-1.5">
-              <label
-                htmlFor="branding-teacher-name"
-                className="text-xs font-medium text-[#52525B]"
-              >
-                Tên giáo viên đứng lớp *
-              </label>
-              <input
-                id="branding-teacher-name"
-                type="text"
-                value={teacherName}
-                onChange={(e) => setTeacherName(e.target.value)}
-                maxLength={100}
-                className="min-h-[44px] w-full rounded-xl border border-[#E4E3DD] bg-[#F8F7F4] px-3.5 text-sm text-[#18181B] focus:border-[#1D4ED8] focus:bg-white focus:outline-none"
-                placeholder="VD: ThS. Nguyễn Thị Mai"
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              <label
-                htmlFor="branding-enrollment-banner"
-                className="text-xs font-medium text-[#52525B]"
-              >
-                Thông điệp tuyển sinh nổi bật (Banner đầu trang)
-              </label>
-              <input
-                id="branding-enrollment-banner"
-                type="text"
-                value={enrollmentBanner}
-                onChange={(e) => setEnrollmentBanner(e.target.value)}
-                maxLength={300}
-                className="min-h-[44px] w-full rounded-xl border border-[#E4E3DD] bg-[#F8F7F4] px-3.5 text-sm text-[#18181B] focus:border-[#1D4ED8] focus:bg-white focus:outline-none"
-                placeholder="VD: Tuyển sinh lớp 9 ôn thi vào 10 & lớp 12 luyện đề THPT 2026"
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              <label
-                htmlFor="branding-teacher-bio"
-                className="text-xs font-medium text-[#52525B]"
-              >
-                Giới thiệu phương pháp dạy &amp; thành tích giáo viên
-              </label>
-              <textarea
-                id="branding-teacher-bio"
-                rows={4}
-                value={teacherBio}
-                onChange={(e) => setTeacherBio(e.target.value)}
-                maxLength={1500}
-                className="w-full rounded-xl border border-[#E4E3DD] bg-[#F8F7F4] p-3.5 text-sm text-[#18181B] focus:border-[#1D4ED8] focus:bg-white focus:outline-none"
-                placeholder="Chia sẻ kinh nghiệm giảng dạy, định hướng học tập, cam kết đầu ra..."
-              />
-            </div>
-
-            <div className="space-y-2">
-              <label
-                htmlFor="branding-primary-color"
-                className="text-xs font-medium text-[#52525B]"
-              >
-                Màu chủ đạo thương hiệu
-              </label>
-              <div className="flex flex-wrap items-center gap-2">
-                {COLOR_SWATCHES.map((hex) => (
-                  <button
-                    key={hex}
-                    type="button"
-                    onClick={() => setPrimaryColor(hex)}
-                    className="flex h-9 w-9 items-center justify-center rounded-full border-2 transition"
-                    style={{
-                      backgroundColor: hex,
-                      borderColor:
-                        primaryColor.toUpperCase() === hex ? "#18181B" : "transparent",
-                    }}
-                    aria-label={`Chọn màu ${hex}`}
-                  >
-                    {primaryColor.toUpperCase() === hex && (
-                      <Check className="h-4 w-4 text-white" />
-                    )}
-                  </button>
-                ))}
+            <div className="space-y-4 p-5">
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="branding-brand-name"
+                  className="text-xs font-semibold text-[#334155]"
+                >
+                  Tên lớp / Thương hiệu hiển thị *
+                </label>
                 <input
-                  id="branding-primary-color"
+                  id="branding-brand-name"
                   type="text"
-                  value={primaryColor}
-                  onChange={(e) => setPrimaryColor(e.target.value)}
-                  maxLength={7}
-                  placeholder="#1D4ED8"
-                  aria-label="Mã màu chủ đạo thương hiệu (Hex)"
-                  className="min-h-[44px] w-28 rounded-xl border border-[#E4E3DD] bg-[#F8F7F4] px-3 font-mono text-sm text-[#18181B]"
+                  value={brandName}
+                  onChange={(e) => setBrandName(e.target.value)}
+                  maxLength={120}
+                  className="wdh-input min-h-[44px] w-full px-3.5 text-sm sm:min-h-[40px]"
+                  placeholder="VD: Lớp Toán Cô Mai"
                 />
               </div>
-              {!primaryColorContrastOk && (
-                <p className="text-xs font-medium text-[#B45309]">
-                  Màu này quá sáng so với chữ trắng (tối thiểu 4.5:1). Vui lòng chọn màu đậm hơn.
-                </p>
-              )}
-            </div>
 
-            {/* Image Uploads */}
-            <div className="grid gap-4 pt-2 sm:grid-cols-2">
-              <div className="rounded-xl border border-[#E4E3DD] bg-[#F8F7F4] p-3.5">
-                <p className="text-xs font-semibold text-[#18181B]">
-                  Ảnh chân dung Giáo viên
-                </p>
-                {teacherAvatarPreview && (
-                  <img
-                    src={teacherAvatarPreview}
-                    alt="Chân dung giáo viên"
-                    className="mt-2 h-24 w-24 rounded-xl border border-[#E4E3DD] object-cover"
-                  />
-                )}
-                <div className="mt-3 flex flex-wrap items-center gap-2">
-                  <label className="inline-flex min-h-[44px] sm:min-h-[40px] cursor-pointer items-center gap-2 rounded-lg border border-[#E4E3DD] bg-white px-3 text-xs font-medium text-[#18181B] hover:bg-[#F2F0EA]">
-                    {uploadingSlot === "avatar" ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    ) : (
-                      <Upload className="h-3.5 w-3.5" />
-                    )}
-                    Tải ảnh chân dung
-                    <input
-                      type="file"
-                      accept="image/png,image/jpeg,image/webp"
-                      className="hidden"
-                      onChange={(e) => {
-                        const file = e.target.files?.[0] ?? null;
-                        e.currentTarget.value = "";
-                        void handleImageSlotUpload("avatar", file);
-                      }}
-                    />
-                  </label>
-                  {(teacherAvatarKey || teacherAvatarPreview) && (
-                    <button
-                      type="button"
-                      onClick={() => handleClearImageSlot("avatar")}
-                      className="inline-flex min-h-[44px] sm:min-h-[40px] cursor-pointer items-center gap-1 rounded-lg border border-[#FECACA] bg-white px-2.5 text-xs font-medium text-[#B91C1C] hover:bg-[#FEF2F2]"
-                    >
-                      <X className="h-3.5 w-3.5" />
-                      Gỡ ảnh
-                    </button>
-                  )}
-                </div>
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="branding-teacher-name"
+                  className="text-xs font-semibold text-[#334155]"
+                >
+                  Tên giáo viên đứng lớp *
+                </label>
+                <input
+                  id="branding-teacher-name"
+                  type="text"
+                  value={teacherName}
+                  onChange={(e) => setTeacherName(e.target.value)}
+                  maxLength={100}
+                  className="wdh-input min-h-[44px] w-full px-3.5 text-sm sm:min-h-[40px]"
+                  placeholder="VD: ThS. Nguyễn Thị Mai"
+                />
               </div>
 
-              <div className="rounded-xl border border-[#E4E3DD] bg-[#F8F7F4] p-3.5">
-                <p className="text-xs font-semibold text-[#18181B]">Logo Lớp học</p>
-                {logoPreview && (
-                  <img
-                    src={logoPreview}
-                    alt="Logo lớp học"
-                    className="mt-2 h-16 w-16 rounded-xl border border-[#E4E3DD] bg-white object-contain p-1"
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="branding-enrollment-banner"
+                  className="text-xs font-semibold text-[#334155]"
+                >
+                  Thông điệp tuyển sinh nổi bật (Banner đầu trang)
+                </label>
+                <input
+                  id="branding-enrollment-banner"
+                  type="text"
+                  value={enrollmentBanner}
+                  onChange={(e) => setEnrollmentBanner(e.target.value)}
+                  maxLength={300}
+                  className="wdh-input min-h-[44px] w-full px-3.5 text-sm sm:min-h-[40px]"
+                  placeholder="VD: Tuyển sinh lớp 12 THPT 2026"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="branding-teacher-bio"
+                  className="text-xs font-semibold text-[#334155]"
+                >
+                  Giới thiệu phương pháp dạy &amp; thành tích giáo viên
+                </label>
+                <textarea
+                  id="branding-teacher-bio"
+                  rows={4}
+                  value={teacherBio}
+                  onChange={(e) => setTeacherBio(e.target.value)}
+                  maxLength={1500}
+                  className="wdh-input w-full p-3.5 text-sm"
+                  placeholder="Chia sẻ kinh nghiệm giảng dạy, định hướng học tập, cam kết đầu ra..."
+                />
+              </div>
+
+              <div className="space-y-2 border-t border-[#E2E8F0] pt-4">
+                <label
+                  htmlFor="branding-primary-color"
+                  className="text-xs font-semibold text-[#334155]"
+                >
+                  Màu chủ đạo thương hiệu
+                </label>
+                <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:gap-3">
+                  <div className="grid grid-cols-6 gap-2 sm:flex sm:items-center sm:gap-2">
+                    {COLOR_SWATCHES.map((hex) => (
+                      <button
+                        key={hex}
+                        type="button"
+                        onClick={() => setPrimaryColor(hex)}
+                        className="mx-auto flex h-11 w-11 cursor-pointer items-center justify-center rounded-full border-2 transition sm:mx-0 sm:h-9 sm:w-9"
+                        style={{
+                          backgroundColor: hex,
+                          borderColor:
+                            primaryColor.toUpperCase() === hex ? "#0F172A" : "transparent",
+                        }}
+                        aria-label={`Chọn màu ${hex}`}
+                      >
+                        {primaryColor.toUpperCase() === hex && (
+                          <Check className="h-4 w-4 text-white" />
+                        )}
+                      </button>
+                    ))}
+                  </div>
+                  <input
+                    id="branding-primary-color"
+                    type="text"
+                    value={primaryColor}
+                    onChange={(e) => setPrimaryColor(e.target.value)}
+                    maxLength={7}
+                    placeholder="#1D4ED8"
+                    aria-label="Mã màu chủ đạo thương hiệu (Hex)"
+                    className="wdh-input min-h-[44px] w-full px-3 font-mono text-sm sm:min-h-[40px] sm:w-28"
                   />
+                </div>
+                {!primaryColorContrastOk && (
+                  <p className="text-xs font-medium text-[#B45309]">
+                    Màu này quá sáng so với chữ trắng (tối thiểu 4.5:1). Vui lòng chọn màu đậm hơn.
+                  </p>
                 )}
-                <div className="mt-3 flex flex-wrap items-center gap-2">
-                  <label className="inline-flex min-h-[44px] sm:min-h-[40px] cursor-pointer items-center gap-2 rounded-lg border border-[#E4E3DD] bg-white px-3 text-xs font-medium text-[#18181B] hover:bg-[#F2F0EA]">
-                    {uploadingSlot === "logo" ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    ) : (
-                      <Upload className="h-3.5 w-3.5" />
-                    )}
-                    Tải logo (PNG/WebP)
-                    <input
-                      type="file"
-                      accept="image/png,image/jpeg,image/webp"
-                      className="hidden"
-                      onChange={(e) => {
-                        const file = e.target.files?.[0] ?? null;
-                        e.currentTarget.value = "";
-                        void handleImageSlotUpload("logo", file);
-                      }}
+              </div>
+
+              {/* Image Uploads */}
+              <div className="grid gap-4 border-t border-[#E2E8F0] pt-4 sm:grid-cols-2">
+                <div className="space-y-2.5 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-3.5">
+                  <p className="text-xs font-semibold text-[#0F172A]">
+                    Ảnh chân dung Giáo viên
+                  </p>
+                  {teacherAvatarPreview && (
+                    <img
+                      src={teacherAvatarPreview}
+                      alt="Chân dung giáo viên"
+                      className="h-24 w-24 rounded-xl border border-[#CBD5E1] object-cover"
                     />
-                  </label>
-                  {(logoKey || logoPreview) && (
-                    <button
-                      type="button"
-                      onClick={() => handleClearImageSlot("logo")}
-                      className="inline-flex min-h-[44px] sm:min-h-[40px] cursor-pointer items-center gap-1 rounded-lg border border-[#FECACA] bg-white px-2.5 text-xs font-medium text-[#B91C1C] hover:bg-[#FEF2F2]"
-                    >
-                      <X className="h-3.5 w-3.5" />
-                      Gỡ ảnh
-                    </button>
                   )}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <label className="inline-flex min-h-[44px] cursor-pointer items-center gap-2 whitespace-nowrap rounded-lg border border-[#CBD5E1] bg-white px-3 text-xs font-semibold text-[#0F172A] hover:bg-[#F1F5F9] sm:min-h-[36px]">
+                      {uploadingSlot === "avatar" ? (
+                        <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
+                      ) : (
+                        <Upload className="h-3.5 w-3.5 shrink-0 text-[#1D4ED8]" />
+                      )}
+                      <span>Tải ảnh chân dung</span>
+                      <input
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp"
+                        className="hidden"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0] ?? null;
+                          e.currentTarget.value = "";
+                          void handleImageSlotUpload("avatar", file);
+                        }}
+                      />
+                    </label>
+                    {(teacherAvatarKey || teacherAvatarPreview) && (
+                      <button
+                        type="button"
+                        onClick={() => handleClearImageSlot("avatar")}
+                        className="inline-flex min-h-[44px] cursor-pointer items-center gap-1 rounded-lg border border-[#FECACA] bg-white px-2.5 text-xs font-semibold text-[#B91C1C] hover:bg-[#FEF2F2] sm:min-h-[36px]"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                        Gỡ ảnh
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <div className="space-y-2.5 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-3.5">
+                  <p className="text-xs font-semibold text-[#0F172A]">Logo Lớp học</p>
+                  {logoPreview && (
+                    <img
+                      src={logoPreview}
+                      alt="Logo lớp học"
+                      className="h-16 w-16 rounded-xl border border-[#CBD5E1] bg-white object-contain p-1"
+                    />
+                  )}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <label className="inline-flex min-h-[44px] cursor-pointer items-center gap-2 whitespace-nowrap rounded-lg border border-[#CBD5E1] bg-white px-3 text-xs font-semibold text-[#0F172A] hover:bg-[#F1F5F9] sm:min-h-[36px]">
+                      {uploadingSlot === "logo" ? (
+                        <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
+                      ) : (
+                        <Upload className="h-3.5 w-3.5 shrink-0 text-[#1D4ED8]" />
+                      )}
+                      <span>Tải logo (PNG/WebP)</span>
+                      <input
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp"
+                        className="hidden"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0] ?? null;
+                          e.currentTarget.value = "";
+                          void handleImageSlotUpload("logo", file);
+                        }}
+                      />
+                    </label>
+                    {(logoKey || logoPreview) && (
+                      <button
+                        type="button"
+                        onClick={() => handleClearImageSlot("logo")}
+                        className="inline-flex min-h-[44px] cursor-pointer items-center gap-1 rounded-lg border border-[#FECACA] bg-white px-2.5 text-xs font-semibold text-[#B91C1C] hover:bg-[#FEF2F2] sm:min-h-[36px]"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                        Gỡ ảnh
+                      </button>
+                    )}
+                  </div>
                 </div>
               </div>
             </div>
           </section>
 
-          <section className="space-y-4 rounded-2xl border border-[#E4E3DD] bg-white p-5">
-            <h2 className="flex items-center gap-2 text-base font-semibold text-[#18181B]">
-              <Phone className="h-4 w-4 text-[#1D4ED8]" />
-              Liên hệ 1 chạm &amp; Bản đồ Địa chỉ lớp
-            </h2>
-
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div className="space-y-1.5">
-                <label
-                  htmlFor="branding-hotline-phone"
-                  className="text-xs font-medium text-[#52525B]"
-                >
-                  Hotline gọi trực tiếp
-                </label>
-                <input
-                  id="branding-hotline-phone"
-                  type="tel"
-                  value={hotlinePhone}
-                  onChange={(e) => setHotlinePhone(e.target.value)}
-                  maxLength={20}
-                  placeholder="0912345678"
-                  className="min-h-[44px] w-full rounded-xl border border-[#E4E3DD] bg-[#F8F7F4] px-3.5 text-sm text-[#18181B] tabular-nums focus:border-[#1D4ED8] focus:bg-white focus:outline-none"
-                />
-              </div>
-
-              <div className="space-y-1.5">
-                <label
-                  htmlFor="branding-zalo-phone"
-                  className="text-xs font-medium text-[#52525B]"
-                >
-                  Số Zalo tư vấn phụ huynh
-                </label>
-                <input
-                  id="branding-zalo-phone"
-                  type="tel"
-                  value={zaloPhone}
-                  onChange={(e) => setZaloPhone(e.target.value)}
-                  maxLength={20}
-                  placeholder="0912345678"
-                  className="min-h-[44px] w-full rounded-xl border border-[#E4E3DD] bg-[#F8F7F4] px-3.5 text-sm text-[#18181B] tabular-nums focus:border-[#1D4ED8] focus:bg-white focus:outline-none"
-                />
-              </div>
+          <section className="wdh-card min-w-0 overflow-hidden">
+            <div className="wdh-panel-head">
+              <h2 className="flex items-center gap-2 text-base font-bold text-[#0F172A]">
+                <Phone className="h-4 w-4 text-[#1D4ED8]" />
+                Liên hệ 1 chạm &amp; Bản đồ Địa chỉ lớp
+              </h2>
             </div>
 
-            <div className="space-y-1.5">
-              <label
-                htmlFor="branding-facebook-url"
-                className="text-xs font-medium text-[#52525B]"
-              >
-                Link Facebook Fanpage / Trang cá nhân (https://)
-              </label>
-              <input
-                id="branding-facebook-url"
-                type="url"
-                value={facebookUrl}
-                onChange={(e) => setFacebookUrl(e.target.value)}
-                maxLength={300}
-                placeholder="https://www.facebook.com/loptoancomai"
-                className="min-h-[44px] w-full rounded-xl border border-[#E4E3DD] bg-[#F8F7F4] px-3.5 text-sm text-[#18181B] focus:border-[#1D4ED8] focus:bg-white focus:outline-none"
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              <label
-                htmlFor="branding-address-text"
-                className="text-xs font-medium text-[#52525B]"
-              >
-                Địa chỉ lớp học trực tiếp (hiển thị trên trang chủ &amp; trang lịch học)
-              </label>
-              <input
-                id="branding-address-text"
-                type="text"
-                value={addressText}
-                onChange={(e) => setAddressText(e.target.value)}
-                maxLength={300}
-                placeholder="VD: 277/26 Nguyễn Hoàng, KP. Thiên Bình, P. Tam Phước, TP. Đồng Nai"
-                className="min-h-[44px] w-full rounded-xl border border-[#E4E3DD] bg-[#F8F7F4] px-3.5 text-sm text-[#18181B] focus:border-[#1D4ED8] focus:bg-white focus:outline-none"
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              <label
-                htmlFor="branding-google-map-embed-url"
-                className="text-xs font-medium text-[#52525B]"
-              >
-                Link nhúng Google Maps (hoặc dán nguyên thẻ &lt;iframe&gt; từ Google Maps)
-              </label>
-              <textarea
-                id="branding-google-map-embed-url"
-                rows={3}
-                value={googleMapEmbedUrl}
-                onChange={(e) => setGoogleMapEmbedUrl(e.target.value)}
-                maxLength={1000}
-                placeholder="https://www.google.com/maps/embed?pb=..."
-                className="w-full rounded-xl border border-[#E4E3DD] bg-[#F8F7F4] p-3 text-xs text-[#18181B] focus:border-[#1D4ED8] focus:bg-white focus:outline-none"
-              />
-              <p className="text-xs text-[#52525B]">
-                Chỉ chấp nhận nguồn nhúng chính thức từ google.com/maps/embed để đảm bảo an toàn.
-              </p>
-            </div>
-
-            <div className="rounded-xl border border-[#E4E3DD] bg-[#F8F7F4] p-3.5">
-              <p className="text-xs font-semibold text-[#18181B]">
-                Ảnh mã QR Zalo (tùy chọn)
-              </p>
-              {zaloQrPreview && (
-                <img
-                  src={zaloQrPreview}
-                  alt="Mã QR Zalo"
-                  className="mt-2 h-28 w-28 rounded-xl border border-[#E4E3DD] bg-white object-contain p-1"
-                />
-              )}
-              <div className="mt-3 flex flex-wrap items-center gap-2">
-                <label className="inline-flex min-h-[44px] sm:min-h-[40px] cursor-pointer items-center gap-2 rounded-lg border border-[#E4E3DD] bg-white px-3 text-xs font-medium text-[#18181B] hover:bg-[#F2F0EA]">
-                  {uploadingSlot === "zaloQr" ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  ) : (
-                    <Upload className="h-3.5 w-3.5" />
-                  )}
-                  Tải mã QR Zalo
-                  <input
-                    type="file"
-                    accept="image/png,image/jpeg,image/webp"
-                    className="hidden"
-                    onChange={(e) => {
-                      const file = e.target.files?.[0] ?? null;
-                      e.currentTarget.value = "";
-                      void handleImageSlotUpload("zaloQr", file);
-                    }}
-                  />
-                </label>
-                {(zaloQrKey || zaloQrPreview) && (
-                  <button
-                    type="button"
-                    onClick={() => handleClearImageSlot("zaloQr")}
-                    className="inline-flex min-h-[44px] sm:min-h-[40px] cursor-pointer items-center gap-1 rounded-lg border border-[#FECACA] bg-white px-2.5 text-xs font-medium text-[#B91C1C] hover:bg-[#FEF2F2]"
+            <div className="space-y-4 p-5">
+              <div className="grid min-w-0 items-end gap-4 sm:grid-cols-2">
+                <div className="min-w-0 space-y-1.5">
+                  <label
+                    htmlFor="branding-hotline-phone"
+                    className="text-xs font-semibold text-[#334155]"
                   >
-                    <X className="h-3.5 w-3.5" />
-                    Gỡ ảnh
-                  </button>
+                    Hotline gọi trực tiếp
+                  </label>
+                  <input
+                    id="branding-hotline-phone"
+                    type="tel"
+                    value={hotlinePhone}
+                    onChange={(e) => setHotlinePhone(e.target.value)}
+                    maxLength={20}
+                    placeholder="0912345678"
+                    className="wdh-input min-h-[44px] w-full px-3.5 text-sm tabular-nums sm:min-h-[40px]"
+                  />
+                </div>
+
+                <div className="min-w-0 space-y-1.5">
+                  <label
+                    htmlFor="branding-zalo-phone"
+                    className="text-xs font-semibold text-[#334155]"
+                  >
+                    Số Zalo tư vấn phụ huynh
+                  </label>
+                  <input
+                    id="branding-zalo-phone"
+                    type="tel"
+                    value={zaloPhone}
+                    onChange={(e) => setZaloPhone(e.target.value)}
+                    maxLength={20}
+                    placeholder="0912345678"
+                    className="wdh-input min-h-[44px] w-full px-3.5 text-sm tabular-nums sm:min-h-[40px]"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="branding-facebook-url"
+                  className="text-xs font-semibold text-[#334155]"
+                >
+                  Link Facebook Fanpage / Trang cá nhân
+                </label>
+                <input
+                  id="branding-facebook-url"
+                  type="url"
+                  value={facebookUrl}
+                  onChange={(e) => setFacebookUrl(e.target.value)}
+                  maxLength={300}
+                  placeholder="https://facebook.com/tenpage"
+                  className="wdh-input min-h-[44px] w-full px-3.5 text-sm sm:min-h-[40px]"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="branding-address-text"
+                  className="text-xs font-semibold text-[#334155]"
+                >
+                  Địa chỉ lớp học trực tiếp (hiển thị trên trang chủ &amp; trang lịch học)
+                </label>
+                <input
+                  id="branding-address-text"
+                  type="text"
+                  value={addressText}
+                  onChange={(e) => setAddressText(e.target.value)}
+                  maxLength={300}
+                  placeholder="VD: 277 Nguyễn Hoàng, Đồng Nai"
+                  className="wdh-input min-h-[44px] w-full px-3.5 text-sm sm:min-h-[40px]"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="branding-google-map-embed-url"
+                  className="text-xs font-semibold text-[#334155]"
+                >
+                  Link nhúng Google Maps (hoặc dán nguyên thẻ &lt;iframe&gt; từ Google Maps)
+                </label>
+                <textarea
+                  id="branding-google-map-embed-url"
+                  rows={3}
+                  value={googleMapEmbedUrl}
+                  onChange={(e) => setGoogleMapEmbedUrl(e.target.value)}
+                  maxLength={1000}
+                  placeholder="https://www.google.com/maps/embed?pb=..."
+                  className="wdh-input w-full p-3 text-xs"
+                />
+                <p className="text-xs text-[#475569]">
+                  Chỉ chấp nhận nguồn nhúng chính thức từ google.com/maps/embed để đảm bảo an toàn.
+                </p>
+              </div>
+
+              <div className="space-y-2.5 border-t border-[#E2E8F0] pt-4">
+                <p className="text-xs font-semibold text-[#0F172A]">
+                  Ảnh mã QR Zalo (tùy chọn)
+                </p>
+                {zaloQrPreview && (
+                  <img
+                    src={zaloQrPreview}
+                    alt="Mã QR Zalo"
+                    className="h-28 w-28 rounded-xl border border-[#CBD5E1] bg-white object-contain p-1"
+                  />
                 )}
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className="inline-flex min-h-[44px] cursor-pointer items-center gap-2 whitespace-nowrap rounded-lg border border-[#CBD5E1] bg-white px-3 text-xs font-semibold text-[#0F172A] hover:bg-[#F8FAFC] sm:min-h-[36px]">
+                    {uploadingSlot === "zaloQr" ? (
+                      <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
+                    ) : (
+                      <Upload className="h-3.5 w-3.5 shrink-0 text-[#1D4ED8]" />
+                    )}
+                    <span>Tải mã QR Zalo</span>
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      className="hidden"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0] ?? null;
+                        e.currentTarget.value = "";
+                        void handleImageSlotUpload("zaloQr", file);
+                      }}
+                    />
+                  </label>
+                  {(zaloQrKey || zaloQrPreview) && (
+                    <button
+                      type="button"
+                      onClick={() => handleClearImageSlot("zaloQr")}
+                      className="inline-flex min-h-[44px] cursor-pointer items-center gap-1 rounded-lg border border-[#FECACA] bg-white px-2.5 text-xs font-semibold text-[#B91C1C] hover:bg-[#FEF2F2] sm:min-h-[36px]"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                      Gỡ ảnh
+                    </button>
+                  )}
+                </div>
               </div>
             </div>
           </section>
@@ -1547,127 +1557,131 @@ export function BrandingAdminWorkspace({
 
       {/* TAB 2: ENROLLING CLASSES & KPI */}
       {activeTab === "classes" && (
-        <div className="grid gap-6 lg:grid-cols-2">
-          <section className="space-y-4 rounded-2xl border border-[#E4E3DD] bg-white p-5">
-            <div className="flex flex-wrap items-start justify-between gap-2">
-              <div>
-                <h2 className="text-base font-semibold text-[#18181B]">
-                  Lớp đang mở tuyển sinh &amp; Bảng lịch học
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-6 xl:grid-cols-2">
+          <section className="wdh-card min-w-0 overflow-hidden">
+            <div className="wdh-panel-head flex flex-wrap items-start justify-between gap-2">
+              <div className="min-w-0 flex-1">
+                <h2 className="flex items-center gap-2 text-base font-bold text-[#0F172A]">
+                  <Users className="h-4 w-4 shrink-0 text-[#1D4ED8]" />
+                  <span>Lớp tuyển sinh &amp; Lịch học</span>
                 </h2>
-                <p className="mt-1 text-xs text-[#52525B]">
-                  Các lớp đã nhập lịch học sẽ tự hiển thị theo bảng Thời khóa biểu chung. Tích chọn bên dưới để gắn nhãn đang tuyển sinh nổi bật trên Trang chủ.
+                <p className="mt-0.5 text-xs text-[#475569]">
+                  Tích chọn bên dưới để gắn nhãn đang tuyển sinh nổi bật trên Trang chủ.
                 </p>
               </div>
               <a
                 href="/lich-hoc"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-[#E4E3DD] bg-[#F8F7F4] px-3 text-xs font-semibold text-[#1D4ED8] hover:bg-[#EFF6FF] sm:min-h-[36px]"
+                className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#CBD5E1] bg-white px-3 text-xs font-semibold text-[#1D4ED8] hover:bg-[#EFF6FF] sm:min-h-[34px]"
               >
-                <ExternalLink className="h-3.5 w-3.5" />
-                Xem trang /lich-hoc
+                <ExternalLink className="h-3.5 w-3.5 shrink-0" />
+                Xem trang lịch học
               </a>
             </div>
 
-            <div className="grid gap-3 rounded-xl border border-[#E4E3DD] bg-[#F8F7F4] p-3.5">
-              <div className="space-y-1">
-                <label
-                  htmlFor="branding-schedule-title"
-                  className="text-xs font-medium text-[#52525B]"
-                >
-                  Tiêu đề bảng lịch học
-                </label>
-                <input
-                  id="branding-schedule-title"
-                  type="text"
-                  value={scheduleTitle}
-                  onChange={(e) => setScheduleTitle(e.target.value)}
-                  maxLength={120}
-                  placeholder="Lịch học năm học 2026–2027"
-                  className="min-h-[44px] sm:min-h-[40px] w-full rounded-lg border border-[#E4E3DD] bg-white px-3 text-sm text-[#18181B] focus:border-[#1D4ED8] focus:outline-none"
-                />
+            <div className="space-y-4 p-5">
+              <div className="grid gap-3 border-b border-[#E2E8F0] pb-4">
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="branding-schedule-title"
+                    className="text-xs font-semibold text-[#334155]"
+                  >
+                    Tiêu đề bảng lịch học
+                  </label>
+                  <input
+                    id="branding-schedule-title"
+                    type="text"
+                    value={scheduleTitle}
+                    onChange={(e) => setScheduleTitle(e.target.value)}
+                    maxLength={120}
+                    placeholder="Lịch học năm học 2026–2027"
+                    className="wdh-input min-h-[44px] w-full px-3 text-sm sm:min-h-[40px]"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="branding-schedule-subtitle"
+                    className="text-xs font-semibold text-[#334155]"
+                  >
+                    Mô tả ngắn dưới tiêu đề lịch học
+                  </label>
+                  <input
+                    id="branding-schedule-subtitle"
+                    type="text"
+                    value={scheduleSubtitle}
+                    onChange={(e) => setScheduleSubtitle(e.target.value)}
+                    maxLength={300}
+                    placeholder="Mỗi lớp học 2 buổi một tuần, lịch cố định suốt năm học. Giờ trong bảng là giờ bắt đầu buổi học."
+                    className="wdh-input min-h-[44px] w-full px-3 text-sm sm:min-h-[40px]"
+                  />
+                </div>
               </div>
-              <div className="space-y-1">
-                <label
-                  htmlFor="branding-schedule-subtitle"
-                  className="text-xs font-medium text-[#52525B]"
-                >
-                  Mô tả ngắn dưới tiêu đề lịch học
-                </label>
-                <input
-                  id="branding-schedule-subtitle"
-                  type="text"
-                  value={scheduleSubtitle}
-                  onChange={(e) => setScheduleSubtitle(e.target.value)}
-                  maxLength={300}
-                  placeholder="Mỗi lớp học 2 buổi một tuần, lịch cố định suốt năm học. Giờ trong bảng là giờ bắt đầu buổi học."
-                  className="min-h-[44px] sm:min-h-[40px] w-full rounded-lg border border-[#E4E3DD] bg-white px-3 text-sm text-[#18181B] focus:border-[#1D4ED8] focus:outline-none"
-                />
-              </div>
-            </div>
 
-            {classGroups.length === 0 ? (
-              <p className="rounded-xl border border-dashed border-[#E4E3DD] p-4 text-sm text-[#52525B]">
-                Chưa có lớp học nào. Hãy tạo khóa học &amp; lớp học ở mục Khóa học trước.
-              </p>
-            ) : (
-              <div className="space-y-2.5">
-                {classGroups.map((group) => {
-                  const checked = enrollingIds.has(group.id);
-                  return (
-                    <label
-                      key={group.id}
-                      className={`flex min-h-[52px] cursor-pointer items-start gap-3 rounded-xl border p-3.5 transition ${
-                        checked
-                          ? "border-[#1D4ED8] bg-[#EFF6FF]/60"
-                          : "border-[#E4E3DD] bg-[#F8F7F4]"
-                      }`}
-                    >
-                      <input
-                        type="checkbox"
-                        checked={checked}
-                        onChange={(e) => {
-                          setEnrollingIds((prev) => {
-                            const next = new Set(prev);
-                            if (e.target.checked) next.add(group.id);
-                            else next.delete(group.id);
-                            return next;
-                          });
-                        }}
-                        className="mt-1 h-4 w-4 accent-[#1D4ED8]"
-                      />
-                      <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="text-sm font-semibold text-[#18181B]">
-                            {group.name}
-                          </span>
-                          <span className="rounded-md bg-white px-2 py-0.5 text-xs text-[#52525B] border border-[#E4E3DD]">
-                            {group.courseTitle}
-                          </span>
-                          {!group.coursePublished && (
-                            <span className="rounded-md bg-[#FFFBEB] px-2 py-0.5 text-xs font-medium text-[#B45309]">
-                              Khóa chưa công khai
+              {classGroups.length === 0 ? (
+                <p className="rounded-xl border border-dashed border-[#CBD5E1] p-4 text-sm text-[#475569]">
+                  Chưa có lớp học nào. Hãy tạo khóa học &amp; lớp học ở mục Khóa học trước.
+                </p>
+              ) : (
+                <div className="divide-y divide-[#E2E8F0] overflow-hidden rounded-xl border border-[#E2E8F0]">
+                  {classGroups.map((group) => {
+                    const checked = enrollingIds.has(group.id);
+                    return (
+                      <label
+                        key={group.id}
+                        className={`flex min-h-[52px] cursor-pointer items-start gap-3 px-3.5 py-3 transition ${
+                          checked
+                            ? "bg-[#EFF6FF]/65"
+                            : "bg-white hover:bg-[#F8FAFC]"
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={(e) => {
+                            setEnrollingIds((prev) => {
+                              const next = new Set(prev);
+                              if (e.target.checked) next.add(group.id);
+                              else next.delete(group.id);
+                              return next;
+                            });
+                          }}
+                          className="mt-1 h-4 w-4 accent-[#1D4ED8]"
+                        />
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-sm font-semibold text-[#0F172A]">
+                              {group.name}
                             </span>
-                          )}
+                            <span className="rounded-md border border-[#E2E8F0] bg-[#F8FAFC] px-2 py-0.5 text-xs text-[#475569]">
+                              {group.courseTitle}
+                            </span>
+                            {!group.coursePublished && (
+                              <span className="rounded-md border border-[#FDE68A] bg-[#FFFBEB] px-2 py-0.5 text-xs font-medium text-[#B45309]">
+                                Khóa chưa công khai
+                              </span>
+                            )}
+                          </div>
+                          <p className="mt-1 text-xs text-[#475569]">
+                            {group.scheduleText || "Chưa nhập lịch học tuần (chỉnh sửa ở mục Khóa học)"}
+                          </p>
                         </div>
-                        <p className="mt-1 text-xs text-[#52525B]">
-                          {group.scheduleText || "Chưa nhập lịch học tuần (chỉnh sửa ở mục Khóa học)"}
-                        </p>
-                      </div>
-                    </label>
-                  );
-                })}
-              </div>
-            )}
+                      </label>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
           </section>
 
-          <section className="space-y-4 rounded-2xl border border-[#E4E3DD] bg-white p-5">
-            <div className="flex items-center justify-between">
-              <div>
-                <h2 className="text-base font-semibold text-[#18181B]">
-                  Số liệu nổi bật (KPI)
+          <section className="wdh-card min-w-0 overflow-hidden">
+            <div className="wdh-panel-head flex flex-wrap items-start justify-between gap-3">
+              <div className="min-w-0 flex-1">
+                <h2 className="flex items-center gap-2 text-base font-bold text-[#0F172A]">
+                  <Award className="h-4 w-4 shrink-0 text-[#1D4ED8]" />
+                  <span>Số liệu nổi bật (KPI)</span>
                 </h2>
-                <p className="mt-0.5 text-xs text-[#52525B]">
+                <p className="mt-0.5 text-xs text-[#475569]">
                   Tối đa 6 thẻ thành tích ngắn (VD: 12+ năm kinh nghiệm, 95% đỗ nguyện vọng 1).
                 </p>
               </div>
@@ -1680,62 +1694,102 @@ export function BrandingAdminWorkspace({
                       { value: "", label: "", sublabel: "" },
                     ])
                   }
-                  className="inline-flex min-h-[44px] sm:min-h-[40px] items-center gap-1.5 rounded-xl border border-[#E4E3DD] bg-[#F8F7F4] px-3 text-xs font-semibold text-[#18181B] hover:bg-[#F2F0EA]"
+                  className="inline-flex min-h-[44px] shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#CBD5E1] bg-white px-3 text-xs font-semibold text-[#0F172A] hover:bg-[#F8FAFC] sm:min-h-[34px]"
                 >
-                  <Plus className="h-3.5 w-3.5" />
-                  Thêm KPI
+                  <Plus className="h-3.5 w-3.5 shrink-0 text-[#1D4ED8]" />
+                  <span>Thêm KPI</span>
                 </button>
               )}
             </div>
 
-            <div className="space-y-3">
-              {kpiItems.map((item, idx) => (
-                <div
-                  key={idx}
-                  className="grid gap-2 rounded-xl border border-[#E4E3DD] bg-[#F8F7F4] p-3 sm:grid-cols-[110px_1fr_auto]"
-                >
-                  <input
-                    type="text"
-                    value={item.value}
-                    onChange={(e) =>
-                      setKpiItems((prev) =>
-                        prev.map((k, i) =>
-                          i === idx ? { ...k, value: e.target.value } : k
-                        )
-                      )
-                    }
-                    placeholder="VD: 12+"
-                    aria-label={`Giá trị KPI thứ ${idx + 1}`}
-                    maxLength={30}
-                    className="min-h-[44px] sm:min-h-[40px] rounded-lg border border-[#E4E3DD] bg-white px-2.5 text-sm font-bold text-[#18181B] tabular-nums"
-                  />
-                  <input
-                    type="text"
-                    value={item.label}
-                    onChange={(e) =>
-                      setKpiItems((prev) =>
-                        prev.map((k, i) =>
-                          i === idx ? { ...k, label: e.target.value } : k
-                        )
-                      )
-                    }
-                    placeholder="VD: Năm kinh nghiệm luyện thi"
-                    aria-label={`Mô tả KPI thứ ${idx + 1}`}
-                    maxLength={60}
-                    className="min-h-[44px] sm:min-h-[40px] rounded-lg border border-[#E4E3DD] bg-white px-2.5 text-sm text-[#18181B]"
-                  />
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setKpiItems((prev) => prev.filter((_, i) => i !== idx))
-                    }
-                    className="inline-flex min-h-[44px] sm:min-h-[40px] items-center justify-center rounded-lg border border-[#FECACA] bg-white px-2.5 text-[#B91C1C] hover:bg-[#FEF2F2]"
-                    aria-label="Xóa KPI"
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </button>
+            <div className="p-5">
+              {kpiItems.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-[#CBD5E1] bg-[#F8FAFC] px-4 py-6 text-center text-xs text-[#475569]">
+                  Chưa có chỉ số nổi bật nào. Nhấn &ldquo;Thêm KPI&rdquo; để giới thiệu thành tích lớp học.
                 </div>
-              ))}
+              ) : (
+                <div className="space-y-3">
+                  {kpiItems.map((item, idx) => (
+                    <div
+                      key={idx}
+                      className="space-y-2 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC]/70 p-3"
+                    >
+                      <div className="grid grid-cols-[minmax(0,1fr)] gap-2 sm:grid-cols-[100px_minmax(0,1fr)_auto] sm:items-end">
+                        <div>
+                          <span className="mb-1 block text-[11px] font-semibold text-[#475569]">
+                            Số liệu
+                          </span>
+                          <input
+                            type="text"
+                            value={item.value}
+                            onChange={(e) =>
+                              setKpiItems((prev) =>
+                                prev.map((k, i) =>
+                                  i === idx ? { ...k, value: e.target.value } : k
+                                )
+                              )
+                            }
+                            placeholder="VD: 12+"
+                            aria-label={`Giá trị KPI thứ ${idx + 1}`}
+                            maxLength={30}
+                            className="wdh-input min-h-[44px] w-full min-w-0 px-2.5 text-sm font-bold tabular-nums sm:min-h-[36px]"
+                          />
+                        </div>
+                        <div>
+                          <span className="mb-1 block text-[11px] font-semibold text-[#475569]">
+                            Nhãn chính
+                          </span>
+                          <input
+                            type="text"
+                            value={item.label}
+                            onChange={(e) =>
+                              setKpiItems((prev) =>
+                                prev.map((k, i) =>
+                                  i === idx ? { ...k, label: e.target.value } : k
+                                )
+                              )
+                            }
+                            placeholder="VD: Năm kinh nghiệm luyện thi"
+                            aria-label={`Mô tả KPI thứ ${idx + 1}`}
+                            maxLength={60}
+                            className="wdh-input min-h-[44px] w-full min-w-0 px-2.5 text-sm sm:min-h-[36px]"
+                          />
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setKpiItems((prev) => prev.filter((_, i) => i !== idx))
+                          }
+                          className="inline-flex min-h-[44px] min-w-[44px] shrink-0 cursor-pointer items-center justify-center rounded-lg border border-[#FECACA] bg-white px-2 text-[#B91C1C] hover:bg-[#FEF2F2] sm:min-h-[36px] sm:min-w-[36px]"
+                          aria-label="Xóa KPI"
+                        >
+                          <Trash2 className="h-4 w-4 shrink-0" />
+                        </button>
+                      </div>
+                      <div>
+                        <span className="mb-1 block text-[11px] font-semibold text-[#475569]">
+                          Ghi chú phụ (tùy chọn)
+                        </span>
+                        <input
+                          type="text"
+                          value={item.sublabel ?? ""}
+                          onChange={(e) =>
+                            setKpiItems((prev) =>
+                              prev.map((k, i) =>
+                                i === idx ? { ...k, sublabel: e.target.value } : k
+                              )
+                            )
+                          }
+                          placeholder="VD: Chuyên Toán THPT & Đánh giá năng lực"
+                          aria-label={`Ghi chú phụ KPI thứ ${idx + 1}`}
+                          maxLength={80}
+                          className="wdh-input min-h-[44px] w-full min-w-0 px-2.5 text-xs sm:min-h-[34px]"
+                        />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           </section>
         </div>
@@ -1745,62 +1799,76 @@ export function BrandingAdminWorkspace({
       {activeTab === "honors" && (
         <div className="space-y-6">
           {/* Privacy & Auto Top N */}
-          <div className="grid gap-6 lg:grid-cols-2">
-            <section className="space-y-4 rounded-2xl border border-[#E4E3DD] bg-white p-5">
-              <div className="flex items-start gap-3 rounded-xl border border-[#FDE68A] bg-[#FFFBEB] p-3.5">
-                <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-[#B45309]" />
-                <div className="text-xs leading-relaxed text-[#78350F]">
-                  <strong>Quyền riêng tư học sinh vị thành niên:</strong> Mặc định hệ thống
-                  luôn che một phần tên học sinh trên trang công khai (VD:{" "}
-                  <code>Nguyễn Văn Anh</code> → <code>{maskStudentName("Nguyễn Văn Anh")}</code>
-                  ). Chỉ bật hiển thị tên đầy đủ khi đã có sự đồng ý của phụ huynh.
+          <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-2">
+            <section className="wdh-card min-w-0 overflow-hidden">
+              <div className="wdh-panel-head">
+                <h2 className="flex items-center gap-2 text-base font-bold text-[#0F172A]">
+                  <ShieldCheck className="h-4 w-4 shrink-0 text-[#1D4ED8]" />
+                  <span>Quyền riêng tư hiển thị Bảng vàng</span>
+                </h2>
+              </div>
+              <div className="space-y-4 p-5">
+                <div className="flex items-start gap-3 rounded-xl border border-[#FDE68A] bg-[#FFFBEB] p-3.5">
+                  <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-[#B45309]" />
+                  <div className="min-w-0 flex-1 break-words text-xs leading-relaxed text-[#78350F]">
+                    <strong>Quyền riêng tư học sinh vị thành niên:</strong> Mặc định hệ thống
+                    luôn che một phần tên học sinh trên trang công khai (VD:{" "}
+                    <strong className="font-semibold text-[#78350F]">Nguyễn Văn Anh</strong> →{" "}
+                    <strong className="font-semibold text-[#78350F]">
+                      {maskStudentName("Nguyễn Văn Anh")}
+                    </strong>
+                    ). Chỉ bật hiển thị tên đầy đủ khi đã có sự đồng ý của phụ huynh.
+                  </div>
+                </div>
+
+                <div className="divide-y divide-[#E2E8F0] rounded-xl border border-[#E2E8F0]">
+                  <label className="flex min-h-[52px] cursor-pointer items-center justify-between gap-3 px-4 py-3 hover:bg-[#F8FAFC]">
+                    <div>
+                      <p className="text-sm font-semibold text-[#0F172A]">
+                        Hiển thị tên đầy đủ trên Bảng vàng
+                      </p>
+                      <p className="text-xs text-[#475569]">
+                        Tắt = che tên viết tắt (khuyến nghị)
+                      </p>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={honorShowFullName}
+                      onChange={(e) => setHonorShowFullName(e.target.checked)}
+                      className="h-5 w-5 shrink-0 accent-[#1D4ED8]"
+                    />
+                  </label>
+
+                  <label className="flex min-h-[52px] cursor-pointer items-center justify-between gap-3 px-4 py-3 hover:bg-[#F8FAFC]">
+                    <div>
+                      <p className="text-sm font-semibold text-[#0F172A]">
+                        Hiển thị ảnh đại diện trên Bảng vàng
+                      </p>
+                      <p className="text-xs text-[#475569]">
+                        Bật để hiển thị ảnh chân dung học sinh (nếu có) thay cho huy hiệu điểm số
+                      </p>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={honorShowAvatar}
+                      onChange={(e) => setHonorShowAvatar(e.target.checked)}
+                      className="h-5 w-5 shrink-0 accent-[#1D4ED8]"
+                    />
+                  </label>
                 </div>
               </div>
-
-              <label className="flex min-h-[44px] cursor-pointer items-center justify-between rounded-xl border border-[#E4E3DD] bg-[#F8F7F4] px-4 py-3">
-                <div>
-                  <p className="text-sm font-medium text-[#18181B]">
-                    Hiển thị tên đầy đủ trên Bảng vàng
-                  </p>
-                  <p className="text-xs text-[#52525B]">
-                    Tắt = che tên viết tắt (khuyến nghị)
-                  </p>
-                </div>
-                <input
-                  type="checkbox"
-                  checked={honorShowFullName}
-                  onChange={(e) => setHonorShowFullName(e.target.checked)}
-                  className="h-5 w-5 accent-[#1D4ED8]"
-                />
-              </label>
-
-              <label className="flex min-h-[44px] cursor-pointer items-center justify-between rounded-xl border border-[#E4E3DD] bg-[#F8F7F4] px-4 py-3">
-                <div>
-                  <p className="text-sm font-medium text-[#18181B]">
-                    Hiển thị ảnh đại diện trên Bảng vàng
-                  </p>
-                  <p className="text-xs text-[#52525B]">
-                    Bật để hiển thị ảnh chân dung học sinh (nếu có) thay cho huy hiệu điểm số
-                  </p>
-                </div>
-                <input
-                  type="checkbox"
-                  checked={honorShowAvatar}
-                  onChange={(e) => setHonorShowAvatar(e.target.checked)}
-                  className="h-5 w-5 accent-[#1D4ED8]"
-                />
-              </label>
             </section>
 
-            <section className="space-y-4 rounded-2xl border border-[#E4E3DD] bg-white p-5">
-              <div className="flex items-center justify-between gap-2">
-                <h2 className="text-base font-semibold text-[#18181B]">
-                  Tự động lấy Top N từ Đề thi
+            <section className="wdh-card min-w-0 overflow-hidden">
+              <div className="wdh-panel-head flex items-center justify-between gap-2">
+                <h2 className="flex items-center gap-2 text-base font-bold text-[#0F172A]">
+                  <Award className="h-4 w-4 shrink-0 text-[#1D4ED8]" />
+                  <span>Tự động lấy Top N từ Đề thi</span>
                 </h2>
                 <div className="flex items-center gap-2">
                   <label
                     htmlFor="branding-honor-top-n"
-                    className="text-xs font-medium text-[#52525B]"
+                    className="text-xs font-semibold text-[#475569]"
                   >
                     Top
                   </label>
@@ -1817,274 +1885,282 @@ export function BrandingAdminWorkspace({
                       )
                     }
                     aria-label="Số học sinh Top N trên Bảng vàng"
-                    className="min-h-[44px] sm:min-h-[40px] w-16 rounded-lg border border-[#E4E3DD] bg-[#F8F7F4] px-2 text-center text-sm font-semibold tabular-nums"
+                    className="wdh-input min-h-[44px] w-16 px-2 text-center text-sm font-bold tabular-nums sm:min-h-[34px]"
                   />
                 </div>
               </div>
 
-              {staleHonorExamIds.length > 0 && (
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#FDE68A] bg-[#FFFBEB] px-3 py-2.5 text-xs text-[#92400E]">
-                  <div className="flex items-start gap-2">
-                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-                    <span>
-                      Có {staleHonorExamIds.length} đề thi đã chọn trước đây
-                      hiện chưa xuất bản nên sẽ không hiển thị trên Bảng vàng.
-                    </span>
+              <div className="space-y-3 p-5">
+                {staleHonorExamIds.length > 0 && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#FDE68A] bg-[#FFFBEB] px-3 py-2.5 text-xs text-[#92400E]">
+                    <div className="flex items-start gap-2">
+                      <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                      <span>
+                        Có {staleHonorExamIds.length} đề thi đã chọn trước đây
+                        hiện chưa xuất bản nên sẽ không hiển thị trên Bảng vàng.
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setHonorRollExamIds((prev) => {
+                          const next = new Set<string>();
+                          for (const id of prev) {
+                            if (publishedExamIds.has(id)) next.add(id);
+                          }
+                          return next;
+                        })
+                      }
+                      className="inline-flex min-h-[44px] cursor-pointer items-center rounded-lg border border-[#F59E0B]/40 bg-white px-2.5 text-xs font-semibold text-[#92400E] hover:bg-[#FEF3C7] sm:min-h-[34px]"
+                    >
+                      Gỡ đề chưa xuất bản ({staleHonorExamIds.length})
+                    </button>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setHonorRollExamIds((prev) => {
-                        const next = new Set<string>();
-                        for (const id of prev) {
-                          if (publishedExamIds.has(id)) next.add(id);
-                        }
-                        return next;
-                      })
-                    }
-                    className="inline-flex min-h-[44px] items-center rounded-lg border border-[#F59E0B]/40 bg-white px-2.5 text-xs font-semibold text-[#92400E] hover:bg-[#FEF3C7] sm:min-h-[36px]"
-                  >
-                    Gỡ đề chưa xuất bản ({staleHonorExamIds.length})
-                  </button>
-                </div>
-              )}
-
-              <div className="max-h-52 space-y-2 overflow-y-auto pr-1">
-                {initialConfig.exams.length === 0 ? (
-                  <p className="text-xs text-[#52525B]">
-                    Chưa có đề thi nào được xuất bản.
-                  </p>
-                ) : (
-                  initialConfig.exams.map((exam) => {
-                    const selected = honorRollExamIds.has(exam.id);
-                    return (
-                      <label
-                        key={exam.id}
-                        className="flex min-h-[44px] cursor-pointer items-center gap-3 rounded-xl border border-[#E4E3DD] bg-[#F8F7F4] px-3 py-2 text-sm"
-                      >
-                        <input
-                          type="checkbox"
-                          checked={selected}
-                          onChange={(e) => {
-                            setHonorRollExamIds((prev) => {
-                              const next = new Set(prev);
-                              if (e.target.checked) next.add(exam.id);
-                              else next.delete(exam.id);
-                              return next;
-                            });
-                          }}
-                          className="h-4 w-4 accent-[#1D4ED8]"
-                        />
-                        <span className="truncate font-medium text-[#18181B]">
-                          {exam.title}
-                        </span>
-                      </label>
-                    );
-                  })
                 )}
+
+                <div className="max-h-56 divide-y divide-[#E2E8F0] overflow-y-auto rounded-xl border border-[#E2E8F0]">
+                  {initialConfig.exams.length === 0 ? (
+                    <p className="p-4 text-xs text-[#475569]">
+                      Chưa có đề thi nào được xuất bản.
+                    </p>
+                  ) : (
+                    initialConfig.exams.map((exam) => {
+                      const selected = honorRollExamIds.has(exam.id);
+                      return (
+                        <label
+                          key={exam.id}
+                          className={`flex min-h-[44px] cursor-pointer items-center gap-3 px-3.5 py-2.5 text-sm transition ${
+                            selected ? "bg-[#EFF6FF]/65" : "bg-white hover:bg-[#F8FAFC]"
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={selected}
+                            onChange={(e) => {
+                              setHonorRollExamIds((prev) => {
+                                const next = new Set(prev);
+                                if (e.target.checked) next.add(exam.id);
+                                else next.delete(exam.id);
+                                return next;
+                              });
+                            }}
+                            className="h-4 w-4 shrink-0 accent-[#1D4ED8]"
+                          />
+                          <span className="min-w-0 flex-1 truncate font-medium text-[#0F172A]">
+                            {exam.title}
+                          </span>
+                        </label>
+                      );
+                    })
+                  )}
+                </div>
               </div>
             </section>
           </div>
 
           {/* Manual Honor CRUD */}
-          <section className="space-y-4 rounded-2xl border border-[#E4E3DD] bg-white p-5">
-            <h2 className="text-base font-semibold text-[#18181B]">
-              Danh sách Vinh danh thủ công (Đỗ trường chuyên, HSG, tiến bộ...)
-            </h2>
+          <section className="wdh-card min-w-0 overflow-hidden">
+            <div className="wdh-panel-head">
+              <h2 className="text-base font-bold text-[#0F172A]">
+                Danh sách Vinh danh thủ công (Đỗ trường chuyên, HSG, tiến bộ...)
+              </h2>
+            </div>
 
-            <form
-              onSubmit={handleCreateHonor}
-              className="grid gap-3 rounded-xl border border-[#E4E3DD] bg-[#F8F7F4] p-4 sm:grid-cols-2 lg:grid-cols-5"
-            >
-              <input
-                type="text"
-                value={newHonorName}
-                onChange={(e) => setNewHonorName(e.target.value)}
-                placeholder="Tên học sinh *"
-                aria-label="Tên học sinh vinh danh"
-                className="min-h-[44px] rounded-xl border border-[#E4E3DD] bg-white px-3 text-sm"
-              />
-              <input
-                type="text"
-                value={newHonorClass}
-                onChange={(e) => setNewHonorClass(e.target.value)}
-                placeholder="Lớp (VD: 9A1)"
-                aria-label="Lớp học sinh vinh danh"
-                className="min-h-[44px] rounded-xl border border-[#E4E3DD] bg-white px-3 text-sm"
-              />
-              <input
-                type="text"
-                value={newHonorAchievement}
-                onChange={(e) => setNewHonorAchievement(e.target.value)}
-                placeholder="Thành tích (VD: Thủ khoa Toán) *"
-                aria-label="Thành tích vinh danh"
-                className="min-h-[44px] rounded-xl border border-[#E4E3DD] bg-white px-3 text-sm"
-              />
-              <input
-                type="text"
-                value={newHonorScore}
-                onChange={(e) => setNewHonorScore(e.target.value)}
-                placeholder="Điểm (VD: 9.75/10) *"
-                aria-label="Điểm số vinh danh"
-                className="min-h-[44px] rounded-xl border border-[#E4E3DD] bg-white px-3 text-sm tabular-nums"
-              />
-              <button
-                type="submit"
-                disabled={creatingHonor}
-                className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-[#1D4ED8] px-4 text-sm font-semibold text-white hover:bg-[#1E40AF] disabled:opacity-60"
+            <div className="space-y-4 p-5">
+              <form
+                onSubmit={handleCreateHonor}
+                className="grid grid-cols-[minmax(0,1fr)] gap-2.5 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-3.5 sm:grid-cols-2 xl:grid-cols-[minmax(0,1.1fr)_minmax(0,0.8fr)_minmax(0,1.3fr)_minmax(0,0.85fr)_auto]"
               >
-                {creatingHonor ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <Plus className="h-4 w-4" />
-                )}
-                Thêm vinh danh
-              </button>
-            </form>
+                <input
+                  type="text"
+                  value={newHonorName}
+                  onChange={(e) => setNewHonorName(e.target.value)}
+                  placeholder="Tên học sinh *"
+                  aria-label="Tên học sinh vinh danh"
+                  className="wdh-input min-h-[44px] w-full min-w-0 px-3 text-sm sm:min-h-[40px]"
+                />
+                <input
+                  type="text"
+                  value={newHonorClass}
+                  onChange={(e) => setNewHonorClass(e.target.value)}
+                  placeholder="Lớp (VD: 9A1)"
+                  aria-label="Lớp học sinh vinh danh"
+                  className="wdh-input min-h-[44px] w-full min-w-0 px-3 text-sm sm:min-h-[40px]"
+                />
+                <input
+                  type="text"
+                  value={newHonorAchievement}
+                  onChange={(e) => setNewHonorAchievement(e.target.value)}
+                  placeholder="Thành tích *"
+                  aria-label="Thành tích vinh danh"
+                  className="wdh-input min-h-[44px] w-full min-w-0 px-3 text-sm sm:min-h-[40px]"
+                />
+                <input
+                  type="text"
+                  value={newHonorScore}
+                  onChange={(e) => setNewHonorScore(e.target.value)}
+                  placeholder="Điểm (9.5/10) *"
+                  aria-label="Điểm số vinh danh"
+                  className="wdh-input min-h-[44px] w-full min-w-0 px-3 text-sm tabular-nums sm:min-h-[40px]"
+                />
+                <button
+                  type="submit"
+                  disabled={creatingHonor}
+                  className="inline-flex min-h-[44px] shrink-0 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-[#1D4ED8] px-4 text-sm font-semibold text-white hover:bg-[#1E40AF] disabled:opacity-60 sm:col-span-2 sm:min-h-[40px] xl:col-span-1"
+                >
+                  {creatingHonor ? (
+                    <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
+                  ) : (
+                    <Plus className="h-4 w-4 shrink-0" />
+                  )}
+                  <span>Thêm vinh danh</span>
+                </button>
+              </form>
 
-            {honors.length === 0 ? (
-              <p className="text-sm text-[#52525B]">
-                Chưa có mục vinh danh thủ công nào.
-              </p>
-            ) : (
-              <div className="divide-y divide-[#E4E3DD] rounded-xl border border-[#E4E3DD]">
-                {honors.map((item) => {
-                  const isRevealed =
-                    item.showFullName !== null
-                      ? item.showFullName
-                      : honorShowFullName;
-                  return (
-                    <div
-                      key={item.id}
-                      className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between"
-                    >
-                      <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          {honorAvatarPreviews[item.id] && (
-                            /* eslint-disable-next-line @next/next/no-img-element */
-                            <img
-                              src={honorAvatarPreviews[item.id]}
-                              alt={`Ảnh ${item.studentName}`}
-                              className="h-8 w-8 rounded-full border border-[#E4E3DD] object-cover"
-                            />
-                          )}
-                          <span className="font-semibold text-[#18181B]">
-                            {item.studentName}
-                          </span>
-                          <span className="rounded-md bg-[#F2F0EA] px-2 py-0.5 text-xs text-[#52525B]">
-                            Công khai:{" "}
-                            <strong>
-                              {isRevealed
-                                ? item.studentName
-                                : maskStudentName(item.studentName)}
-                            </strong>
-                          </span>
-                          {item.avatarKey && (
-                            <span className="rounded-md border border-[#BFDBFE] bg-[#EFF6FF] px-2 py-0.5 text-[11px] font-medium text-[#1D4ED8]">
-                              Có ảnh đại diện
+              {honors.length === 0 ? (
+                <p className="text-sm text-[#475569]">
+                  Chưa có mục vinh danh thủ công nào.
+                </p>
+              ) : (
+                <div className="divide-y divide-[#E2E8F0] rounded-xl border border-[#E2E8F0]">
+                  {honors.map((item) => {
+                    const isRevealed =
+                      item.showFullName !== null
+                        ? item.showFullName
+                        : honorShowFullName;
+                    return (
+                      <div
+                        key={item.id}
+                        className="flex flex-col gap-3 p-4 hover:bg-[#F8FAFC]/80 sm:flex-row sm:items-center sm:justify-between"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            {honorAvatarPreviews[item.id] && (
+                              /* eslint-disable-next-line @next/next/no-img-element */
+                              <img
+                                src={honorAvatarPreviews[item.id]}
+                                alt={`Ảnh ${item.studentName}`}
+                                className="h-8 w-8 rounded-full border border-[#CBD5E1] object-cover"
+                              />
+                            )}
+                            <span className="font-semibold text-[#0F172A]">
+                              {item.studentName}
                             </span>
-                          )}
-                          {item.classLabel && (
-                            <span className="text-xs text-[#52525B]">
-                              · {item.classLabel}
+                            <span className="rounded-md border border-[#E2E8F0] bg-[#F8FAFC] px-2 py-0.5 text-xs text-[#475569]">
+                              Công khai:{" "}
+                              <strong className="text-[#0F172A]">
+                                {isRevealed
+                                  ? item.studentName
+                                  : maskStudentName(item.studentName)}
+                              </strong>
                             </span>
-                          )}
+                            {item.avatarKey && (
+                              <span className="rounded-md border border-[#BFDBFE] bg-[#EFF6FF] px-2 py-0.5 text-xs font-medium text-[#1D4ED8]">
+                                Có ảnh đại diện
+                              </span>
+                            )}
+                            {item.classLabel && (
+                              <span className="text-xs text-[#475569]">
+                                {item.classLabel}
+                              </span>
+                            )}
+                          </div>
+                          <p className="mt-1 text-sm text-[#475569]">
+                            {item.achievement} —{" "}
+                            <span className="font-semibold text-[#047857] tabular-nums">
+                              {item.scoreLabel}
+                            </span>
+                          </p>
                         </div>
-                        <p className="mt-1 text-sm text-[#52525B]">
-                          {item.achievement} —{" "}
-                          <span className="font-semibold text-[#047857] tabular-nums">
-                            {item.scoreLabel}
-                          </span>
-                        </p>
-                      </div>
 
-                      <div className="flex flex-wrap items-center gap-2">
-                        <label
-                          className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-[#E4E3DD] bg-white px-3 text-xs font-medium text-[#18181B] sm:min-h-[38px] ${
-                            busyHonorId === item.id
-                              ? "cursor-not-allowed opacity-60"
-                              : "cursor-pointer hover:bg-[#F8F7F4]"
-                          }`}
-                        >
-                          {busyHonorId === item.id ? (
-                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                          ) : (
-                            <Upload className="h-3.5 w-3.5" />
+                        <div className="flex flex-wrap items-center gap-2">
+                          <label
+                            className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-[#CBD5E1] bg-white px-3 text-xs font-semibold text-[#334155] sm:min-h-[34px] ${
+                              busyHonorId === item.id
+                                ? "cursor-not-allowed opacity-60"
+                                : "cursor-pointer hover:bg-[#F8FAFC]"
+                            }`}
+                          >
+                            {busyHonorId === item.id ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <Upload className="h-3.5 w-3.5 text-[#1D4ED8]" />
+                            )}
+                            <span>{item.avatarKey ? "Đổi ảnh" : "Tải ảnh"}</span>
+                            <input
+                              type="file"
+                              accept="image/png,image/jpeg,image/webp"
+                              disabled={busyHonorId === item.id}
+                              className="hidden"
+                              onChange={(e) => {
+                                const file = e.target.files?.[0] ?? null;
+                                e.currentTarget.value = "";
+                                void handleHonorAvatarUpload(item, file);
+                              }}
+                            />
+                          </label>
+                          {item.avatarKey && (
+                            <button
+                              type="button"
+                              disabled={busyHonorId === item.id}
+                              onClick={() => void handleHonorAvatarRemove(item)}
+                              className="inline-flex min-h-[44px] cursor-pointer items-center gap-1 rounded-lg border border-[#FECACA] bg-white px-2.5 text-xs font-semibold text-[#B91C1C] hover:bg-[#FEF2F2] disabled:opacity-60 sm:min-h-[34px]"
+                            >
+                              <X className="h-3.5 w-3.5" />
+                              <span>Gỡ ảnh</span>
+                            </button>
                           )}
-                          <span>{item.avatarKey ? "Đổi ảnh" : "Tải ảnh"}</span>
-                          <input
-                            type="file"
-                            accept="image/png,image/jpeg,image/webp"
-                            disabled={busyHonorId === item.id}
-                            className="hidden"
-                            onChange={(e) => {
-                              const file = e.target.files?.[0] ?? null;
-                              e.currentTarget.value = "";
-                              void handleHonorAvatarUpload(item, file);
-                            }}
-                          />
-                        </label>
-                        {item.avatarKey && (
                           <button
                             type="button"
                             disabled={busyHonorId === item.id}
-                            onClick={() => void handleHonorAvatarRemove(item)}
-                            className="inline-flex min-h-[44px] items-center gap-1 rounded-lg border border-[#FECACA] bg-white px-2.5 text-xs font-medium text-[#B91C1C] hover:bg-[#FEF2F2] disabled:opacity-60 sm:min-h-[38px]"
+                            onClick={() =>
+                              handleToggleHonorField(item, {
+                                isPublished: !item.isPublished,
+                              })
+                            }
+                            className={`inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold disabled:opacity-60 sm:min-h-[34px] ${
+                              item.isPublished
+                                ? "border-[#A7F3D0] bg-[#ECFDF5] text-[#047857]"
+                                : "border-[#CBD5E1] bg-[#F8FAFC] text-[#475569]"
+                            }`}
                           >
-                            <X className="h-3.5 w-3.5" />
-                            <span>Gỡ ảnh</span>
+                            {busyHonorId === item.id ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : item.isPublished ? (
+                              <Eye className="h-3.5 w-3.5" />
+                            ) : (
+                              <EyeOff className="h-3.5 w-3.5" />
+                            )}
+                            <span>{item.isPublished ? "Đang hiện" : "Đang ẩn"}</span>
                           </button>
-                        )}
-                        <button
-                          type="button"
-                          disabled={busyHonorId === item.id}
-                          onClick={() =>
-                            handleToggleHonorField(item, {
-                              isPublished: !item.isPublished,
-                            })
-                          }
-                          className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border px-3 text-xs font-medium disabled:opacity-60 sm:min-h-[38px] ${
-                            item.isPublished
-                              ? "border-[#A7F3D0] bg-[#ECFDF5] text-[#047857]"
-                              : "border-[#E4E3DD] bg-[#F8F7F4] text-[#52525B]"
-                          }`}
-                        >
-                          {busyHonorId === item.id ? (
-                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                          ) : item.isPublished ? (
-                            <Eye className="h-3.5 w-3.5" />
-                          ) : (
-                            <EyeOff className="h-3.5 w-3.5" />
-                          )}
-                          <span>{item.isPublished ? "Đang hiện" : "Đang ẩn"}</span>
-                        </button>
-                        <button
-                          type="button"
-                          disabled={busyHonorId === item.id}
-                          onClick={() =>
-                            handleToggleHonorField(item, {
-                              showFullName: !isRevealed,
-                            })
-                          }
-                          className="inline-flex min-h-[44px] items-center rounded-lg border border-[#E4E3DD] bg-white px-3 text-xs font-medium text-[#18181B] hover:bg-[#F8F7F4] disabled:opacity-60 sm:min-h-[38px]"
-                        >
-                          {isRevealed ? "Che tên" : "Hiện tên thật"}
-                        </button>
-                        <button
-                          type="button"
-                          disabled={busyHonorId === item.id}
-                          onClick={() => setConfirmDeleteHonor(item)}
-                          className="inline-flex min-h-[44px] items-center rounded-lg border border-[#FECACA] bg-white px-2.5 text-[#B91C1C] hover:bg-[#FEF2F2] disabled:opacity-60 sm:min-h-[38px]"
-                          aria-label="Xóa mục vinh danh"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
+                          <button
+                            type="button"
+                            disabled={busyHonorId === item.id}
+                            onClick={() =>
+                              handleToggleHonorField(item, {
+                                showFullName: !isRevealed,
+                              })
+                            }
+                            className="inline-flex min-h-[44px] cursor-pointer items-center rounded-lg border border-[#CBD5E1] bg-white px-3 text-xs font-semibold text-[#334155] hover:bg-[#F8FAFC] disabled:opacity-60 sm:min-h-[34px]"
+                          >
+                            {isRevealed ? "Che tên" : "Hiện tên thật"}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busyHonorId === item.id}
+                            onClick={() => setConfirmDeleteHonor(item)}
+                            className="inline-flex min-h-[44px] min-w-[44px] cursor-pointer items-center justify-center rounded-lg border border-[#FECACA] bg-white px-2.5 text-[#B91C1C] hover:bg-[#FEF2F2] disabled:opacity-60 sm:min-h-[34px] sm:min-w-[34px]"
+                            aria-label="Xóa mục vinh danh"
+                          >
+                            <Trash2 className="h-4 w-4 shrink-0" />
+                          </button>
+                        </div>
                       </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
+                    );
+                  })}
+                </div>
+              )}
+            </div>
           </section>
         </div>
       )}
@@ -2092,91 +2168,101 @@ export function BrandingAdminWorkspace({
       {/* TAB 4: GALLERY & FREE RESOURCES */}
       {activeTab === "media" && (
         <div className="space-y-6">
-          <section className="space-y-4 rounded-2xl border border-[#E4E3DD] bg-white p-5">
-            <h2 className="text-base font-semibold text-[#18181B]">
-              Thư viện ảnh hoạt động lớp học
-            </h2>
-            <div className="flex flex-col gap-3 sm:flex-row">
-              <input
-                type="text"
-                value={galleryCaption}
-                onChange={(e) => setGalleryCaption(e.target.value)}
-                placeholder="Chú thích ngắn cho ảnh sắp tải lên..."
-                aria-label="Chú thích ảnh hoạt động lớp học"
-                maxLength={200}
-                className="min-h-[44px] flex-1 rounded-xl border border-[#E4E3DD] bg-[#F8F7F4] px-3.5 text-sm"
-              />
-              <label className="inline-flex min-h-[44px] cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#1D4ED8] px-4 text-sm font-semibold text-white hover:bg-[#1E40AF]">
-                {uploadingSlot === "gallery" ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <Upload className="h-4 w-4" />
-                )}
-                Thêm ảnh hoạt động
-                <input
-                  type="file"
-                  accept="image/png,image/jpeg,image/webp"
-                  className="hidden"
-                  onChange={(e) => {
-                    const file = e.target.files?.[0] ?? null;
-                    e.currentTarget.value = "";
-                    void handleImageSlotUpload("gallery", file);
-                  }}
-                />
-              </label>
+          <section className="wdh-card overflow-hidden">
+            <div className="wdh-panel-head">
+              <h2 className="flex items-center gap-2 text-base font-bold text-[#0F172A]">
+                <ImageIcon className="h-4 w-4 shrink-0 text-[#1D4ED8]" />
+                <span>Thư viện ảnh hoạt động lớp học</span>
+              </h2>
             </div>
 
-            {gallery.length > 0 && (
-              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                {gallery.map((item) => (
-                  <div
-                    key={item.id}
-                    className="overflow-hidden rounded-xl border border-[#E4E3DD] bg-[#F8F7F4]"
-                  >
-                    {item.imageUrl && (
-                      <img
-                        src={item.imageUrl}
-                        alt={item.caption}
-                        className="h-40 w-full object-cover"
-                      />
-                    )}
-                    <div className="flex items-center justify-between gap-2 p-3">
-                      <input
-                        type="text"
-                        value={item.caption}
-                        maxLength={200}
-                        placeholder="Chú thích ảnh lớp học..."
-                        aria-label={`Chú thích ảnh hoạt động ${item.id}`}
-                        onChange={(e) => {
-                          const nextCaption = e.target.value;
-                          setGallery((prev) =>
-                            prev.map((g) =>
-                              g.id === item.id ? { ...g, caption: nextCaption } : g
-                            )
-                          );
-                        }}
-                        className="min-h-[44px] min-w-0 flex-1 rounded-lg border border-[#E4E3DD] bg-white px-2.5 text-xs text-[#18181B] focus:border-[#1D4ED8] focus:outline-none sm:min-h-[38px]"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => handleRemoveGalleryItem(item)}
-                        className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-lg border border-[#FECACA] bg-white p-1.5 text-[#B91C1C] hover:bg-[#FEF2F2] sm:min-h-[38px] sm:min-w-[38px]"
-                        aria-label="Xóa ảnh"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                  </div>
-                ))}
+            <div className="space-y-4 p-5">
+              <div className="flex flex-col gap-3 sm:flex-row">
+                <input
+                  type="text"
+                  value={galleryCaption}
+                  onChange={(e) => setGalleryCaption(e.target.value)}
+                  placeholder="Chú thích ngắn cho ảnh sắp tải lên..."
+                  aria-label="Chú thích ảnh hoạt động lớp học"
+                  maxLength={200}
+                  className="wdh-input min-h-[44px] flex-1 px-3.5 text-sm sm:min-h-[40px]"
+                />
+                <label className="inline-flex min-h-[44px] shrink-0 cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-lg bg-[#1D4ED8] px-4 text-sm font-semibold text-white hover:bg-[#1E40AF] sm:min-h-[40px]">
+                  {uploadingSlot === "gallery" ? (
+                    <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
+                  ) : (
+                    <Upload className="h-4 w-4 shrink-0" />
+                  )}
+                  <span>Thêm ảnh hoạt động</span>
+                  <input
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp"
+                    className="hidden"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0] ?? null;
+                      e.currentTarget.value = "";
+                      void handleImageSlotUpload("gallery", file);
+                    }}
+                  />
+                </label>
               </div>
-            )}
+
+              {gallery.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-[#CBD5E1] bg-[#F8FAFC] px-4 py-6 text-center text-xs text-[#475569]">
+                  Chưa có ảnh hoạt động nào. Nhập chú thích ngắn rồi nhấn &ldquo;Thêm ảnh hoạt động&rdquo; để giới thiệu không khí lớp học trên trang chủ.
+                </div>
+              ) : (
+                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                  {gallery.map((item) => (
+                    <div
+                      key={item.id}
+                      className="overflow-hidden rounded-xl border border-[#E2E8F0] bg-[#F8FAFC]"
+                    >
+                      {item.imageUrl && (
+                        <img
+                          src={item.imageUrl}
+                          alt={item.caption}
+                          className="h-40 w-full object-cover"
+                        />
+                      )}
+                      <div className="flex items-center justify-between gap-2 p-3">
+                        <input
+                          type="text"
+                          value={item.caption}
+                          maxLength={200}
+                          placeholder="Chú thích ảnh lớp học..."
+                          aria-label={`Chú thích ảnh hoạt động ${item.id}`}
+                          onChange={(e) => {
+                            const nextCaption = e.target.value;
+                            setGallery((prev) =>
+                              prev.map((g) =>
+                                g.id === item.id ? { ...g, caption: nextCaption } : g
+                              )
+                            );
+                          }}
+                          className="wdh-input min-h-[44px] min-w-0 flex-1 px-2.5 text-xs sm:min-h-[36px]"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveGalleryItem(item)}
+                          className="inline-flex min-h-[44px] min-w-[44px] shrink-0 cursor-pointer items-center justify-center rounded-lg border border-[#FECACA] bg-white p-1.5 text-[#B91C1C] hover:bg-[#FEF2F2] sm:min-h-[36px] sm:min-w-[36px]"
+                          aria-label="Xóa ảnh"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           </section>
 
-          <section className="space-y-4 rounded-2xl border border-[#E4E3DD] bg-white p-5">
-            <div className="flex items-center justify-between">
-              <h2 className="flex items-center gap-2 text-base font-semibold text-[#18181B]">
-                <BookOpen className="h-4 w-4 text-[#1D4ED8]" />
-                Tài liệu miễn phí theo khối lớp (https://)
+          <section className="wdh-card min-w-0 overflow-hidden">
+            <div className="wdh-panel-head flex flex-wrap items-center justify-between gap-3">
+              <h2 className="flex min-w-0 items-center gap-2 text-base font-bold text-[#0F172A]">
+                <BookOpen className="h-4 w-4 shrink-0 text-[#1D4ED8]" />
+                <span>Tài liệu miễn phí theo khối lớp</span>
               </h2>
               {freeResources.length < 30 && (
                 <button
@@ -2193,74 +2279,90 @@ export function BrandingAdminWorkspace({
                       },
                     ])
                   }
-                  className="inline-flex min-h-[44px] sm:min-h-[40px] items-center gap-1.5 rounded-xl border border-[#E4E3DD] bg-[#F8F7F4] px-3 text-xs font-semibold text-[#18181B] hover:bg-[#F2F0EA]"
+                  className="inline-flex min-h-[44px] shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#CBD5E1] bg-white px-3 text-xs font-semibold text-[#0F172A] hover:bg-[#F8FAFC] sm:min-h-[34px]"
                 >
-                  <Plus className="h-3.5 w-3.5" />
-                  Thêm tài liệu
+                  <Plus className="h-3.5 w-3.5 shrink-0 text-[#1D4ED8]" />
+                  <span>Thêm tài liệu</span>
                 </button>
               )}
             </div>
 
-            <div className="space-y-3">
-              {freeResources.map((res, idx) => (
-                <div
-                  key={res.id}
-                  className="grid gap-2.5 rounded-xl border border-[#E4E3DD] bg-[#F8F7F4] p-3.5 sm:grid-cols-[120px_1fr_1fr_auto]"
-                >
-                  <input
-                    type="text"
-                    value={res.gradeLevel}
-                    onChange={(e) =>
-                      setFreeResources((prev) =>
-                        prev.map((r, i) =>
-                          i === idx ? { ...r, gradeLevel: e.target.value } : r
-                        )
-                      )
-                    }
-                    placeholder="Khối (VD: Lớp 9)"
-                    aria-label={`Khối lớp của tài liệu thứ ${idx + 1}`}
-                    className="min-h-[44px] sm:min-h-[40px] rounded-lg border border-[#E4E3DD] bg-white px-2.5 text-sm"
-                  />
-                  <input
-                    type="text"
-                    value={res.title}
-                    onChange={(e) =>
-                      setFreeResources((prev) =>
-                        prev.map((r, i) =>
-                          i === idx ? { ...r, title: e.target.value } : r
-                        )
-                      )
-                    }
-                    placeholder="Tên tài liệu (VD: Bộ 20 đề vào 10)"
-                    aria-label={`Tên tài liệu thứ ${idx + 1}`}
-                    className="min-h-[44px] sm:min-h-[40px] rounded-lg border border-[#E4E3DD] bg-white px-2.5 text-sm"
-                  />
-                  <input
-                    type="url"
-                    value={res.url}
-                    onChange={(e) =>
-                      setFreeResources((prev) =>
-                        prev.map((r, i) =>
-                          i === idx ? { ...r, url: e.target.value } : r
-                        )
-                      )
-                    }
-                    placeholder="https://drive.google.com/..."
-                    aria-label={`Đường dẫn tài liệu thứ ${idx + 1}`}
-                    className="min-h-[44px] sm:min-h-[40px] rounded-lg border border-[#E4E3DD] bg-white px-2.5 text-sm"
-                  />
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setFreeResources((prev) => prev.filter((_, i) => i !== idx))
-                    }
-                    className="inline-flex min-h-[44px] sm:min-h-[40px] items-center justify-center rounded-lg border border-[#FECACA] bg-white px-2.5 text-[#B91C1C] hover:bg-[#FEF2F2]"
-                    aria-label="Xóa tài liệu"
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </button>
+            <div className="p-5">
+              {freeResources.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-[#CBD5E1] bg-[#F8FAFC] px-4 py-6 text-center text-xs text-[#475569]">
+                  Chưa có tài liệu miễn phí nào. Nhấn &ldquo;Thêm tài liệu&rdquo; để gắn đề cương hoặc bộ đề tham khảo cho phụ huynh và học sinh.
                 </div>
-              ))}
+              ) : (
+                <>
+                  <div className="hidden grid-cols-[minmax(96px,110px)_minmax(0,1fr)_minmax(0,1fr)_40px] gap-2.5 pb-2 text-[11px] font-semibold uppercase tracking-[0.04em] text-[#475569] sm:grid">
+                    <span>Khối lớp</span>
+                    <span>Tiêu đề</span>
+                    <span>Link tài liệu</span>
+                    <span className="sr-only">Thao tác</span>
+                  </div>
+                  <div className="divide-y divide-[#E2E8F0]">
+                    {freeResources.map((res, idx) => (
+                      <div
+                        key={res.id}
+                        className="grid grid-cols-[minmax(0,1fr)] gap-2.5 py-3 first:pt-0 last:pb-0 sm:grid-cols-[minmax(96px,110px)_minmax(0,1fr)_minmax(0,1fr)_auto]"
+                      >
+                        <input
+                          type="text"
+                          value={res.gradeLevel}
+                          onChange={(e) =>
+                            setFreeResources((prev) =>
+                              prev.map((r, i) =>
+                                i === idx ? { ...r, gradeLevel: e.target.value } : r
+                              )
+                            )
+                          }
+                          placeholder="Khối (VD: Lớp 9)"
+                          aria-label={`Khối lớp của tài liệu thứ ${idx + 1}`}
+                          className="wdh-input min-h-[44px] w-full min-w-0 px-2.5 text-sm sm:min-h-[40px]"
+                        />
+                        <input
+                          type="text"
+                          value={res.title}
+                          onChange={(e) =>
+                            setFreeResources((prev) =>
+                              prev.map((r, i) =>
+                                i === idx ? { ...r, title: e.target.value } : r
+                              )
+                            )
+                          }
+                          placeholder="Tên tài liệu (VD: Bộ 20 đề vào 10)"
+                          aria-label={`Tên tài liệu thứ ${idx + 1}`}
+                          className="wdh-input min-h-[44px] w-full min-w-0 px-2.5 text-sm sm:min-h-[40px]"
+                        />
+                        <input
+                          type="url"
+                          value={res.url}
+                          onChange={(e) =>
+                            setFreeResources((prev) =>
+                              prev.map((r, i) =>
+                                i === idx ? { ...r, url: e.target.value } : r
+                              )
+                            )
+                          }
+                          placeholder="https://drive.google.com/..."
+                          aria-label={`Đường dẫn tài liệu thứ ${idx + 1}`}
+                          className="wdh-input min-h-[44px] w-full min-w-0 px-2.5 text-sm sm:min-h-[40px]"
+                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setFreeResources((prev) => prev.filter((_, i) => i !== idx))
+                          }
+                          className="inline-flex min-h-[44px] min-w-[44px] shrink-0 cursor-pointer items-center justify-center rounded-lg border border-[#FECACA] bg-white px-2.5 text-[#B91C1C] hover:bg-[#FEF2F2] sm:min-h-[40px] sm:min-w-[40px]"
+                          aria-label="Xóa tài liệu"
+                        >
+                          <Trash2 className="h-4 w-4 shrink-0" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </>
+              )}
             </div>
           </section>
         </div>
@@ -2271,34 +2373,38 @@ export function BrandingAdminWorkspace({
           role="dialog"
           aria-modal="true"
           aria-labelledby="delete-honor-confirm-title"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          className="wdh-modal-backdrop fixed inset-0 z-50 flex items-center justify-center p-4"
           onClick={() => {
             if (!deletingHonor) setConfirmDeleteHonor(null);
           }}
         >
           <div
-            className="w-full max-w-md rounded-2xl border border-[#E4E3DD] bg-white p-5 shadow-2xl"
+            className="wdh-modal-shell w-full max-w-md overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
-            <h3
-              id="delete-honor-confirm-title"
-              className="text-base font-bold text-[#18181B]"
-            >
-              Xác nhận xóa mục vinh danh?
-            </h3>
-            <p className="mt-2 text-sm text-[#52525B]">
-              Mục vinh danh của{" "}
-              <strong className="text-[#18181B]">
-                {confirmDeleteHonor.studentName}
-              </strong>{" "}
-              ({confirmDeleteHonor.achievement}) sẽ bị xóa vĩnh viễn khỏi Bảng vàng công khai.
-            </p>
-            <div className="mt-5 flex justify-end gap-2">
+            <div className="border-b border-[#E2E8F0] px-5 py-4">
+              <h3
+                id="delete-honor-confirm-title"
+                className="text-base font-bold text-[#0F172A]"
+              >
+                Xác nhận xóa mục vinh danh?
+              </h3>
+            </div>
+            <div className="px-5 py-4">
+              <p className="text-sm leading-relaxed text-[#475569]">
+                Mục vinh danh của{" "}
+                <strong className="text-[#0F172A]">
+                  {confirmDeleteHonor.studentName}
+                </strong>{" "}
+                ({confirmDeleteHonor.achievement}) sẽ bị xóa vĩnh viễn khỏi Bảng vàng công khai.
+              </p>
+            </div>
+            <div className="flex justify-end gap-2 border-t border-[#E2E8F0] bg-[#F8FAFC] px-5 py-3">
               <button
                 type="button"
                 disabled={deletingHonor}
                 onClick={() => setConfirmDeleteHonor(null)}
-                className="min-h-[44px] cursor-pointer rounded-lg border border-[#E4E3DD] bg-white px-4 py-2 text-xs font-semibold text-[#18181B] hover:bg-[#F2F0EA] disabled:opacity-50 sm:min-h-[38px]"
+                className="min-h-[44px] cursor-pointer rounded-lg border border-[#CBD5E1] bg-white px-4 py-2 text-xs font-semibold text-[#334155] hover:bg-[#F8FAFC] disabled:opacity-50 sm:min-h-[36px]"
               >
                 Hủy
               </button>
@@ -2306,7 +2412,7 @@ export function BrandingAdminWorkspace({
                 type="button"
                 disabled={deletingHonor}
                 onClick={() => void handleDeleteHonor(confirmDeleteHonor.id)}
-                className="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-lg bg-[#B91C1C] px-4 py-2 text-xs font-semibold text-white hover:bg-[#991B1B] disabled:opacity-50 sm:min-h-[38px]"
+                className="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-lg bg-[#B91C1C] px-4 py-2 text-xs font-semibold text-white hover:bg-[#991B1B] disabled:opacity-50 sm:min-h-[36px]"
               >
                 {deletingHonor && (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />

@@ -9,6 +9,7 @@
     "test": "vitest run",
     "db:local": "tsx scripts/dev-db.ts",
     "db:seed:teachers": "tsx scripts/seed-production-tenants.ts",
+    "db:seed:demo": "tsx scripts/seed-live-demo.ts",
     "qa:e2e": "playwright test",
     "qa:e2e:functional": "playwright test e2e/functional",
     "qa:e2e:security": "playwright test e2e/security",

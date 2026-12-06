@@ -80,7 +80,7 @@ export function BrandedScoreCardModal({
       const dataUrl = await toPng(node, {
         pixelRatio: exportPixelRatio,
         cacheBust: true,
-        backgroundColor: "#F8F7F4",
+        backgroundColor: "#F8FAFC",
       });
       setExportedImageUrl(dataUrl);
       const safeName = `${payload.studentName}-${payload.examTitle}`
@@ -106,148 +106,155 @@ export function BrandedScoreCardModal({
       aria-modal="true"
       aria-label="Xuất phiếu điểm gửi Zalo"
       onClick={onClose}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+      className="wdh-modal-backdrop fixed inset-0 z-50 flex items-center justify-center p-4"
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="max-h-[92vh] w-full max-w-md overflow-y-auto rounded-2xl border border-[#E4E3DD] bg-white p-5 shadow-xl"
+        className="wdh-modal-shell flex max-h-[92vh] w-full max-w-md flex-col overflow-hidden"
       >
-        <div className="mb-4 flex items-center justify-between">
-          <h3 className="text-base font-bold text-[#18181B]">
+        <div className="flex items-center justify-between border-b border-[#E2E8F0] px-5 py-3.5">
+          <h3 className="text-base font-bold text-[#0F172A]">
             Phiếu Báo Điểm (Ảnh Zalo)
           </h3>
           <button
             ref={closeBtnRef}
             type="button"
             onClick={onClose}
-            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-[#E4E3DD] text-[#52525B] hover:bg-[#F8F7F4] sm:min-h-[36px] sm:min-w-[36px]"
+            className="inline-flex min-h-[44px] min-w-[44px] cursor-pointer items-center justify-center rounded-lg border border-[#CBD5E1] text-[#475569] hover:bg-[#F8FAFC] sm:min-h-[36px] sm:min-w-[36px]"
             aria-label="Đóng"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        {/* Rendered Score Card captured to PNG */}
-        <div
-          ref={cardRef}
-          className="overflow-hidden rounded-2xl border border-[#E4E3DD] bg-[#F8F7F4]"
-          style={{ fontFamily: "system-ui, -apple-system, sans-serif" }}
-        >
+        <div className="flex-1 overflow-y-auto p-5">
+          {/* Rendered Score Card captured to PNG */}
           <div
-            className="px-5 py-4 text-white"
-            style={{ backgroundColor: payload.primaryColor || "#1D4ED8" }}
+            ref={cardRef}
+            className="overflow-hidden rounded-2xl border border-[#D5DDE8] bg-[#F8FAFC]"
+            style={{ fontFamily: "system-ui, -apple-system, sans-serif" }}
           >
-            <div className="flex items-center justify-between gap-2">
-              <div>
-                <p className="text-[11px] font-semibold uppercase tracking-wider opacity-90">
-                  Phiếu báo kết quả học tập
+            <div
+              className="px-5 py-4 text-white"
+              style={{ backgroundColor: payload.primaryColor || "#1D4ED8" }}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <p className="text-xs font-medium opacity-90">
+                    Phiếu báo kết quả học tập
+                  </p>
+                  <p className="mt-0.5 text-lg font-bold">{payload.brandName}</p>
+                </div>
+                <Award className="h-7 w-7 opacity-90" />
+              </div>
+            </div>
+
+            <div className="space-y-4 p-5">
+              <div className="rounded-xl border border-[#E2E8F0] bg-white p-4">
+                <p className="text-xs font-medium text-[#475569]">Học sinh</p>
+                <p className="mt-0.5 text-lg font-bold text-[#0F172A]">
+                  {payload.studentName}
                 </p>
-                <p className="mt-0.5 text-lg font-bold">{payload.brandName}</p>
+                <p className="mt-1 text-xs leading-relaxed text-[#475569] tabular-nums">
+                  {payload.classGroupName ? (
+                    <>
+                      <span>Lớp: {payload.classGroupName}</span>{" "}
+                      <span aria-hidden="true" className="text-[#94A3B8]">
+                        ·
+                      </span>{" "}
+                    </>
+                  ) : null}
+                  <span>Ngày nộp: {formattedDate}</span>
+                </p>
               </div>
-              <Award className="h-7 w-7 opacity-90" />
-            </div>
-          </div>
 
-          <div className="space-y-4 p-5">
-            <div className="rounded-xl border border-[#E4E3DD] bg-white p-4">
-              <p className="text-xs font-medium text-[#52525B]">Học sinh</p>
-              <p className="mt-0.5 text-lg font-bold text-[#18181B]">
-                {payload.studentName}
-              </p>
-              <div className="mt-1 flex flex-wrap gap-2 text-xs text-[#52525B]">
-                {payload.classGroupName && (
-                  <span>Lớp: {payload.classGroupName}</span>
+              <div className="rounded-xl border border-[#E2E8F0] bg-white p-4 text-center">
+                <p className="text-xs font-semibold text-[#475569]">
+                  {payload.examTitle}
+                </p>
+                <div className="mt-2 flex items-baseline justify-center gap-1.5">
+                  <span
+                    className="text-5xl font-extrabold tabular-nums"
+                    style={{ color: payload.primaryColor || "#1D4ED8" }}
+                  >
+                    {displayScore}
+                  </span>
+                  <span className="text-lg font-semibold text-[#475569] tabular-nums">
+                    / {payload.totalMaxScore}
+                  </span>
+                </div>
+
+                {(payload.autoScore !== null || payload.essayScore !== null) && (
+                  <div className="mt-3 flex flex-wrap justify-center gap-2 text-xs font-medium text-[#475569] tabular-nums sm:gap-3">
+                    {payload.autoScore !== null && (
+                      <span className="rounded-lg bg-[#F1F5F9] px-2.5 py-1">
+                        Trắc nghiệm: {payload.autoScore}đ
+                      </span>
+                    )}
+                    {payload.essayScore !== null && (
+                      <span className="rounded-lg bg-[#F1F5F9] px-2.5 py-1">
+                        Tự luận: {payload.essayScore}đ
+                      </span>
+                    )}
+                  </div>
                 )}
-                <span>· Ngày nộp: {formattedDate}</span>
-              </div>
-            </div>
-
-            <div className="rounded-xl border border-[#E4E3DD] bg-white p-4 text-center">
-              <p className="text-xs font-semibold text-[#52525B]">
-                {payload.examTitle}
-              </p>
-              <div className="mt-2 flex items-baseline justify-center gap-1.5">
-                <span
-                  className="text-5xl font-extrabold tabular-nums"
-                  style={{ color: payload.primaryColor || "#1D4ED8" }}
-                >
-                  {displayScore}
-                </span>
-                <span className="text-lg font-semibold text-[#52525B] tabular-nums">
-                  / {payload.totalMaxScore}
-                </span>
               </div>
 
-              {(payload.autoScore !== null || payload.essayScore !== null) && (
-                <div className="mt-3 flex justify-center gap-3 text-xs font-medium text-[#52525B] tabular-nums">
-                  {payload.autoScore !== null && (
-                    <span className="rounded-lg bg-[#F2F0EA] px-2.5 py-1">
-                      Trắc nghiệm: {payload.autoScore}đ
-                    </span>
-                  )}
-                  {payload.essayScore !== null && (
-                    <span className="rounded-lg bg-[#F2F0EA] px-2.5 py-1">
-                      Tự luận: {payload.essayScore}đ
-                    </span>
-                  )}
+              {(payload.teacherComment || payload.autoComment) && (
+                <div className="rounded-xl border border-[#E2E8F0] bg-white p-4">
+                  <p className="text-xs font-semibold text-[#475569]">
+                    {payload.teacherComment
+                      ? `Nhận xét của ${payload.teacherName}`
+                      : "Nhận xét hệ thống"}
+                  </p>
+                  <p className="mt-1.5 whitespace-pre-line text-sm leading-relaxed text-[#0F172A]">
+                    {payload.teacherComment || payload.autoComment}
+                  </p>
                 </div>
               )}
-            </div>
 
-            {(payload.teacherComment || payload.autoComment) && (
-              <div className="rounded-xl border border-[#E4E3DD] bg-white p-4">
-                <p className="text-xs font-semibold text-[#52525B]">
-                  {payload.teacherComment
-                    ? `Nhận xét của ${payload.teacherName}`
-                    : "Nhận xét hệ thống"}
-                </p>
-                <p className="mt-1.5 whitespace-pre-line text-sm leading-relaxed text-[#18181B]">
-                  {payload.teacherComment || payload.autoComment}
-                </p>
+              <div className="flex items-center justify-between gap-2 pt-1 text-xs text-[#475569]">
+                <span>Giáo viên: {payload.teacherName}</span>
+                <span>{payload.brandName}</span>
               </div>
-            )}
-
-            <div className="flex items-center justify-between pt-1 text-[11px] text-[#52525B]">
-              <span>Giáo viên: {payload.teacherName}</span>
-              <span>{payload.brandName}</span>
             </div>
           </div>
+
+          {error && (
+            <p
+              role="alert"
+              className="mt-3 rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-3 py-2 text-xs text-[#B91C1C]"
+            >
+              {error}
+            </p>
+          )}
+
+          {isZaloWebView && exportedImageUrl && (
+            <div className="mt-3 space-y-2 rounded-xl border border-[#FCD34D] bg-[#FFFBEB] p-3">
+              <p className="text-xs font-medium text-[#92400E]">
+                Nếu Zalo không tự lưu file tải về, hãy nhấn giữ vào ảnh bên dưới để Lưu ảnh hoặc gửi trực tiếp:
+              </p>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={exportedImageUrl}
+                alt="Ảnh phiếu điểm PNG đã xuất"
+                className="mx-auto max-h-60 w-auto rounded-lg border border-[#D5DDE8] bg-white object-contain"
+              />
+            </div>
+          )}
+
+          {isZaloWebView && !exportedImageUrl && (
+            <p className="mt-3 rounded-xl border border-[#FCD34D] bg-[#FFFBEB] px-3 py-2 text-xs text-[#92400E]">
+              Đang mở trong Zalo: sau khi bấm Tải ảnh, bạn có thể nhấn giữ ảnh xem trước để lưu trực tiếp về máy.
+            </p>
+          )}
         </div>
 
-        {error && (
-          <p
-            role="alert"
-            className="mt-3 rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-3 py-2 text-xs text-[#B91C1C]"
-          >
-            {error}
-          </p>
-        )}
-
-        {isZaloWebView && exportedImageUrl && (
-          <div className="mt-3 space-y-2 rounded-xl border border-[#FDE68A] bg-[#FFFBEB] p-3">
-            <p className="text-xs font-medium text-[#92400E]">
-              Nếu Zalo không tự lưu file tải về, hãy nhấn giữ vào ảnh bên dưới để Lưu ảnh hoặc gửi trực tiếp:
-            </p>
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src={exportedImageUrl}
-              alt="Ảnh phiếu điểm PNG đã xuất"
-              className="mx-auto max-h-60 w-auto rounded-lg border border-[#E4E3DD] bg-white object-contain"
-            />
-          </div>
-        )}
-
-        {isZaloWebView && !exportedImageUrl && (
-          <p className="mt-3 rounded-xl border border-[#FDE68A] bg-[#FFFBEB] px-3 py-2 text-xs text-[#92400E]">
-            Đang mở trong Zalo: sau khi bấm Tải ảnh, bạn có thể nhấn giữ ảnh xem trước để lưu trực tiếp về máy.
-          </p>
-        )}
-
-        <div className="mt-4 flex justify-end gap-2">
+        <div className="flex flex-col-reverse gap-2 border-t border-[#E2E8F0] bg-[#F8FAFC] px-5 py-3.5 sm:flex-row sm:justify-end">
           <button
             type="button"
             onClick={onClose}
-            className="min-h-[44px] rounded-xl border border-[#E4E3DD] bg-[#F8F7F4] px-4 text-sm font-medium text-[#18181B]"
+            className="min-h-[44px] cursor-pointer rounded-lg border border-[#CBD5E1] bg-white px-4 text-sm font-semibold text-[#334155] hover:bg-[#F1F5F9] sm:min-h-[38px]"
           >
             Đóng
           </button>
@@ -255,7 +262,7 @@ export function BrandedScoreCardModal({
             type="button"
             onClick={handleDownloadPng}
             disabled={exporting}
-            className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-[#1D4ED8] px-4 text-sm font-semibold text-white hover:bg-[#1E40AF] disabled:opacity-60"
+            className="inline-flex min-h-[44px] cursor-pointer items-center justify-center gap-2 rounded-lg bg-[#1D4ED8] px-4 text-sm font-semibold text-white shadow-xs hover:bg-[#1E40AF] disabled:opacity-60 sm:min-h-[38px]"
           >
             {exporting ? (
               <Loader2 className="h-4 w-4 animate-spin" />

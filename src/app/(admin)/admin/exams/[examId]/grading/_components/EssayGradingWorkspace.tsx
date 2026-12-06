@@ -20,6 +20,7 @@ import {
   UserCheck,
 } from "lucide-react";
 import { EssayImageCanvas } from "@/app/(admin)/admin/exams/[examId]/grading/_components/EssayImageCanvas";
+import { Select } from "@/components/ui/Select";
 import {
   ATTEMPT_STATUS_META,
   BADGE_CLASSES,
@@ -644,14 +645,14 @@ export function EssayGradingWorkspace({
               };
 
   return (
-    <div className="space-y-4">
-      {/* Top Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E4E3DD] bg-white px-4 py-3">
-        <div className="min-w-0 space-y-1">
-          <div className="flex flex-wrap items-center gap-2 text-xs text-[#52525B]">
+    <div className="space-y-3">
+      {/* Compact Anchored Top Bar */}
+      <div className="wdh-card flex flex-wrap items-center justify-between gap-3 px-4 py-2.5">
+        <div className="min-w-0 space-y-0.5">
+          <div className="flex flex-wrap items-center gap-2 text-xs text-[#475569]">
             <Link
               href="/admin/exams"
-              className="inline-flex min-h-[44px] sm:min-h-[28px] items-center gap-1 font-medium text-[#1D4ED8] hover:text-[#1E40AF]"
+              className="inline-flex min-h-[44px] items-center gap-1 font-semibold text-[#1D4ED8] hover:text-[#1E40AF] sm:min-h-[26px]"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
               <span>Ngân hàng đề</span>
@@ -659,7 +660,7 @@ export function EssayGradingWorkspace({
             <span aria-hidden="true">/</span>
             <Link
               href={`/admin/exams/${exam.id}`}
-              className="inline-flex min-h-[44px] sm:min-h-[28px] items-center gap-1 font-medium text-[#52525B] hover:text-[#18181B]"
+              className="inline-flex min-h-[44px] items-center gap-1 font-medium text-[#475569] hover:text-[#0F172A] sm:min-h-[26px]"
             >
               <Settings2 className="h-3.5 w-3.5" />
               <span>Cấu hình đề</span>
@@ -667,11 +668,11 @@ export function EssayGradingWorkspace({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <h1 className="truncate text-lg font-semibold tracking-[-0.02em] text-[#18181B] sm:text-xl">
+            <h1 className="truncate text-base font-bold tracking-[-0.02em] text-[#0F172A] sm:text-lg">
               {exam.title}
             </h1>
             <span
-              className={`rounded-md border px-2 py-0.5 text-xs font-medium ${
+              className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold ${
                 exam.mode === "TIMED_EXAM"
                   ? BADGE_CLASSES.pending
                   : BADGE_CLASSES.accent
@@ -684,16 +685,16 @@ export function EssayGradingWorkspace({
 
         <div className="flex flex-wrap items-center gap-2">
           <span
-            className={`tabular-nums rounded-md border px-2.5 py-1 text-xs font-semibold ${headerQueueStatus.badgeClass}`}
+            className={`rounded-full border px-2.5 py-1 text-xs font-semibold tabular-nums ${headerQueueStatus.badgeClass}`}
           >
             {headerQueueStatus.label}
           </span>
 
-          <span className="tabular-nums font-mono rounded-md border border-[#E4E3DD] bg-[#F8F7F4] px-2.5 py-1 text-xs font-medium text-[#18181B]">
+          <span className="rounded-lg border border-[#D5DDE8] bg-[#F8FAFC] px-2.5 py-1 font-sans text-xs font-semibold text-[#0F172A] tabular-nums">
             Đã chấm {counts.graded}/{counts.total}
           </span>
 
-          <span className="tabular-nums font-mono hidden rounded-md border border-[#E4E3DD] bg-[#F8F7F4] px-2.5 py-1 text-xs text-[#52525B] sm:inline-block">
+          <span className="hidden rounded-lg border border-[#D5DDE8] bg-[#F8FAFC] px-2.5 py-1 font-sans text-xs text-[#475569] tabular-nums sm:inline-block">
             TN {formatExamScore(exam.maxAutoScore)} · TL{" "}
             {formatExamScore(exam.maxEssayScore)} · Tổng{" "}
             {formatExamScore(exam.totalMaxScore)}
@@ -705,17 +706,17 @@ export function EssayGradingWorkspace({
       <div
         role="tablist"
         aria-label="Chuyển khu vực chấm bài"
-        className="grid grid-cols-3 gap-1.5 rounded-xl border border-[#E4E3DD] bg-[#F2F0EA] p-1.5 lg:hidden"
+        className="grid grid-cols-3 gap-1 rounded-xl bg-[#E5EBF3] p-1 lg:hidden"
       >
         <button
           type="button"
           role="tab"
           aria-selected={mobileTab === "list"}
           onClick={() => setMobileTab("list")}
-          className={`min-h-[44px] cursor-pointer rounded-lg px-2 py-2 text-xs font-medium transition-colors ${
+          className={`min-h-[44px] cursor-pointer whitespace-nowrap rounded-lg px-1.5 py-2 font-sans text-xs font-medium tabular-nums transition-colors sm:px-2 ${
             mobileTab === "list"
-              ? "bg-white font-semibold text-[#1D4ED8]"
-              : "text-[#52525B] hover:text-[#18181B]"
+              ? "bg-white font-semibold text-[#1D4ED8] shadow-xs"
+              : "text-[#475569] hover:text-[#0F172A]"
           }`}
         >
           Danh sách ({filteredSubmissions.length})
@@ -725,10 +726,10 @@ export function EssayGradingWorkspace({
           role="tab"
           aria-selected={mobileTab === "canvas"}
           onClick={() => setMobileTab("canvas")}
-          className={`min-h-[44px] cursor-pointer rounded-lg px-2 py-2 text-xs font-medium transition-colors ${
+          className={`min-h-[44px] cursor-pointer whitespace-nowrap rounded-lg px-1.5 py-2 font-sans text-xs font-medium tabular-nums transition-colors sm:px-2 ${
             mobileTab === "canvas"
-              ? "bg-white font-semibold text-[#1D4ED8]"
-              : "text-[#52525B] hover:text-[#18181B]"
+              ? "bg-white font-semibold text-[#1D4ED8] shadow-xs"
+              : "text-[#475569] hover:text-[#0F172A]"
           }`}
         >
           Ảnh bài làm ({detail?.essayPhotoUrls.length ?? 0})
@@ -738,10 +739,10 @@ export function EssayGradingWorkspace({
           role="tab"
           aria-selected={mobileTab === "grade"}
           onClick={() => setMobileTab("grade")}
-          className={`min-h-[44px] cursor-pointer rounded-lg px-2 py-2 text-xs font-medium transition-colors ${
+          className={`min-h-[44px] cursor-pointer whitespace-nowrap rounded-lg px-1.5 py-2 font-sans text-xs font-medium transition-colors sm:px-2 ${
             mobileTab === "grade"
-              ? "bg-white font-semibold text-[#1D4ED8]"
-              : "text-[#52525B] hover:text-[#18181B]"
+              ? "bg-white font-semibold text-[#1D4ED8] shadow-xs"
+              : "text-[#475569] hover:text-[#0F172A]"
           }`}
         >
           Nhập điểm
@@ -749,18 +750,21 @@ export function EssayGradingWorkspace({
       </div>
 
       {/* 3-Column Desktop Grading Workspace */}
-      <div className="grid gap-4 lg:grid-cols-[260px_minmax(0,1fr)_300px] lg:items-start xl:grid-cols-[290px_minmax(0,1fr)_320px]">
+      <div className="grid gap-3.5 lg:grid-cols-[268px_minmax(0,1fr)_320px] lg:items-start xl:grid-cols-[292px_minmax(0,1fr)_350px]">
         {/* COLUMN 1: Submissions Queue */}
         <section
           aria-label="Danh sách bài nộp của học sinh"
           className={`${
             mobileTab === "list" ? "flex" : "hidden lg:flex"
-          } flex-col overflow-hidden rounded-xl border border-[#E4E3DD] bg-white lg:h-[calc(100vh-11.25rem)] lg:min-h-[580px]`}
+          } wdh-card flex-col overflow-hidden lg:h-[calc(100vh-11.25rem)] lg:min-h-[520px]`}
         >
-          <div className="space-y-2.5 border-b border-[#E4E3DD] bg-[#F2F0EA] p-3">
-            <div className="flex flex-wrap gap-1.5">
+          <div className="space-y-2.5 border-b border-[#E2E8F0] bg-[#F8FAFC] p-3">
+            {/* Single-row crisp 3-segment status filter */}
+            <div className="grid grid-cols-3 gap-1 rounded-lg bg-[#E5EBF3] p-1">
               {statusTabs.map((tab) => {
                 const active = statusFilter === tab.value;
+                const shortLabel =
+                  tab.value === "WAITING_ESSAY" ? "Chờ chấm" : tab.label;
                 return (
                   <button
                     key={tab.value}
@@ -768,21 +772,20 @@ export function EssayGradingWorkspace({
                     disabled={listLoading || saving}
                     onClick={() => handleFilterChange(tab.value, classGroupFilter)}
                     aria-pressed={active}
-                    className={`inline-flex min-h-[44px] sm:min-h-[32px] cursor-pointer items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
+                    aria-label={`${tab.label} ${tab.count}`}
+                    className={`inline-flex min-h-[44px] cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-md px-1.5 py-1 text-[11px] transition-all disabled:cursor-not-allowed disabled:opacity-60 sm:min-h-[32px] ${
                       active
-                        ? "border-[#1D4ED8] bg-[#1D4ED8] text-white"
-                        : "border-[#E4E3DD] bg-white text-[#18181B] hover:bg-[#F8F7F4]"
+                        ? "bg-white font-semibold text-[#0F172A] shadow-xs"
+                        : "font-medium text-[#475569] hover:text-[#0F172A]"
                     }`}
                   >
-                    <span>{tab.label}</span>
+                    <span>{shortLabel}</span>
                     <span
-                      className={`tabular-nums font-mono rounded px-1 py-0.5 text-[11px] leading-none ${
-                        active
-                          ? "bg-white/20 text-white"
-                          : "bg-[#F2F0EA] text-[#52525B]"
+                      className={`font-sans text-[10px] font-bold leading-none tabular-nums ${
+                        active ? "text-[#1D4ED8]" : "text-[#475569]"
                       }`}
                     >
-                      {tab.count}
+                      ({tab.count})
                     </span>
                   </button>
                 );
@@ -790,18 +793,19 @@ export function EssayGradingWorkspace({
             </div>
 
             {classGroups.length > 0 && (
-              <div>
+              <div className="min-w-0">
                 <label htmlFor="grading-class-filter" className="sr-only">
                   Lọc theo lớp hoặc ca học
                 </label>
-                <select
+                <Select
                   id="grading-class-filter"
                   value={classGroupFilter}
                   disabled={listLoading || saving}
                   onChange={(e) =>
                     handleFilterChange(statusFilter, e.target.value)
                   }
-                  className="w-full min-h-[44px] sm:min-h-[36px] rounded-lg border border-[#E4E3DD] bg-white px-2.5 py-1.5 text-xs text-[#18181B] disabled:opacity-60"
+                  className="wdh-input min-h-[44px] w-full px-2.5 py-1.5 text-xs sm:min-h-[36px]"
+                  chevronClassName="h-3.5 w-3.5"
                 >
                   <option value="">Tất cả lớp / ca học</option>
                   {classGroups.map((group) => (
@@ -809,7 +813,7 @@ export function EssayGradingWorkspace({
                       {group.name} ({group.joinCode})
                     </option>
                   ))}
-                </select>
+                </Select>
               </div>
             )}
 
@@ -826,8 +830,8 @@ export function EssayGradingWorkspace({
                   setCurrentPage(1);
                   setSearchQuery(e.target.value);
                 }}
-                placeholder="Tìm tên hoặc SĐT học sinh..."
-                className="w-full min-h-[44px] sm:min-h-[36px] rounded-lg border border-[#E4E3DD] bg-white pl-8 pr-2.5 py-1.5 text-xs text-[#18181B] placeholder:text-[#52525B]"
+                placeholder="Tìm tên hoặc SĐT..."
+                className="w-full min-h-[44px] sm:min-h-[36px] rounded-lg border border-[#D5DDE8] bg-white pl-8 pr-2.5 py-1.5 text-xs text-[#18181B] placeholder:text-[#52525B]"
               />
             </div>
           </div>
@@ -843,7 +847,7 @@ export function EssayGradingWorkspace({
 
           <div className="relative flex-1 overflow-y-auto overscroll-contain">
             {listLoading && (
-              <div className="flex items-center justify-center gap-2 border-b border-[#E4E3DD] bg-[#F8F7F4] px-3 py-2 text-xs text-[#52525B]">
+              <div className="flex items-center justify-center gap-2 border-b border-[#D5DDE8] bg-[#F8FAFC] px-3 py-2 text-xs text-[#52525B]">
                 <Loader2 className="h-3.5 w-3.5 animate-spin text-[#1D4ED8]" />
                 <span>Đang cập nhật danh sách...</span>
               </div>
@@ -874,7 +878,7 @@ export function EssayGradingWorkspace({
                       setCurrentPage(1);
                       setSearchQuery("");
                     }}
-                    className="mt-3 min-h-[44px] sm:min-h-[34px] cursor-pointer rounded-lg border border-[#E4E3DD] bg-white px-3 py-1.5 text-xs font-medium text-[#18181B] hover:bg-[#F2F0EA]"
+                    className="mt-3 min-h-[44px] sm:min-h-[34px] cursor-pointer rounded-lg border border-[#D5DDE8] bg-white px-3 py-1.5 text-xs font-medium text-[#18181B] hover:bg-[#F1F5F9]"
                   >
                     Xóa tìm kiếm
                   </button>
@@ -885,7 +889,7 @@ export function EssayGradingWorkspace({
                       onClick={() =>
                         handleFilterChange("GRADED", classGroupFilter)
                       }
-                      className="min-h-[44px] sm:min-h-[34px] cursor-pointer rounded-lg border border-[#E4E3DD] bg-white px-3 py-1.5 text-xs font-medium text-[#18181B] hover:bg-[#F2F0EA]"
+                      className="min-h-[44px] sm:min-h-[34px] cursor-pointer rounded-lg border border-[#D5DDE8] bg-white px-3 py-1.5 text-xs font-medium text-[#18181B] hover:bg-[#F1F5F9]"
                     >
                       Xem Đã chấm
                     </button>
@@ -902,7 +906,7 @@ export function EssayGradingWorkspace({
                 ) : null}
               </div>
             ) : (
-              <ul role="list" className="divide-y divide-[#E4E3DD]">
+              <ul role="list" className="divide-y divide-[#E2E8F0]">
                 {pagination.items.map((item) => {
                   const selected = item.attemptId === selectedAttemptId;
                   const meta = ATTEMPT_STATUS_META[item.status];
@@ -916,34 +920,38 @@ export function EssayGradingWorkspace({
                         className={`w-full cursor-pointer px-3.5 py-3 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
                           selected
                             ? "bg-[#EFF6FF]"
-                            : "bg-white hover:bg-[#F8F7F4]"
+                            : "bg-white hover:bg-[#F8FAFC]"
                         }`}
                       >
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0">
                             <p
-                              className={`truncate text-sm font-semibold ${
+                              className={`text-sm font-semibold ${
                                 selected ? "text-[#1D4ED8]" : "text-[#18181B]"
                               }`}
                             >
                               {item.student.fullName}
                             </p>
-                            <p className="truncate text-xs text-[#52525B]">
-                              {item.classGroup?.name ?? "Thi tự do / Ngoài lớp"}
-                              {item.student.phone
-                                ? ` · ${item.student.phone}`
-                                : ""}
-                            </p>
+                            <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-[#52525B]">
+                              <span>
+                                {item.classGroup?.name ?? "Thi tự do / Ngoài lớp"}
+                              </span>
+                              {item.student.phone && (
+                                <span className="font-sans tabular-nums text-[#18181B]/80">
+                                  {item.student.phone}
+                                </span>
+                              )}
+                            </div>
                           </div>
 
                           <span
-                            className={`shrink-0 rounded border px-1.5 py-0.5 text-[11px] font-medium ${meta.badgeClass}`}
+                            className={`shrink-0 rounded border px-1.5 py-0.5 text-xs font-medium ${meta.badgeClass}`}
                           >
                             {meta.label}
                           </span>
                         </div>
 
-                        <div className="tabular-nums font-mono mt-2 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-[#52525B]">
+                        <div className="font-sans tabular-nums mt-2 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-[#52525B]">
                           <span>
                             TN:{" "}
                             <strong className="font-semibold text-[#18181B]">
@@ -956,14 +964,14 @@ export function EssayGradingWorkspace({
                               {formatExamScore(item.totalScore)}
                             </strong>
                           </span>
-                          <span className="inline-flex items-center gap-1 font-sans">
+                          <span className="inline-flex items-center gap-1">
                             <ImageIcon className="h-3 w-3" />
                             <span>{item.essayPhotoCount} ảnh</span>
                           </span>
                           {item.hasTeacherComment && (
                             <span
                               title="Đã có lời phê"
-                              className="inline-flex items-center gap-1 font-sans text-[#047857]"
+                              className="inline-flex items-center gap-1 text-[#047857]"
                             >
                               <MessageSquareText className="h-3 w-3" />
                             </span>
@@ -971,9 +979,9 @@ export function EssayGradingWorkspace({
                         </div>
 
                         {item.tabSwitchCount > 0 && (
-                          <div className="mt-2 inline-flex items-center gap-1 rounded border border-[#FDE68A] bg-[#FFFBEB] px-1.5 py-0.5 text-[11px] font-medium text-[#B45309]">
+                          <div className="mt-2 inline-flex items-center gap-1 rounded border border-[#FDE68A] bg-[#FFFBEB] px-1.5 py-0.5 text-xs font-medium text-[#B45309]">
                             <AlertTriangle className="h-3 w-3 shrink-0" />
-                            <span className="tabular-nums">
+                            <span className="font-sans tabular-nums">
                               {item.tabSwitchCount} lần chuyển tab
                             </span>
                           </div>
@@ -989,14 +997,14 @@ export function EssayGradingWorkspace({
           {pagination.totalPages > 1 && (
             <nav
               aria-label="Phân trang danh sách bài nộp"
-              className="flex items-center justify-between gap-2 border-t border-[#E4E3DD] bg-[#F8F7F4] px-3 py-2 text-xs text-[#52525B]"
+              className="flex items-center justify-between gap-2 border-t border-[#D5DDE8] bg-[#F8FAFC] px-3 py-2 text-xs text-[#52525B]"
             >
               <button
                 type="button"
                 disabled={pagination.currentPage <= 1}
                 onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
                 aria-label="Trang trước"
-                className="inline-flex min-h-[44px] sm:min-h-[32px] cursor-pointer items-center gap-1 rounded border border-[#E4E3DD] bg-white px-2 py-1 font-medium text-[#18181B] hover:bg-[#F2F0EA] disabled:cursor-not-allowed disabled:opacity-45"
+                className="inline-flex min-h-[44px] sm:min-h-[32px] cursor-pointer items-center gap-1 rounded border border-[#D5DDE8] bg-white px-2 py-1 font-medium text-[#18181B] hover:bg-[#F1F5F9] disabled:cursor-not-allowed disabled:opacity-45"
               >
                 <ChevronLeft className="h-3.5 w-3.5" />
                 <span>Trước</span>
@@ -1011,7 +1019,7 @@ export function EssayGradingWorkspace({
                   setCurrentPage((p) => Math.min(pagination.totalPages, p + 1))
                 }
                 aria-label="Trang sau"
-                className="inline-flex min-h-[44px] sm:min-h-[32px] cursor-pointer items-center gap-1 rounded border border-[#E4E3DD] bg-white px-2 py-1 font-medium text-[#18181B] hover:bg-[#F2F0EA] disabled:cursor-not-allowed disabled:opacity-45"
+                className="inline-flex min-h-[44px] sm:min-h-[32px] cursor-pointer items-center gap-1 rounded border border-[#D5DDE8] bg-white px-2 py-1 font-medium text-[#18181B] hover:bg-[#F1F5F9] disabled:cursor-not-allowed disabled:opacity-45"
               >
                 <span>Sau</span>
                 <ChevronRight className="h-3.5 w-3.5" />
@@ -1025,7 +1033,7 @@ export function EssayGradingWorkspace({
           {!selectedAttemptId && !detailLoading && !detail ? (
             <section
               aria-label="Trạng thái danh sách bài nộp"
-              className="flex min-h-[460px] flex-col items-center justify-center rounded-xl border border-[#E4E3DD] bg-white px-6 py-12 text-center lg:h-[calc(100vh-11.25rem)] lg:min-h-[580px]"
+              className="wdh-card flex min-h-[460px] flex-col items-center justify-center px-6 py-12 text-center lg:h-[calc(100vh-11.25rem)] lg:min-h-[520px]"
             >
               <div className="flex h-12 w-12 items-center justify-center rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] text-[#047857]">
                 <CheckCircle2 className="h-6 w-6" />
@@ -1061,7 +1069,7 @@ export function EssayGradingWorkspace({
                     onClick={() =>
                       handleFilterChange("GRADED", classGroupFilter)
                     }
-                    className="inline-flex min-h-[44px] cursor-pointer items-center rounded-lg border border-[#E4E3DD] bg-white px-4 py-2 text-sm font-medium text-[#18181B] hover:bg-[#F2F0EA]"
+                    className="inline-flex min-h-[44px] cursor-pointer items-center rounded-lg border border-[#D5DDE8] bg-white px-4 py-2 text-sm font-medium text-[#18181B] hover:bg-[#F1F5F9]"
                   >
                     Xem bài Đã chấm ({counts.graded})
                   </button>
@@ -1092,7 +1100,7 @@ export function EssayGradingWorkspace({
           aria-label="Bảng nhập điểm Phần IV và lời phê"
           className={`${
             mobileTab === "grade" ? "flex" : "hidden lg:flex"
-          } flex-col overflow-hidden rounded-xl border border-[#E4E3DD] bg-white lg:h-[calc(100vh-11.25rem)] lg:min-h-[580px]`}
+          } wdh-card flex-col overflow-hidden lg:h-[calc(100vh-11.25rem)] lg:min-h-[520px]`}
         >
           {detailLoading && !detail ? (
             <div className="flex flex-1 flex-col items-center justify-center gap-2 p-6 text-center">
@@ -1130,26 +1138,28 @@ export function EssayGradingWorkspace({
             </div>
           ) : (
             <>
-              <div className="flex-1 space-y-4 overflow-y-auto overscroll-contain p-4">
-                {/* Read-only Student Header */}
-                <div className="space-y-2 border-b border-[#E4E3DD] pb-3.5">
+              <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain p-3.5">
+                {/* Compact Student Header */}
+                <div className="space-y-1.5 border-b border-[#E2E8F0] pb-2.5">
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
-                      <h2 className="truncate text-base font-semibold text-[#18181B]">
+                      <h2 className="truncate text-sm font-bold text-[#0F172A]">
                         {detail.student.fullName}
                       </h2>
-                      <p className="mt-0.5 text-xs text-[#52525B]">
-                        {detail.classGroup?.name ?? "Thi tự do"}
-                        {detail.student.phone
-                          ? ` · ${detail.student.phone}`
-                          : ""}
-                        {detail.student.schoolGrade
-                          ? ` · ${detail.student.schoolGrade}`
-                          : ""}
-                      </p>
+                      <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-[#475569]">
+                        <span>{detail.classGroup?.name ?? "Thi tự do"}</span>
+                        {detail.student.phone && (
+                          <span className="font-sans text-[#475569] tabular-nums">
+                            {detail.student.phone}
+                          </span>
+                        )}
+                        {detail.student.schoolGrade && (
+                          <span>{detail.student.schoolGrade}</span>
+                        )}
+                      </div>
                     </div>
                     <span
-                      className={`shrink-0 rounded-md border px-2 py-0.5 text-xs font-medium ${
+                      className={`shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-semibold ${
                         ATTEMPT_STATUS_META[detail.status].badgeClass
                       }`}
                     >
@@ -1157,18 +1167,17 @@ export function EssayGradingWorkspace({
                     </span>
                   </div>
 
-                  <p className="tabular-nums text-xs text-[#52525B]">
+                  <p className="text-[11px] text-[#475569] tabular-nums">
                     {detail.submittedAt
                       ? `Nộp lúc: ${formatViDateTime(detail.submittedAt)}`
                       : `Bắt đầu lúc: ${formatViDateTime(detail.startedAt)}`}
                   </p>
 
                   {detail.tabSwitchCount > 0 && (
-                    <div className="flex items-center gap-2 rounded-lg border border-[#FDE68A] bg-[#FFFBEB] px-3 py-2 text-xs font-medium text-[#B45309]">
-                      <AlertTriangle className="h-4 w-4 shrink-0" />
+                    <div className="flex items-center gap-1.5 rounded-lg border border-[#FDE68A] bg-[#FFFBEB] px-2.5 py-1.5 text-[11px] font-medium text-[#B45309]">
+                      <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
                       <span className="tabular-nums">
-                        Cảnh báo: Học sinh đã chuyển tab {detail.tabSwitchCount}{" "}
-                        lần trong lúc làm bài.
+                        Chuyển tab {detail.tabSwitchCount} lần trong lúc làm bài.
                       </span>
                     </div>
                   )}
@@ -1176,51 +1185,47 @@ export function EssayGradingWorkspace({
                   {isAttemptOpen && (
                     <div
                       role="alert"
-                      className="flex items-start gap-2 rounded-lg border border-[#FDE68A] bg-[#FFFBEB] px-3 py-2 text-xs font-medium text-[#B45309]"
+                      className="flex items-start gap-2 rounded-lg border border-[#FDE68A] bg-[#FFFBEB] px-2.5 py-1.5 text-xs font-medium text-[#B45309]"
                     >
-                      <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" />
+                      <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                       <span>
-                        Học sinh chưa nộp bài. Các ô nhập điểm và lưu bài được
-                        khóa cho đến khi bài thi hoàn tất.
+                        Học sinh chưa nộp bài. Các ô nhập điểm được khóa cho đến khi bài thi hoàn tất.
                       </span>
                     </div>
                   )}
                 </div>
 
-                {/* Read-only Part I-III & Live Total Summary */}
-                <div className="divide-y divide-[#E4E3DD] rounded-lg border border-[#E4E3DD] bg-[#F8F7F4]">
-                  <div className="flex items-center justify-between px-3 py-2 text-xs">
-                    <span className="text-[#52525B]">
-                      Phần I–III (Trắc nghiệm)
-                    </span>
-                    <span className="tabular-nums font-mono font-semibold text-[#18181B]">
-                      {formatExamScore(detail.autoScore)} /{" "}
-                      {formatExamScore(detail.maxAutoScore)}
-                    </span>
+                {/* Compact 3-Column Score Breakdown Strip */}
+                <div className="grid grid-cols-3 divide-x divide-[#E2E8F0] overflow-hidden rounded-lg border border-[#D5DDE8] bg-[#F8FAFC] text-center">
+                  <div className="px-2 py-2">
+                    <div className="text-[10px] font-semibold uppercase tracking-wide text-[#475569]">
+                      Trắc nghiệm
+                    </div>
+                    <div className="mt-0.5 font-sans text-xs font-bold text-[#0F172A] tabular-nums">
+                      {formatExamScore(detail.autoScore)}/{formatExamScore(detail.maxAutoScore)}
+                    </div>
                   </div>
-                  <div className="flex items-center justify-between px-3 py-2 text-xs">
-                    <span className="text-[#52525B]">
-                      Phần IV (Tự luận)
-                    </span>
-                    <span className="tabular-nums font-mono font-semibold text-[#1D4ED8]">
-                      {formatExamScore(liveEssayScore)} /{" "}
-                      {formatExamScore(detail.maxEssayScore)}
-                    </span>
+                  <div className="px-2 py-2">
+                    <div className="text-[10px] font-semibold uppercase tracking-wide text-[#475569]">
+                      Tự luận
+                    </div>
+                    <div className="mt-0.5 font-sans text-xs font-bold text-[#1D4ED8] tabular-nums">
+                      {formatExamScore(liveEssayScore)}/{formatExamScore(detail.maxEssayScore)}
+                    </div>
                   </div>
-                  <div className="flex items-center justify-between px-3 py-2.5">
-                    <span className="text-xs font-semibold text-[#18181B]">
-                      Tổng điểm dự kiến
-                    </span>
-                    <span className="tabular-nums font-mono text-base font-bold text-[#18181B]">
-                      {formatExamScore(liveTotalScore)} /{" "}
-                      {formatExamScore(detail.totalMaxScore)}
-                    </span>
+                  <div className="bg-[#EFF6FF]/60 px-2 py-2">
+                    <div className="text-[10px] font-semibold uppercase tracking-wide text-[#1D4ED8]">
+                      Tổng điểm
+                    </div>
+                    <div className="mt-0.5 font-sans text-sm font-bold text-[#0F172A] tabular-nums">
+                      {formatExamScore(liveTotalScore)}/{formatExamScore(detail.totalMaxScore)}
+                    </div>
                   </div>
                 </div>
 
                 {/* Part IV Per-Question Inputs */}
                 {!detail.hasPart4 || detail.part4Questions.length === 0 ? (
-                  <div className="rounded-lg border border-[#E4E3DD] bg-[#F8F7F4] px-3.5 py-3 text-xs text-[#52525B]">
+                  <div className="rounded-lg border border-[#D5DDE8] bg-[#F8FAFC] px-3.5 py-3 text-xs text-[#52525B]">
                     Đề thi này không có câu Tự luận (Phần IV). Điểm tổng được
                     tính hoàn toàn từ kết quả chấm tự động Phần I–III.
                   </div>
@@ -1230,7 +1235,7 @@ export function EssayGradingWorkspace({
                       <h3 className="text-xs font-semibold text-[#18181B]">
                         Điểm từng câu Phần IV
                       </h3>
-                      <span className="text-[11px] text-[#52525B]">
+                      <span className="text-xs text-[#52525B]">
                         Hỗ trợ dấu . hoặc ,
                       </span>
                     </div>
@@ -1257,7 +1262,7 @@ export function EssayGradingWorkspace({
                                 Câu {question.questionNumber}
                                 {question.title ? ` — ${question.title}` : ""}
                               </label>
-                              <span className="tabular-nums font-mono shrink-0 text-[11px] text-[#52525B]">
+                              <span className="font-sans tabular-nums shrink-0 text-xs text-[#52525B]">
                                 Tối đa {formatExamScore(question.maxScore)}đ
                               </span>
                             </div>
@@ -1292,10 +1297,10 @@ export function EssayGradingWorkspace({
                               placeholder={`0 – ${formatExamScore(
                                 question.maxScore
                               )}`}
-                              className={`tabular-nums font-mono w-full min-h-[44px] rounded-lg border bg-white px-3 py-2 text-right text-sm font-medium text-[#18181B] placeholder:text-[#52525B] disabled:cursor-not-allowed disabled:bg-[#F2F0EA] disabled:opacity-70 ${
+                              className={`font-sans tabular-nums w-full min-h-[44px] rounded-lg border bg-white px-3 py-2 text-right text-sm font-medium text-[#18181B] placeholder:text-[#52525B] disabled:cursor-not-allowed disabled:bg-[#F1F5F9] disabled:opacity-70 ${
                                 showError
                                   ? "border-[#B91C1C] bg-[#FEF2F2]/40"
-                                  : "border-[#E4E3DD]"
+                                  : "border-[#D5DDE8]"
                               }`}
                             />
 
@@ -1316,8 +1321,8 @@ export function EssayGradingWorkspace({
 
                 {/* Auto-generated System Feedback + Manual Teacher Comment (all exams) */}
                 {detail.autoComment && (
-                  <div className="space-y-2 rounded-lg border border-[#E4E3DD] bg-[#F8F7F4] p-3">
-                    <div className="flex items-center justify-between gap-2">
+                  <div className="space-y-2 rounded-lg border border-[#D5DDE8] bg-[#F8FAFC] p-3">
+                    <div className="flex flex-col items-start gap-1.5">
                       <span className="text-xs font-semibold text-[#18181B]">
                         Nhận xét tự động của hệ thống
                       </span>
@@ -1333,7 +1338,7 @@ export function EssayGradingWorkspace({
                           setSaveError(null);
                           setSaveStatus(null);
                         }}
-                        className="inline-flex min-h-[44px] cursor-pointer items-center rounded-md border border-[#BFDBFE] bg-[#EFF6FF] px-2.5 py-1 text-[11px] font-semibold text-[#1D4ED8] transition-colors hover:bg-[#DBEAFE] disabled:opacity-50 sm:min-h-[32px]"
+                        className="inline-flex min-h-[44px] cursor-pointer items-center whitespace-nowrap rounded-md border border-[#BFDBFE] bg-[#EFF6FF] px-2.5 py-1 text-xs font-semibold text-[#1D4ED8] transition-colors hover:bg-[#DBEAFE] disabled:opacity-50 sm:min-h-[32px]"
                       >
                         Chèn vào lời phê để sửa
                       </button>
@@ -1352,14 +1357,14 @@ export function EssayGradingWorkspace({
                     >
                       Lời phê thủ công của cô
                     </label>
-                    <span className="tabular-nums font-mono text-[11px] text-[#52525B]">
+                    <span className="font-sans tabular-nums text-xs text-[#52525B]">
                       {teacherComment.length}/{MAX_TEACHER_COMMENT_LENGTH}
                     </span>
                   </div>
 
                   <textarea
                     id="teacher-comment-input"
-                    rows={4}
+                    rows={3}
                     maxLength={MAX_TEACHER_COMMENT_LENGTH}
                     disabled={saving || detailLoading || isAttemptOpen}
                     value={teacherComment}
@@ -1369,13 +1374,13 @@ export function EssayGradingWorkspace({
                       setSaveStatus(null);
                     }}
                     placeholder="Ghi nhận xét về hướng làm, bước biến đổi hoặc lỗi cần lưu ý..."
-                    className="w-full rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm text-[#18181B] placeholder:text-[#52525B] disabled:cursor-not-allowed disabled:bg-[#F2F0EA] disabled:opacity-70"
+                    className="wdh-input w-full rounded-lg px-3 py-2 text-sm placeholder:text-[#64748B] disabled:cursor-not-allowed disabled:bg-[#F1F5F9] disabled:opacity-70"
                   />
                 </div>
               </div>
 
-              {/* Pinned Action Bar */}
-              <div className="space-y-2.5 border-t border-[#E4E3DD] bg-[#F2F0EA] p-3.5">
+              {/* Compact Pinned Action Bar */}
+              <div className="space-y-2 border-t border-[#E2E8F0] bg-[#F8FAFC] p-3">
                 {saveError && (
                   <div
                     role="alert"
@@ -1394,17 +1399,17 @@ export function EssayGradingWorkspace({
                   </div>
                 )}
 
-                <div className="grid gap-2">
+                <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-[1fr_auto]">
                   <button
                     type="button"
                     disabled={saving || detailLoading || isAttemptOpen}
                     onClick={() => handleSaveGrade(true)}
-                    className="inline-flex min-h-[44px] w-full cursor-pointer items-center justify-center gap-2 rounded-lg bg-[#1D4ED8] px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-[#1E40AF] disabled:cursor-not-allowed disabled:opacity-50"
+                    className="inline-flex min-h-[44px] w-full cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-[#1D4ED8] px-3 py-2 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-[#1E40AF] disabled:cursor-not-allowed disabled:opacity-50 lg:min-h-[38px]"
                   >
                     {saving ? (
-                      <Loader2 className="h-4 w-4 animate-spin" />
+                      <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
                     ) : (
-                      <ArrowRight className="h-4 w-4" />
+                      <ArrowRight className="h-3.5 w-3.5 shrink-0" />
                     )}
                     <span>Lưu &amp; Chuyển bài tiếp</span>
                   </button>
@@ -1413,12 +1418,12 @@ export function EssayGradingWorkspace({
                     type="button"
                     disabled={saving || detailLoading || isAttemptOpen}
                     onClick={() => handleSaveGrade(false)}
-                    className="inline-flex min-h-[44px] w-full cursor-pointer items-center justify-center gap-2 rounded-lg border border-[#E4E3DD] bg-white px-4 py-2 text-sm font-medium text-[#18181B] transition-colors hover:bg-[#F8F7F4] disabled:cursor-not-allowed disabled:opacity-50"
+                    className="inline-flex min-h-[44px] w-full cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-[#CBD5E1] bg-white px-3 py-2 text-xs font-semibold text-[#0F172A] transition-colors hover:border-[#94A3B8] hover:bg-[#F1F5F9] disabled:cursor-not-allowed disabled:opacity-50 lg:min-h-[38px]"
                   >
                     {saving ? (
-                      <Loader2 className="h-4 w-4 animate-spin" />
+                      <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
                     ) : (
-                      <Save className="h-4 w-4 text-[#52525B]" />
+                      <Save className="h-3.5 w-3.5 shrink-0 text-[#475569]" />
                     )}
                     <span>{detail.hasPart4 ? "Lưu điểm" : "Lưu nhận xét"}</span>
                   </button>
@@ -1431,7 +1436,7 @@ export function EssayGradingWorkspace({
 
       {pendingSwitchAction !== null && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#18181B]/45 p-4"
+          className="wdh-modal-backdrop fixed inset-0 z-50 flex items-center justify-center p-4"
           onClick={() => setPendingSwitchAction(null)}
         >
           <div
@@ -1439,29 +1444,30 @@ export function EssayGradingWorkspace({
             aria-modal="true"
             aria-labelledby="grading-dirty-dialog-title"
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md space-y-4 rounded-xl border border-[#E4E3DD] bg-white p-5 shadow-xl"
+            className="wdh-modal-shell w-full max-w-md overflow-hidden"
           >
-            <div className="flex items-start gap-3">
+            <div className="flex items-start gap-3 border-b border-[#E2E8F0] px-5 py-4">
               <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-[#B45309]" />
               <div className="space-y-1">
                 <h2
                   id="grading-dirty-dialog-title"
-                  className="text-base font-semibold text-[#18181B]"
+                  className="text-base font-bold text-[#0F172A]"
                 >
                   Chưa lưu điểm hoặc lời phê
                 </h2>
-                <p className="text-sm text-[#52525B]">
-                  Bạn có điểm hoặc lời phê chưa lưu cho{" "}
-                  <strong>{detail?.student.fullName ?? "học sinh này"}</strong>. Nếu chuyển ngay, các thay đổi chưa lưu sẽ bị mất.
-                </p>
               </div>
             </div>
-
-            <div className="flex flex-wrap justify-end gap-2">
+            <div className="px-5 py-4">
+              <p className="text-sm leading-relaxed text-[#475569]">
+                Bạn có điểm hoặc lời phê chưa lưu cho{" "}
+                <strong className="font-semibold text-[#0F172A]">{detail?.student.fullName ?? "học sinh này"}</strong>. Nếu chuyển ngay, các thay đổi chưa lưu sẽ bị mất.
+              </p>
+            </div>
+            <div className="flex flex-wrap justify-end gap-2 border-t border-[#E2E8F0] bg-[#F8FAFC] px-5 py-3.5">
               <button
                 type="button"
                 onClick={() => setPendingSwitchAction(null)}
-                className="inline-flex min-h-[44px] cursor-pointer items-center rounded-lg border border-[#E4E3DD] bg-white px-4 py-2 text-sm font-medium text-[#18181B] hover:bg-[#F2F0EA]"
+                className="inline-flex min-h-[44px] cursor-pointer items-center rounded-lg border border-[#CBD5E1] bg-white px-4 py-2 text-sm font-semibold text-[#334155] hover:bg-[#F1F5F9] sm:min-h-[38px]"
               >
                 Ở lại sửa tiếp
               </button>
@@ -1479,7 +1485,7 @@ export function EssayGradingWorkspace({
                     );
                   }
                 }}
-                className="inline-flex min-h-[44px] cursor-pointer items-center rounded-lg bg-[#B91C1C] px-4 py-2 text-sm font-medium text-white hover:bg-[#991B1B]"
+                className="inline-flex min-h-[44px] cursor-pointer items-center rounded-lg bg-[#B91C1C] px-4 py-2 text-sm font-semibold text-white shadow-xs hover:bg-[#991B1B] sm:min-h-[38px]"
               >
                 Bỏ thay đổi
               </button>

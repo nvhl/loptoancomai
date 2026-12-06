@@ -52,7 +52,7 @@ export default async function StudentClassCoursePage(context: {
             <span>Quay lại lớp học của tôi</span>
           </Link>
 
-          <section className="rounded-xl border border-[#E4E3DD] bg-white p-6">
+          <section className="rounded-xl border border-[#D5DDE8] bg-white p-6">
             <div className="flex items-start gap-3">
               <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-[#FDE68A] bg-[#FFFBEB] text-[#B45309]">
                 <Lock className="h-5 w-5" />

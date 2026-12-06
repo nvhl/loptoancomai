@@ -154,7 +154,7 @@ function AccessNoticePanel({
         <span>{backLabel}</span>
       </Link>
 
-      <section className="rounded-xl border border-[#E4E3DD] bg-white p-6">
+      <section className="rounded-xl border border-[#D5DDE8] bg-white p-6">
         <div className="flex items-start gap-3">
           <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-[#FDE68A] bg-[#FFFBEB] text-[#B45309]">
             <Lock className="h-5 w-5" />
@@ -282,7 +282,7 @@ function PaywallExamNoticePanel({
             </Link>
             <Link
               href={backHref}
-              className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-2 rounded-lg border border-[#E4E3DD] bg-white px-4 py-2 text-sm font-medium text-[#18181B] transition-colors duration-150 hover:bg-[#F2F0EA] sm:min-h-[36px]"
+              className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-2 rounded-lg border border-[#D5DDE8] bg-white px-4 py-2 text-sm font-medium text-[#18181B] transition-colors duration-150 hover:bg-[#F1F5F9] sm:min-h-[36px]"
             >
               <ArrowLeft className="h-4 w-4" />
               <span>{backLabel}</span>
@@ -307,8 +307,8 @@ function PaywallExamNoticePanel({
           scoreCardContext={scoreCardContext}
         />
       ) : finishedAttempts.length > 0 && attemptsDto ? (
-        <section className="overflow-hidden rounded-xl border border-[#E4E3DD] bg-white">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E4E3DD] px-5 py-3.5">
+        <section className="overflow-hidden rounded-xl border border-[#D5DDE8] bg-white">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#D5DDE8] px-5 py-3.5">
             <h2 className="text-base font-semibold text-[#18181B]">
               Lịch sử bài đã nộp ({finishedAttempts.length})
             </h2>
@@ -320,7 +320,7 @@ function PaywallExamNoticePanel({
             )}
           </div>
 
-          <div className="divide-y divide-[#E4E3DD]">
+          <div className="divide-y divide-[#E2E8F0]">
             {finishedAttempts.map((item, idx) => (
               <div
                 key={item.id}
@@ -331,7 +331,7 @@ function PaywallExamNoticePanel({
                     <span className="text-sm font-semibold text-[#18181B]">
                       Lần {finishedAttempts.length - idx}
                     </span>
-                    <span className="inline-flex items-center rounded border border-[#E4E3DD] bg-[#F8F7F4] px-2 py-0.5 text-xs font-medium text-[#52525B]">
+                    <span className="inline-flex items-center rounded border border-[#D5DDE8] bg-[#F8FAFC] px-2 py-0.5 text-xs font-medium text-[#52525B]">
                       {PAYWALL_STATUS_LABELS[item.status]}
                     </span>
                   </div>
@@ -365,7 +365,7 @@ function PaywallExamNoticePanel({
           </div>
 
           {latestTeacherComment && (
-            <div className="border-t border-[#E4E3DD] bg-[#F8F7F4] px-5 py-3.5 text-sm text-[#18181B]">
+            <div className="border-t border-[#D5DDE8] bg-[#F8FAFC] px-5 py-3.5 text-sm text-[#18181B]">
               <p className="text-xs font-semibold text-[#52525B]">
                 Nhận xét của giáo viên (bài gần nhất):
               </p>

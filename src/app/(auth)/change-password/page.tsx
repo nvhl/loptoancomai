@@ -78,20 +78,25 @@ export default async function ChangePasswordPage({
             : "Tạo mật khẩu để có thể đăng nhập bằng SĐT ngoài Google."
       }
       footer={
-        <div className="flex flex-wrap items-center justify-center gap-3">
-          {backHref ? (
-            <Link
-              href={backHref}
-              className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50 hover:text-slate-900 sm:min-h-[36px]"
-            >
-              <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Quay lại</span>
-            </Link>
-          ) : null}
-          <span className="text-xs text-slate-500">
-            Đang đăng nhập: <strong>{session.user.fullName}</strong>
-          </span>
-          <LogoutButton scope={scope} />
+        <div className="space-y-2.5 text-center">
+          <div className="flex flex-wrap items-center justify-center gap-2.5">
+            {backHref ? (
+              <Link
+                href={backHref}
+                className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-[#CBD5E1] bg-white px-3.5 py-1.5 text-xs font-semibold text-[#334155] transition hover:border-[#94A3B8] hover:bg-[#F8FAFC] hover:text-[#0F172A] sm:min-h-[36px]"
+              >
+                <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Quay lại</span>
+              </Link>
+            ) : null}
+            <LogoutButton scope={scope} />
+          </div>
+          <p className="text-xs text-[#475569]">
+            Đang đăng nhập:{" "}
+            <strong className="font-semibold text-[#0F172A]">
+              {session.user.fullName}
+            </strong>
+          </p>
         </div>
       }
     >

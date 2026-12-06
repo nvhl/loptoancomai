@@ -34,18 +34,18 @@ export default async function RegisterPage({ searchParams }: RegisterPageProps) 
         footer={
           <Link
             href="/login"
-            className="inline-flex min-h-[44px] items-center px-1 font-semibold text-blue-700 hover:text-blue-800 hover:underline"
+            className="inline-flex min-h-[44px] items-center px-1 font-semibold text-[#1D4ED8] hover:text-[#1E40AF] hover:underline"
           >
             Quay lại trang đăng nhập
           </Link>
         }
       >
-        <div className="flex items-start gap-3 rounded-xl border border-blue-100 bg-blue-50/70 px-4 py-3.5 text-sm text-slate-700">
-          <Globe className="mt-0.5 h-5 w-5 shrink-0 text-blue-600" />
-          <p className="leading-relaxed">
+        <div className="flex items-start gap-3 rounded-xl border border-[#BFDBFE] bg-[#EFF6FF] px-4 py-3.5 text-sm text-[#18181B]">
+          <Globe className="mt-0.5 h-5 w-5 shrink-0 text-[#1D4ED8]" />
+          <p className="leading-relaxed text-[#52525B]">
             Bạn cần mở liên kết lớp học riêng của giáo viên (tên miền riêng,
             tên miền phụ, hoặc{" "}
-            <code className="rounded bg-white px-1.5 py-0.5 text-xs font-semibold text-blue-700">
+            <code className="rounded bg-white px-1.5 py-0.5 font-mono text-xs font-semibold text-[#1D4ED8]">
               /t/ten-giao-vien
             </code>
             ) trước khi đăng ký tài khoản học sinh.
@@ -64,7 +64,7 @@ export default async function RegisterPage({ searchParams }: RegisterPageProps) 
         footer={
           <Link
             href="/login"
-            className="inline-flex min-h-[44px] items-center px-1 font-semibold text-blue-700 hover:text-blue-800 hover:underline"
+            className="inline-flex min-h-[44px] items-center px-1 font-semibold text-[#1D4ED8] hover:text-[#1E40AF] hover:underline"
           >
             Quay lại trang đăng nhập
           </Link>
@@ -72,9 +72,9 @@ export default async function RegisterPage({ searchParams }: RegisterPageProps) 
       >
         <div
           role="alert"
-          className="flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3.5 text-sm text-amber-900"
+          className="flex items-start gap-2.5 rounded-xl border border-[#FDE68A] bg-[#FFFBEB] px-4 py-3.5 text-sm text-[#92400E]"
         >
-          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#B45309]" />
           <p>
             Không gian lớp học <strong>{tenant.name}</strong> hiện đang tạm
             ngưng hoạt động. Vui lòng liên hệ giáo viên để được hỗ trợ.
@@ -124,7 +124,7 @@ export default async function RegisterPage({ searchParams }: RegisterPageProps) 
           Đã có tài khoản?{" "}
           <Link
             href={buildAuthPageHref("/login", { next: loginNext })}
-            className="inline-flex min-h-[44px] items-center px-1 font-semibold text-blue-700 hover:text-blue-800 hover:underline"
+            className="inline-flex min-h-[44px] items-center px-1 font-semibold text-[#1D4ED8] hover:text-[#1E40AF] hover:underline"
           >
             Đăng nhập ngay
           </Link>

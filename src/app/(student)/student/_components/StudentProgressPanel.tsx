@@ -92,53 +92,53 @@ export function StudentProgressPanel({
   return (
     <section
       aria-labelledby="student-progress-heading"
-      className="overflow-hidden rounded-xl border border-[#E4E3DD] bg-white"
+      className="wdh-card overflow-hidden"
     >
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E4E3DD] px-5 py-3.5">
+      <div className="wdh-panel-head flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">
           <TrendingUp className="h-4 w-4 text-[#1D4ED8]" />
           <h2
             id="student-progress-heading"
-            className="text-base font-semibold tracking-[-0.01em] text-[#18181B]"
+            className="text-base font-bold tracking-[-0.01em] text-[#0F172A]"
           >
             Biểu đồ Tiến bộ &amp; Nhận xét của Giáo viên
           </h2>
         </div>
-        <span className="tabular-nums text-xs font-medium text-[#52525B]">
+        <span className="tabular-nums rounded-md border border-[#CBD5E1] bg-white px-2.5 py-0.5 text-xs font-semibold text-[#334155]">
           {report.summary.attemptCount} bài đã nộp
         </span>
       </div>
 
       {report.attempts.length === 0 ? (
         <div className="px-5 py-8 text-center">
-          <Award className="mx-auto h-8 w-8 text-[#52525B]" />
-          <p className="mt-2.5 text-sm font-medium text-[#18181B]">
+          <Award className="mx-auto h-8 w-8 text-[#475569]" />
+          <p className="mt-2.5 text-sm font-semibold text-[#0F172A]">
             Chưa có bài kiểm tra nào được chấm điểm.
           </p>
-          <p className="mt-1 text-xs text-[#52525B]">
+          <p className="mt-1 text-xs text-[#475569]">
             Sau khi hoàn thành bài thi, biểu đồ điểm số và nhận xét của giáo viên sẽ hiển thị tại đây.
           </p>
         </div>
       ) : (
-        <div className="space-y-5 p-5">
-          {/* Summary KPI strip */}
-          <div className="grid grid-cols-3 gap-3">
-            <div className="rounded-xl border border-[#E4E3DD] bg-[#F8F7F4] p-3">
-              <p className="text-xs text-[#52525B]">Điểm TB (hệ 10)</p>
-              <p className="mt-1 text-xl font-bold text-[#18181B] tabular-nums">
+        <div>
+          {/* Unified 3-metric KPI ribbon flush under panel header */}
+          <div className="grid grid-cols-3 divide-x divide-[#E2E8F0] border-b border-[#E2E8F0] bg-[#F8FAFC]">
+            <div className="px-4 py-3">
+              <p className="text-xs font-medium text-[#475569]">Điểm TB (hệ 10)</p>
+              <p className="mt-0.5 font-sans text-lg font-bold text-[#0F172A] tabular-nums sm:text-xl">
                 {report.summary.averageScore10 ?? "—"}
               </p>
             </div>
-            <div className="rounded-xl border border-[#E4E3DD] bg-[#F8F7F4] p-3">
-              <p className="text-xs text-[#52525B]">Cao nhất</p>
-              <p className="mt-1 text-xl font-bold text-[#047857] tabular-nums">
+            <div className="px-4 py-3">
+              <p className="text-xs font-medium text-[#475569]">Cao nhất</p>
+              <p className="mt-0.5 font-sans text-lg font-bold text-[#047857] tabular-nums sm:text-xl">
                 {report.summary.highestScore10 ?? "—"}
               </p>
             </div>
-            <div className="rounded-xl border border-[#E4E3DD] bg-[#F8F7F4] p-3">
-              <p className="text-xs text-[#52525B]">Xu hướng</p>
+            <div className="px-4 py-3">
+              <p className="text-xs font-medium text-[#475569]">Xu hướng</p>
               <p
-                className={`mt-1 text-xl font-bold tabular-nums ${
+                className={`mt-0.5 font-sans text-lg font-bold tabular-nums sm:text-xl ${
                   (report.summary.trendDelta10 ?? 0) >= 0
                     ? "text-[#047857]"
                     : "text-[#B45309]"
@@ -153,10 +153,10 @@ export function StudentProgressPanel({
 
           {/* Responsive SVG Progress Line Chart */}
           {svgCoords.length > 0 && (
-            <div className="rounded-xl border border-[#E4E3DD] bg-[#F8F7F4] p-3">
+            <div className="border-b border-[#E2E8F0] bg-white px-5 py-4">
               <svg
                 viewBox={`0 0 ${width} ${height}`}
-                className="h-44 w-full"
+                className={svgCoords.length === 1 ? "h-36 w-full" : "h-44 w-full"}
                 role="img"
                 aria-label="Biểu đồ điểm số qua các bài kiểm tra"
               >
@@ -169,7 +169,7 @@ export function StudentProgressPanel({
                         y1={y}
                         x2={width - padX}
                         y2={y}
-                        stroke="#E4E3DD"
+                        stroke="#CBD5E1"
                         strokeDasharray="3 3"
                       />
                       <text
@@ -177,7 +177,7 @@ export function StudentProgressPanel({
                         y={y + 4}
                         textAnchor="end"
                         fontSize="10"
-                        fill="#52525B"
+                        fill="#475569"
                       >
                         {tick}
                       </text>
@@ -221,7 +221,7 @@ export function StudentProgressPanel({
                           textAnchor="middle"
                           fontSize="10"
                           fontWeight="700"
-                          fill="#18181B"
+                          fill="#0F172A"
                         >
                           {c.pt.normalizedScore10}
                         </text>
@@ -232,7 +232,7 @@ export function StudentProgressPanel({
                           y={height - 4}
                           textAnchor="middle"
                           fontSize="9"
-                          fill="#52525B"
+                          fill="#475569"
                         >
                           #{idx + 1}
                         </text>
@@ -241,11 +241,16 @@ export function StudentProgressPanel({
                   );
                 })}
               </svg>
+              {svgCoords.length === 1 && (
+                <p className="mt-1 text-center text-xs text-[#475569]">
+                  Làm thêm bài kiểm tra để theo dõi đường xu hướng điểm số
+                </p>
+              )}
             </div>
           )}
 
-          {/* Exam history & Teacher comments */}
-          <div className="divide-y divide-[#E4E3DD] rounded-xl border border-[#E4E3DD]">
+          {/* Exam history & Teacher comments (flat rows, no nested outer box) */}
+          <div className="divide-y divide-[#E2E8F0]">
             {[...report.attempts].reverse().map((attempt) => {
               const scoreVal = attempt.totalScore ?? attempt.autoScore;
               const examHref = buildStudentProgressExamHref({
@@ -263,11 +268,11 @@ export function StudentProgressPanel({
               return (
                 <div
                   key={attempt.attemptId}
-                  className="flex flex-col gap-3 p-4 sm:flex-row sm:items-start sm:justify-between"
+                  className="flex flex-col gap-3 px-5 py-4 hover:bg-[#F8FAFC]/80 sm:flex-row sm:items-start sm:justify-between"
                 >
-                  <div className="min-w-0 flex-1 space-y-1">
+                  <div className="min-w-0 flex-1 space-y-1.5">
                     <div className="flex flex-wrap items-center gap-2">
-                      <h3 className="max-w-full text-sm font-semibold text-[#18181B]">
+                      <h3 className="max-w-full text-sm font-semibold text-[#0F172A]">
                         <Link
                           href={examHref}
                           className="inline-flex min-h-[44px] max-w-full items-center underline-offset-2 transition-colors hover:text-[#1D4ED8] hover:underline sm:min-h-0"
@@ -275,12 +280,12 @@ export function StudentProgressPanel({
                           {attempt.examTitle}
                         </Link>
                       </h3>
-                      <span className="text-xs text-[#52525B] tabular-nums">
+                      <span className="text-xs text-[#475569] tabular-nums">
                         · {dateLabel}
                       </span>
                     </div>
                     {attempt.teacherComment && (
-                      <div className="flex items-start gap-2 rounded-lg border border-[#BFDBFE] bg-[#EFF6FF]/60 px-3 py-2 text-xs text-[#18181B]">
+                      <div className="flex items-start gap-2 rounded-lg border border-[#BFDBFE] bg-[#EFF6FF]/65 px-3 py-2 text-xs text-[#0F172A]">
                         <MessageSquareText className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#1D4ED8]" />
                         <p className="whitespace-pre-line">
                           <span className="font-semibold text-[#1D4ED8]">
@@ -291,10 +296,10 @@ export function StudentProgressPanel({
                       </div>
                     )}
                     {attempt.autoComment && (
-                      <div className="flex items-start gap-2 rounded-lg bg-[#F8F7F4] px-3 py-2 text-xs text-[#52525B]">
-                        <MessageSquareText className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#52525B]" />
+                      <div className="flex items-start gap-2 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2 text-xs text-[#475569]">
+                        <MessageSquareText className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#475569]" />
                         <p className="whitespace-pre-line">
-                          <span className="font-semibold text-[#18181B]">
+                          <span className="font-semibold text-[#0F172A]">
                             Hệ thống nhận xét:{" "}
                           </span>
                           {attempt.autoComment}
@@ -303,18 +308,18 @@ export function StudentProgressPanel({
                     )}
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-2 sm:gap-3">
-                    <div className="text-right">
+                  <div className="flex flex-wrap items-center gap-2 sm:gap-2.5">
+                    <div className="mr-1 text-right">
                       <span className="text-lg font-bold text-[#1D4ED8] tabular-nums">
                         {scoreVal !== null ? scoreVal : "—"}
                       </span>
-                      <span className="text-xs text-[#52525B] tabular-nums">
+                      <span className="text-xs text-[#475569] tabular-nums">
                         /{attempt.totalMaxScore}
                       </span>
                     </div>
                     <Link
                       href={examHref}
-                      className="inline-flex min-h-[44px] items-center gap-1 rounded-xl border border-[#E4E3DD] bg-white px-3 text-xs font-medium text-[#1D4ED8] transition-colors hover:bg-[#EFF6FF] sm:min-h-[38px]"
+                      className="inline-flex min-h-[44px] items-center gap-1 rounded-lg border border-[#93C5FD] bg-[#EFF6FF] px-3 text-xs font-semibold text-[#1D4ED8] transition-colors hover:bg-[#DBEAFE] sm:min-h-[34px]"
                     >
                       <span>Xem bài</span>
                       <ArrowRight className="h-3.5 w-3.5" />
@@ -338,7 +343,7 @@ export function StudentProgressPanel({
                           submittedAt: attempt.submittedAt,
                         })
                       }
-                      className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-[#E4E3DD] bg-[#F8F7F4] px-3 text-xs font-semibold text-[#18181B] hover:bg-[#F2F0EA] sm:min-h-[38px]"
+                      className="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-lg border border-[#CBD5E1] bg-white px-3 text-xs font-semibold text-[#334155] hover:bg-[#F8FAFC] sm:min-h-[34px]"
                     >
                       <ImageDown className="h-3.5 w-3.5 text-[#1D4ED8]" />
                       Phiếu điểm

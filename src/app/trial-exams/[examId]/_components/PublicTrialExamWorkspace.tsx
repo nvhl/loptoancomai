@@ -602,83 +602,94 @@ export function PublicTrialExamWorkspace({
     result?.hasSolutionMaterials ?? exam.hasSolutionMaterials;
 
   return (
-    <div className="min-h-screen bg-[#F8F7F4] text-[#18181B]">
-      {/* Top Bar */}
-      <header className="sticky top-0 z-20 border-b border-[#E4E3DD] bg-white/95 backdrop-blur">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3">
-          <div className="flex min-w-0 items-center gap-3">
-            <Link
-              href="/"
-              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-[#E4E3DD] bg-[#F8F7F4] px-3 text-xs font-medium text-[#18181B] hover:bg-[#F2F0EA] sm:min-h-[40px]"
-            >
-              <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-              <span>Trang chủ</span>
-            </Link>
-            <div className="min-w-0">
-              <p className="truncate text-xs font-medium text-[#52525B]">
-                {brand.brandName} · Thi thử miễn phí
-              </p>
-              <h1 className="truncate text-sm font-bold sm:text-base">
-                {exam.title}
-              </h1>
-            </div>
+    <div className="min-h-screen bg-[#EEF2F7] text-[#0F172A]">
+      {/* Top Identity Row (scrolls away cleanly on mobile so sticky bar stays ~88px compact) */}
+      <div className="border-b border-[#E2E8F0] bg-white">
+        <div className="mx-auto flex max-w-7xl items-center gap-3 px-4 py-2 sm:py-2.5">
+          <Link
+            href="/"
+            className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#CBD5E1] bg-white px-3 text-xs font-semibold text-[#0F172A] hover:bg-[#F8FAFC] sm:min-h-[38px]"
+          >
+            <ArrowLeft className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>Trang chủ</span>
+          </Link>
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-xs font-medium text-[#475569]">
+              {brand.brandName} · Thi thử miễn phí
+            </p>
+            <h1 className="truncate text-sm font-bold text-[#0F172A] sm:text-base">
+              {exam.title}
+            </h1>
           </div>
+        </div>
+      </div>
 
-          <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-[#52525B]">
+      {/* Compact Sticky Timer + Mobile Pane Switcher */}
+      <header className="sticky top-0 z-20 border-b border-[#D5DDE8] bg-white/95 backdrop-blur">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 px-4 py-1.5 text-xs font-medium text-[#475569] sm:py-2">
+          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
             {!result && totalDurationMs > 0 ? (
               <>
                 <span
-                  className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 font-mono tabular-nums ${
+                  className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 font-sans font-bold tabular-nums shadow-xs sm:px-3 sm:py-1.5 ${
                     isOverSuggestedTime
-                      ? "border-[#FECACA] bg-[#FEF2F2] text-[#B91C1C]"
+                      ? "border-[#DC2626] bg-[#DC2626] text-white"
                       : isLowRemaining
-                        ? "border-[#FDE68A] bg-[#FFFBEB] text-[#B45309]"
-                        : "border-[#E4E3DD] bg-[#F2F0EA] text-[#18181B]"
+                        ? "border-[#F59E0B] bg-[#FEF3C7] text-[#92400E]"
+                        : "border-[#0F172A] bg-[#0F172A] text-white"
                   }`}
                 >
-                  <Clock className="h-3.5 w-3.5" aria-hidden="true" />
+                  <Clock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                   <span>
-                    {isOverSuggestedTime
-                      ? "Hết giờ gợi ý"
-                      : `Còn lại ${formatTrialDurationMs(remainingMs, "ceil")}`}
+                    {isOverSuggestedTime ? (
+                      "Hết giờ gợi ý"
+                    ) : (
+                      <>
+                        Còn lại{" "}
+                        <span className="tabular-nums">
+                          {formatTrialDurationMs(remainingMs, "ceil")}
+                        </span>
+                      </>
+                    )}
                   </span>
                 </span>
-                <span className="hidden items-center gap-1 rounded-lg bg-[#F2F0EA] px-2.5 py-1 font-mono tabular-nums sm:inline-flex">
+                <span className="hidden items-center gap-1 rounded-lg border border-[#CBD5E1] bg-[#F8FAFC] px-2.5 py-1.5 font-sans tabular-nums text-[#334155] sm:inline-flex">
                   Đã làm {formatTrialDurationMs(elapsedMs, "floor")}
                 </span>
               </>
             ) : (
-              <span className="inline-flex items-center gap-1 rounded-lg bg-[#F2F0EA] px-2.5 py-1 tabular-nums">
+              <span className="inline-flex items-center gap-1 rounded-lg border border-[#CBD5E1] bg-[#F8FAFC] px-2.5 py-1 tabular-nums text-[#334155] sm:py-1.5">
                 <Clock className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>{exam.durationMinutes} phút</span>
               </span>
             )}
-            <span className="inline-flex items-center gap-1 rounded-lg bg-[#F2F0EA] px-2.5 py-1 tabular-nums">
+            <span className="hidden items-center gap-1 rounded-lg border border-[#CBD5E1] bg-[#F8FAFC] px-2.5 py-1.5 tabular-nums text-[#334155] sm:inline-flex">
               {part4Count > 0
                 ? `${objectiveCount} câu TN + ${part4Count} tự luận`
                 : `${exam.questionCount} câu`}
             </span>
-            {!result && (
-              <span
-                className="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 font-semibold tabular-nums"
-                style={{
-                  borderColor: `${accentTextOnLight}33`,
-                  backgroundColor: `${accentTextOnLight}10`,
-                  color: accentTextOnLight,
-                }}
-              >
-                Đã chọn {answeredCount} / {totalObjectiveCount} câu
-              </span>
-            )}
           </div>
+
+          {!result && (
+            <span
+              className="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 font-semibold tabular-nums sm:py-1.5"
+              style={{
+                borderColor: `${accentTextOnLight}33`,
+                backgroundColor: `${accentTextOnLight}10`,
+                color: accentTextOnLight,
+              }}
+            >
+              Đã chọn {answeredCount} / {totalObjectiveCount} câu
+            </span>
+          )}
         </div>
 
         {/* Mobile pane switcher */}
-        <div className="grid grid-cols-2 border-t border-[#E4E3DD] bg-[#F8F7F4] lg:hidden">
+        <div className="grid grid-cols-2 border-t border-[#E2E8F0] bg-[#F8FAFC] lg:hidden">
           <button
             type="button"
             onClick={() => setMobilePane("pdf")}
-            className={`min-h-[44px] text-sm font-semibold ${
+            className={`min-h-[44px] cursor-pointer text-sm font-semibold ${
               mobilePane === "pdf" ? "border-b-2 bg-white" : "text-[#52525B]"
             }`}
             style={
@@ -692,7 +703,7 @@ export function PublicTrialExamWorkspace({
           <button
             type="button"
             onClick={() => setMobilePane("sheet")}
-            className={`min-h-[44px] text-sm font-semibold ${
+            className={`min-h-[44px] cursor-pointer text-sm font-semibold ${
               mobilePane === "sheet" ? "border-b-2 bg-white" : "text-[#52525B]"
             }`}
             style={
@@ -711,9 +722,9 @@ export function PublicTrialExamWorkspace({
         <section
           className={`${
             mobilePane === "pdf" ? "block" : "hidden lg:block"
-          } overflow-hidden rounded-2xl border border-[#E4E3DD] bg-white`}
+          } overflow-hidden rounded-2xl border border-[#D5DDE8] bg-white`}
         >
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E4E3DD] bg-[#F2F0EA] px-4 py-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#D5DDE8] bg-[#F1F5F9] px-4 py-2.5">
             <span className="flex items-center gap-2 text-sm font-semibold text-[#18181B]">
               <FileText
                 className="h-4 w-4"
@@ -735,11 +746,11 @@ export function PublicTrialExamWorkspace({
                       )
                     }
                     disabled={zoomPct <= MIN_ZOOM_PCT}
-                    className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg border border-[#E4E3DD] bg-white px-2 text-[#18181B] transition-colors hover:bg-[#F8F7F4] disabled:opacity-40 lg:min-h-[34px] lg:min-w-[34px]"
+                    className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg border border-[#D5DDE8] bg-white px-2 text-[#18181B] transition-colors hover:bg-[#F8FAFC] disabled:opacity-40 lg:min-h-[34px] lg:min-w-[34px]"
                   >
                     <ZoomOut className="h-4 w-4" aria-hidden="true" />
                   </button>
-                  <span className="min-w-[3rem] text-center font-mono text-xs font-medium tabular-nums text-[#18181B]">
+                  <span className="min-w-[3rem] text-center font-sans text-xs font-medium tabular-nums text-[#18181B]">
                     {zoomPct}%
                   </span>
                   <button
@@ -751,7 +762,7 @@ export function PublicTrialExamWorkspace({
                       )
                     }
                     disabled={zoomPct >= MAX_ZOOM_PCT}
-                    className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg border border-[#E4E3DD] bg-white px-2 text-[#18181B] transition-colors hover:bg-[#F8F7F4] disabled:opacity-40 lg:min-h-[34px] lg:min-w-[34px]"
+                    className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg border border-[#D5DDE8] bg-white px-2 text-[#18181B] transition-colors hover:bg-[#F8FAFC] disabled:opacity-40 lg:min-h-[34px] lg:min-w-[34px]"
                   >
                     <ZoomIn className="h-4 w-4" aria-hidden="true" />
                   </button>
@@ -760,7 +771,7 @@ export function PublicTrialExamWorkspace({
                       type="button"
                       aria-label="Đặt lại tỷ lệ 100%"
                       onClick={() => setZoomPct(100)}
-                      className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg border border-[#E4E3DD] bg-white px-2 text-[#52525B] transition-colors hover:bg-[#F8F7F4] lg:min-h-[34px] lg:min-w-[34px]"
+                      className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg border border-[#D5DDE8] bg-white px-2 text-[#52525B] transition-colors hover:bg-[#F8FAFC] lg:min-h-[34px] lg:min-w-[34px]"
                     >
                       <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
                     </button>
@@ -772,7 +783,7 @@ export function PublicTrialExamWorkspace({
                 <button
                   type="button"
                   onClick={() => setMobileExpanded((prev) => !prev)}
-                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-[#E4E3DD] bg-white px-3 py-1.5 text-xs font-medium text-[#18181B] transition-colors hover:bg-[#F8F7F4] lg:hidden"
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-[#D5DDE8] bg-white px-3 py-1.5 text-xs font-medium text-[#18181B] transition-colors hover:bg-[#F8FAFC] lg:hidden"
                 >
                   {mobileExpanded ? (
                     <>
@@ -830,7 +841,7 @@ export function PublicTrialExamWorkspace({
             </div>
           ) : isExamImage ? (
             <div
-              className={`overflow-auto overscroll-contain bg-[#F8F7F4] p-3 transition-[height] duration-150 lg:h-[calc(100vh-170px)] ${
+              className={`overflow-auto overscroll-contain bg-[#F8FAFC] p-3 transition-[height] duration-150 lg:h-[calc(100vh-170px)] ${
                 mobileExpanded ? "h-[74vh]" : "h-[46vh]"
               }`}
             >
@@ -850,13 +861,13 @@ export function PublicTrialExamWorkspace({
                       );
                     }
                   }}
-                  className="rounded-lg border border-[#E4E3DD] bg-white object-contain"
+                  className="rounded-lg border border-[#D5DDE8] bg-white object-contain"
                 />
               </div>
             </div>
           ) : (
             <div
-              className={`flex flex-col bg-[#F2F0EA] transition-[height] duration-150 lg:h-[calc(100vh-170px)] ${
+              className={`flex flex-col bg-[#F1F5F9] transition-[height] duration-150 lg:h-[calc(100vh-170px)] ${
                 mobileExpanded ? "h-[74vh]" : "h-[46vh]"
               }`}
             >
@@ -941,7 +952,7 @@ export function PublicTrialExamWorkspace({
           } space-y-5`}
         >
           {hydratingResult ? (
-            <div className="flex flex-col items-center justify-center gap-3 rounded-2xl border border-[#E4E3DD] bg-white p-10 text-center">
+            <div className="flex flex-col items-center justify-center gap-3 rounded-2xl border border-[#D5DDE8] bg-white p-10 text-center">
               <Loader2
                 className="h-6 w-6 animate-spin"
                 style={{ color: accentTextOnLight }}
@@ -972,7 +983,7 @@ export function PublicTrialExamWorkspace({
                 <button
                   type="button"
                   onClick={() => setRetakeConfirmOpen(true)}
-                  className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-[#E4E3DD] bg-white px-4 text-sm font-semibold text-[#18181B] hover:bg-[#F2F0EA]"
+                  className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-[#D5DDE8] bg-white px-4 text-sm font-semibold text-[#18181B] hover:bg-[#F1F5F9]"
                 >
                   <RotateCcw className="h-4 w-4" aria-hidden="true" />
                   <span>Làm lại đề này</span>
@@ -980,20 +991,16 @@ export function PublicTrialExamWorkspace({
               </div>
             </div>
           ) : !result ? (
-            <div className="space-y-5 rounded-2xl border border-[#E4E3DD] bg-white p-5">
-              <div className="flex flex-wrap items-start justify-between gap-2">
-                <div>
-                  <h2 className="text-base font-bold text-[#18181B]">
-                    Phiếu trả lời trắc nghiệm (GDPT 2018)
-                  </h2>
-                  <p className="mt-1 text-xs text-[#52525B]">
-                    Chấm điểm ngay lập tức không cần tạo tài khoản trước.
-                  </p>
-                </div>
-                <span className="inline-flex items-center rounded-lg border border-[#E4E3DD] bg-[#F8F7F4] px-2.5 py-1 text-xs font-semibold tabular-nums text-[#18181B]">
-                  Đã chọn {answeredCount} / {totalObjectiveCount} câu
-                </span>
+            <div className="wdh-card overflow-hidden">
+              <div className="wdh-panel-head">
+                <h2 className="text-base font-bold text-[#0F172A]">
+                  Phiếu trả lời trắc nghiệm (GDPT 2018)
+                </h2>
+                <p className="mt-0.5 text-xs text-[#475569]">
+                  Chấm điểm ngay lập tức không cần tạo tài khoản trước.
+                </p>
               </div>
+              <div className="space-y-5 p-5">
 
               {part4Count > 0 && (
                 <div className="flex items-start gap-2.5 rounded-xl border border-[#BFDBFE] bg-[#EFF6FF] px-3.5 py-3 text-xs leading-relaxed text-[#1E3A8A]">
@@ -1022,7 +1029,7 @@ export function PublicTrialExamWorkspace({
               {/* Part 1 */}
               {exam.questionsSchema.part1.length > 0 && (
                 <div className="space-y-3">
-                  <h3 className="text-xs font-bold uppercase tracking-wide text-[#52525B]">
+                  <h3 className="text-xs font-semibold text-[#52525B]">
                     Phần I · Trắc nghiệm 4 lựa chọn
                   </h3>
                   <div className="space-y-2">
@@ -1032,7 +1039,7 @@ export function PublicTrialExamWorkspace({
                       return (
                         <div
                           key={key}
-                          className="flex items-center justify-between gap-2 rounded-xl border border-[#E4E3DD] bg-[#F8F7F4] px-3 py-2"
+                          className="flex items-center justify-between gap-2 rounded-xl border border-[#D5DDE8] bg-[#F8FAFC] px-3 py-2"
                         >
                           <span className="text-sm font-semibold tabular-nums">
                             Câu {q.questionNumber}
@@ -1052,7 +1059,7 @@ export function PublicTrialExamWorkspace({
                                 className={`min-h-[44px] min-w-[44px] rounded-lg border text-sm font-semibold transition sm:h-10 sm:w-10 sm:min-h-[40px] sm:min-w-[40px] ${
                                   chosen === opt
                                     ? ""
-                                    : "border-[#E4E3DD] bg-white text-[#18181B] hover:bg-[#F2F0EA]"
+                                    : "border-[#D5DDE8] bg-white text-[#18181B] hover:bg-[#F1F5F9]"
                                 }`}
                                 style={
                                   chosen === opt
@@ -1078,7 +1085,7 @@ export function PublicTrialExamWorkspace({
               {/* Part 2 */}
               {exam.questionsSchema.part2.length > 0 && (
                 <div className="space-y-3">
-                  <h3 className="text-xs font-bold uppercase tracking-wide text-[#52525B]">
+                  <h3 className="text-xs font-semibold text-[#52525B]">
                     Phần II · Đúng / Sai (4 ý a, b, c, d)
                   </h3>
                   <div className="space-y-2.5">
@@ -1088,7 +1095,7 @@ export function PublicTrialExamWorkspace({
                       return (
                         <div
                           key={key}
-                          className="rounded-xl border border-[#E4E3DD] bg-[#F8F7F4] p-3"
+                          className="rounded-xl border border-[#D5DDE8] bg-[#F8FAFC] p-3"
                         >
                           <p className="mb-2 text-sm font-semibold tabular-nums">
                             Câu {q.questionNumber}
@@ -1097,9 +1104,9 @@ export function PublicTrialExamWorkspace({
                             {TF_LABELS.map((lbl, idx) => (
                               <div
                                 key={lbl}
-                                className="flex items-center justify-between rounded-lg border border-[#E4E3DD] bg-white px-2.5 py-1.5"
+                                className="flex items-center justify-between rounded-lg border border-[#D5DDE8] bg-white px-2.5 py-1.5"
                               >
-                                <span className="text-xs font-bold uppercase">
+                                <span className="text-xs font-semibold text-[#18181B]">
                                   {lbl})
                                 </span>
                                 <div className="flex gap-1">
@@ -1112,7 +1119,7 @@ export function PublicTrialExamWorkspace({
                                     className={`min-h-[44px] min-w-[44px] rounded-md px-2.5 text-xs font-semibold sm:h-8 sm:min-h-[32px] sm:min-w-[36px] ${
                                       quad[idx] === true
                                         ? "bg-[#047857] text-white"
-                                        : "bg-[#F8F7F4] text-[#52525B]"
+                                        : "bg-[#F8FAFC] text-[#52525B]"
                                     }`}
                                   >
                                     Đ
@@ -1126,7 +1133,7 @@ export function PublicTrialExamWorkspace({
                                     className={`min-h-[44px] min-w-[44px] rounded-md px-2.5 text-xs font-semibold sm:h-8 sm:min-h-[32px] sm:min-w-[36px] ${
                                       quad[idx] === false
                                         ? "bg-[#B91C1C] text-white"
-                                        : "bg-[#F8F7F4] text-[#52525B]"
+                                        : "bg-[#F8FAFC] text-[#52525B]"
                                     }`}
                                   >
                                     S
@@ -1145,7 +1152,7 @@ export function PublicTrialExamWorkspace({
               {/* Part 3 */}
               {exam.questionsSchema.part3.length > 0 && (
                 <div className="space-y-3">
-                  <h3 className="text-xs font-bold uppercase tracking-wide text-[#52525B]">
+                  <h3 className="text-xs font-semibold text-[#52525B]">
                     Phần III · Trả lời ngắn
                   </h3>
                   <div className="space-y-2">
@@ -1155,42 +1162,44 @@ export function PublicTrialExamWorkspace({
                       return (
                         <div
                           key={key}
-                          className="flex items-center gap-2 rounded-xl border border-[#E4E3DD] bg-[#F8F7F4] px-3 py-2"
+                          className="flex flex-col gap-1.5 rounded-xl border border-[#D5DDE8] bg-[#F8FAFC] px-3 py-2.5 sm:flex-row sm:items-center sm:gap-2 sm:py-2"
                         >
                           <label
                             htmlFor={`trial-part3-${key}`}
-                            className="w-14 shrink-0 text-sm font-semibold tabular-nums"
+                            className="shrink-0 text-sm font-semibold tabular-nums text-[#18181B] sm:w-14"
                           >
                             Câu {q.questionNumber}
                           </label>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setPart3((prev) => ({
-                                ...prev,
-                                [key]: toggleShortAnswerSign(prev[key] ?? ""),
-                              }))
-                            }
-                            aria-label={`Đổi dấu âm dương câu ${q.questionNumber} Phần III`}
-                            className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-lg border border-[#E4E3DD] bg-white font-mono text-base font-semibold text-[#18181B] transition-colors hover:bg-[#F2F0EA]"
-                          >
-                            ±
-                          </button>
-                          <input
-                            id={`trial-part3-${key}`}
-                            type="text"
-                            inputMode="decimal"
-                            value={currentVal}
-                            onChange={(e) =>
-                              setPart3((prev) => ({
-                                ...prev,
-                                [key]: e.target.value,
-                              }))
-                            }
-                            placeholder="Nhập đáp số (VD: 12.5)"
-                            maxLength={MAX_SHORT_ANSWER_LENGTH}
-                            className="min-h-[44px] min-w-0 flex-1 rounded-lg border border-[#E4E3DD] bg-white px-3 text-sm tabular-nums focus:border-[#1D4ED8] focus:outline-none"
-                          />
+                          <div className="flex min-w-0 flex-1 items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setPart3((prev) => ({
+                                  ...prev,
+                                  [key]: toggleShortAnswerSign(prev[key] ?? ""),
+                                }))
+                              }
+                              aria-label={`Đổi dấu âm dương câu ${q.questionNumber} Phần III`}
+                              className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-lg border border-[#D5DDE8] bg-white font-sans text-base font-semibold text-[#18181B] transition-colors hover:bg-[#F1F5F9]"
+                            >
+                              ±
+                            </button>
+                            <input
+                              id={`trial-part3-${key}`}
+                              type="text"
+                              inputMode="decimal"
+                              value={currentVal}
+                              onChange={(e) =>
+                                setPart3((prev) => ({
+                                  ...prev,
+                                  [key]: e.target.value,
+                                }))
+                              }
+                              placeholder="Nhập đáp số (VD: 12.5)"
+                              maxLength={MAX_SHORT_ANSWER_LENGTH}
+                              className="min-h-[44px] min-w-0 flex-1 rounded-lg border border-[#D5DDE8] bg-white px-3 text-sm tabular-nums placeholder:text-xs placeholder:text-[#52525B]/80 focus:border-[#1D4ED8] focus:outline-none sm:placeholder:text-sm"
+                            />
+                          </div>
                         </div>
                       );
                     })}
@@ -1221,19 +1230,20 @@ export function PublicTrialExamWorkspace({
                 )}
                 Nộp bài &amp; Xem điểm ngay
               </button>
+              </div>
             </div>
           ) : (
             <div className="space-y-5">
               {/* Score Summary Card */}
-              <div className="rounded-2xl border border-[#E4E3DD] bg-white p-5">
+              <div className="rounded-2xl border border-[#D5DDE8] bg-white p-5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <p className="text-xs font-semibold uppercase tracking-wide text-[#52525B]">
+                  <p className="text-xs font-semibold text-[#52525B]">
                     Kết quả chấm tự động
                   </p>
                   <button
                     type="button"
                     onClick={() => setRetakeConfirmOpen(true)}
-                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-[#E4E3DD] bg-[#F8F7F4] px-3 py-1.5 text-xs font-semibold text-[#18181B] hover:bg-[#F2F0EA] sm:min-h-[34px]"
+                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-[#D5DDE8] bg-[#F8FAFC] px-3 py-1.5 text-xs font-semibold text-[#18181B] hover:bg-[#F1F5F9] sm:min-h-[34px]"
                   >
                     <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
                     <span>Làm lại đề này</span>
@@ -1242,7 +1252,7 @@ export function PublicTrialExamWorkspace({
 
                 <div className="mt-2 flex items-baseline gap-2">
                   <span
-                    className="text-4xl font-extrabold tabular-nums"
+                    className="text-3xl font-bold tabular-nums sm:text-4xl"
                     style={{ color: accentTextOnLight }}
                   >
                     {result.autoScore}
@@ -1260,13 +1270,13 @@ export function PublicTrialExamWorkspace({
                 )}
 
                 <div className="mt-3 flex flex-wrap gap-2 text-xs font-medium tabular-nums text-[#52525B]">
-                  <span className="rounded-lg bg-[#F2F0EA] px-2.5 py-1">
+                  <span className="rounded-lg bg-[#F1F5F9] px-2.5 py-1">
                     Phần I: {result.part1Score}đ
                   </span>
-                  <span className="rounded-lg bg-[#F2F0EA] px-2.5 py-1">
+                  <span className="rounded-lg bg-[#F1F5F9] px-2.5 py-1">
                     Phần II: {result.part2Score}đ
                   </span>
-                  <span className="rounded-lg bg-[#F2F0EA] px-2.5 py-1">
+                  <span className="rounded-lg bg-[#F1F5F9] px-2.5 py-1">
                     Phần III: {result.part3Score}đ
                   </span>
                 </div>
@@ -1301,7 +1311,7 @@ export function PublicTrialExamWorkspace({
                             {item.score}/{item.maxScore}
                           </span>
                         </div>
-                        <p className="mt-1 truncate text-[11px] font-medium tabular-nums">
+                        <p className="mt-1 truncate text-xs font-medium tabular-nums">
                           Bạn chọn: {chosenLabel}
                         </p>
                       </div>
@@ -1314,7 +1324,7 @@ export function PublicTrialExamWorkspace({
               {result.locked ? (
                 <form
                   onSubmit={handleUnlockSolution}
-                  className="space-y-4 rounded-2xl border-2 bg-white p-5 shadow-sm"
+                  className="space-y-4 rounded-2xl border bg-white p-5"
                   style={{ borderColor: `${accentTextOnLight}4D` }}
                 >
                   <div className="flex items-start gap-3">
@@ -1357,7 +1367,7 @@ export function PublicTrialExamWorkspace({
                         value={fullName}
                         onChange={(e) => setFullName(e.target.value)}
                         placeholder="VD: Nguyễn Minh Anh"
-                        className="mt-1 min-h-[44px] w-full rounded-xl border border-[#E4E3DD] bg-[#F8F7F4] px-3.5 text-sm focus:border-[#1D4ED8] focus:bg-white focus:outline-none"
+                        className="mt-1 min-h-[44px] w-full rounded-xl border border-[#D5DDE8] bg-[#F8FAFC] px-3.5 text-sm focus:border-[#1D4ED8] focus:bg-white focus:outline-none"
                       />
                     </div>
                     <div className="grid gap-3 sm:grid-cols-2">
@@ -1375,7 +1385,7 @@ export function PublicTrialExamWorkspace({
                           value={phone}
                           onChange={(e) => setPhone(e.target.value)}
                           placeholder="0912345678"
-                          className="mt-1 min-h-[44px] w-full rounded-xl border border-[#E4E3DD] bg-[#F8F7F4] px-3.5 text-sm tabular-nums focus:border-[#1D4ED8] focus:bg-white focus:outline-none"
+                          className="mt-1 min-h-[44px] w-full rounded-xl border border-[#D5DDE8] bg-[#F8FAFC] px-3.5 text-sm tabular-nums focus:border-[#1D4ED8] focus:bg-white focus:outline-none"
                         />
                       </div>
                       <div>
@@ -1391,12 +1401,12 @@ export function PublicTrialExamWorkspace({
                           value={schoolGrade}
                           onChange={(e) => setSchoolGrade(e.target.value)}
                           placeholder="VD: Lớp 9"
-                          className="mt-1 min-h-[44px] w-full rounded-xl border border-[#E4E3DD] bg-[#F8F7F4] px-3.5 text-sm focus:border-[#1D4ED8] focus:bg-white focus:outline-none"
+                          className="mt-1 min-h-[44px] w-full rounded-xl border border-[#D5DDE8] bg-[#F8FAFC] px-3.5 text-sm focus:border-[#1D4ED8] focus:bg-white focus:outline-none"
                         />
                       </div>
                     </div>
 
-                    <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-[#E4E3DD] bg-[#F8F7F4] p-3 text-xs text-[#52525B]">
+                    <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-[#D5DDE8] bg-[#F8FAFC] p-3 text-xs text-[#52525B]">
                       <input
                         type="checkbox"
                         checked={consentAccepted}
@@ -1442,7 +1452,7 @@ export function PublicTrialExamWorkspace({
 
                   {/* Answer key table */}
                   {result.answerKey && (
-                    <div className="space-y-3 rounded-xl border border-[#E4E3DD] bg-[#F8F7F4] p-4 text-xs">
+                    <div className="space-y-3 rounded-xl border border-[#D5DDE8] bg-[#F8FAFC] p-4 text-xs">
                       {Object.keys(result.answerKey.part1).length > 0 && (
                         <div>
                           <p className="font-bold text-[#18181B]">
@@ -1453,7 +1463,7 @@ export function PublicTrialExamWorkspace({
                               ([q, ans]) => (
                                 <span
                                   key={q}
-                                  className="rounded-md border border-[#E4E3DD] bg-white px-2 py-1 font-semibold"
+                                  className="rounded-md border border-[#D5DDE8] bg-white px-2 py-1 font-semibold"
                                 >
                                   Câu {q}: {ans}
                                   <span className="ml-1 font-normal text-[#52525B]">
@@ -1509,7 +1519,7 @@ export function PublicTrialExamWorkspace({
                               ([q, vals]) => (
                                 <span
                                   key={q}
-                                  className="rounded-md border border-[#E4E3DD] bg-white px-2 py-1 font-semibold"
+                                  className="rounded-md border border-[#D5DDE8] bg-white px-2 py-1 font-semibold"
                                 >
                                   Câu {q}: {vals.join(" / ")}
                                   <span className="ml-1 font-normal text-[#52525B]">
@@ -1533,7 +1543,7 @@ export function PublicTrialExamWorkspace({
                   {result.solutionPdfUrl ? (
                     <div className="space-y-3">
                       {isImageSheetUrl(result.solutionPdfUrl) && (
-                        <div className="overflow-hidden rounded-xl border border-[#E4E3DD] bg-[#F8F7F4] p-2">
+                        <div className="overflow-hidden rounded-xl border border-[#D5DDE8] bg-[#F8FAFC] p-2">
                           {/* eslint-disable-next-line @next/next/no-img-element */}
                           <img
                             src={result.solutionPdfUrl}
@@ -1581,7 +1591,7 @@ export function PublicTrialExamWorkspace({
                         <Youtube className="h-4 w-4 text-[#B91C1C]" aria-hidden="true" />
                         Video chữa đề chi tiết
                       </p>
-                      <div className="aspect-video overflow-hidden rounded-xl border border-[#E4E3DD]">
+                      <div className="aspect-video overflow-hidden rounded-xl border border-[#D5DDE8]">
                         <iframe
                           src={result.solutionYoutubeEmbedUrl}
                           title="Video chữa đề"
@@ -1594,7 +1604,7 @@ export function PublicTrialExamWorkspace({
                   )}
 
                   {!result.solutionPdfUrl && !result.solutionYoutubeEmbedUrl && (
-                    <p className="rounded-xl border border-[#E4E3DD] bg-[#F8F7F4] px-3.5 py-2.5 text-xs text-[#52525B]">
+                    <p className="rounded-xl border border-[#D5DDE8] bg-[#F8FAFC] px-3.5 py-2.5 text-xs text-[#52525B]">
                       Đề thi thử này chỉ cung cấp bảng đáp án chi tiết ở trên
                       (chưa có file PDF hoặc video chữa bài).
                     </p>
@@ -1612,31 +1622,33 @@ export function PublicTrialExamWorkspace({
           role="dialog"
           aria-modal="true"
           aria-labelledby="trial-submit-confirm-title"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          className="wdh-modal-backdrop fixed inset-0 z-50 flex items-center justify-center p-4"
           onClick={() => {
             if (!submitting) setSubmitConfirmOpen(false);
           }}
         >
           <div
-            className="w-full max-w-md rounded-2xl border border-[#E4E3DD] bg-white p-5 shadow-2xl"
+            className="wdh-modal-shell w-full max-w-md overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
-            <h3
-              id="trial-submit-confirm-title"
-              className="text-base font-bold text-[#18181B]"
-            >
-              Xác nhận nộp bài thi thử?
-            </h3>
-            <div className="mt-2.5 space-y-2.5 text-sm text-[#52525B]">
+            <div className="border-b border-[#E2E8F0] px-5 py-4">
+              <h3
+                id="trial-submit-confirm-title"
+                className="text-base font-bold text-[#0F172A]"
+              >
+                Xác nhận nộp bài thi thử?
+              </h3>
+            </div>
+            <div className="space-y-3 px-5 py-4 text-sm text-[#475569]">
               <p className="tabular-nums">
                 Bạn đã chọn{" "}
-                <strong className="text-[#18181B]">
+                <strong className="text-[#0F172A]">
                   {answeredCount} / {totalObjectiveCount}
                 </strong>{" "}
                 câu trắc nghiệm.
               </p>
               {answeredCount < totalObjectiveCount && (
-                <div className="flex items-start gap-2 rounded-xl border border-[#FDE68A] bg-[#FFFBEB] px-3 py-2.5 text-xs font-medium text-[#B45309]">
+                <div className="flex items-start gap-2.5 rounded-xl border border-[#FCD34D] bg-[#FFFBEB] px-3.5 py-2.5 text-xs font-medium leading-relaxed text-[#92400E]">
                   <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
                   <p className="tabular-nums">
                     Còn {totalObjectiveCount - answeredCount} câu chưa chọn đáp án
@@ -1646,12 +1658,12 @@ export function PublicTrialExamWorkspace({
                 </div>
               )}
             </div>
-            <div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+            <div className="flex flex-col-reverse gap-2 border-t border-[#E2E8F0] bg-[#F8FAFC] px-5 py-3.5 sm:flex-row sm:justify-end">
               <button
                 type="button"
                 disabled={submitting}
                 onClick={() => setSubmitConfirmOpen(false)}
-                className="min-h-[44px] rounded-xl border border-[#E4E3DD] bg-white px-4 py-2 text-sm font-semibold text-[#18181B] hover:bg-[#F2F0EA] disabled:opacity-60 sm:min-h-[40px]"
+                className="min-h-[44px] cursor-pointer rounded-lg border border-[#CBD5E1] bg-white px-4 py-2 text-sm font-semibold text-[#334155] hover:bg-[#F1F5F9] disabled:opacity-60 sm:min-h-[38px]"
               >
                 Quay lại làm tiếp
               </button>
@@ -1662,7 +1674,7 @@ export function PublicTrialExamWorkspace({
                   setSubmitConfirmOpen(false);
                   void handleSubmitTrial();
                 }}
-                className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition-opacity hover:opacity-90 disabled:opacity-60 sm:min-h-[40px]"
+                className="inline-flex min-h-[44px] cursor-pointer items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold shadow-xs transition-opacity hover:opacity-90 disabled:opacity-60 sm:min-h-[38px]"
                 style={{ backgroundColor: accentColor, color: accentForeground }}
               >
                 {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
@@ -1679,28 +1691,32 @@ export function PublicTrialExamWorkspace({
           role="dialog"
           aria-modal="true"
           aria-labelledby="trial-retake-confirm-title"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          className="wdh-modal-backdrop fixed inset-0 z-50 flex items-center justify-center p-4"
           onClick={() => setRetakeConfirmOpen(false)}
         >
           <div
-            className="w-full max-w-md rounded-2xl border border-[#E4E3DD] bg-white p-5 shadow-2xl"
+            className="wdh-modal-shell w-full max-w-md overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
-            <h3
-              id="trial-retake-confirm-title"
-              className="text-base font-bold text-[#18181B]"
-            >
-              Làm lại đề thi thử này?
-            </h3>
-            <p className="mt-2 text-sm text-[#52525B]">
-              Các đáp án đã chọn và kết quả hiện tại trên trình duyệt sẽ được
-              đặt lại để bạn bắt đầu lượt thi thử mới từ đầu.
-            </p>
-            <div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+            <div className="border-b border-[#E2E8F0] px-5 py-4">
+              <h3
+                id="trial-retake-confirm-title"
+                className="text-base font-bold text-[#0F172A]"
+              >
+                Làm lại đề thi thử này?
+              </h3>
+            </div>
+            <div className="px-5 py-4">
+              <p className="text-sm leading-relaxed text-[#475569]">
+                Các đáp án đã chọn và kết quả hiện tại trên trình duyệt sẽ được
+                đặt lại để bạn bắt đầu lượt thi thử mới từ đầu.
+              </p>
+            </div>
+            <div className="flex flex-col-reverse gap-2 border-t border-[#E2E8F0] bg-[#F8FAFC] px-5 py-3.5 sm:flex-row sm:justify-end">
               <button
                 type="button"
                 onClick={() => setRetakeConfirmOpen(false)}
-                className="min-h-[44px] rounded-xl border border-[#E4E3DD] bg-white px-4 py-2 text-sm font-semibold text-[#18181B] hover:bg-[#F2F0EA] sm:min-h-[40px]"
+                className="min-h-[44px] cursor-pointer rounded-lg border border-[#CBD5E1] bg-white px-4 py-2 text-sm font-semibold text-[#334155] hover:bg-[#F1F5F9] sm:min-h-[38px]"
               >
                 Hủy
               </button>
@@ -1710,7 +1726,7 @@ export function PublicTrialExamWorkspace({
                   setRetakeConfirmOpen(false);
                   handleRetryExam();
                 }}
-                className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-[#B91C1C] px-4 py-2 text-sm font-semibold text-white hover:bg-[#991B1B] sm:min-h-[40px]"
+                className="inline-flex min-h-[44px] cursor-pointer items-center justify-center gap-2 rounded-lg bg-[#B91C1C] px-4 py-2 text-sm font-semibold text-white shadow-xs hover:bg-[#991B1B] sm:min-h-[38px]"
               >
                 <RotateCcw className="h-4 w-4" aria-hidden="true" />
                 <span>Xác nhận làm lại</span>

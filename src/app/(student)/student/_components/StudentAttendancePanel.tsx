@@ -35,7 +35,7 @@ const STUDENT_STATUS_UI: Record<
   },
   EXCUSED: {
     label: "Vắng có phép",
-    badgeClass: "border-[#FDE68A] bg-[#FFFBEB] text-[#B45309]",
+    badgeClass: "border-[#DDD6FE] bg-[#F5F3FF] text-[#6D28D9]",
   },
   LATE: {
     label: "Đi muộn",
@@ -189,8 +189,8 @@ export function StudentAttendancePanel({
                       className="flex flex-col justify-between gap-2.5 rounded-lg border border-[#FDE68A] bg-white p-3.5"
                     >
                       <div className="space-y-1">
-                        <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                          <span className="font-mono font-semibold text-[#18181B] tabular-nums">
+                        <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                          <span className="font-sans font-semibold text-[#18181B] tabular-nums">
                             Ngày {formatVnDisplayDate(item.sessionDate)}
                           </span>
                           <span
@@ -209,7 +209,7 @@ export function StudentAttendancePanel({
 
                       <Link
                         href={item.href}
-                        className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg bg-[#1D4ED8] px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#1E40AF] sm:min-h-[36px]"
+                        className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg bg-[#1D4ED8] px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#1E40AF] sm:min-h-[38px]"
                       >
                         <span>Xem bài học bù</span>
                         <ArrowRight className="h-3.5 w-3.5" />
@@ -226,19 +226,19 @@ export function StudentAttendancePanel({
       {/* Attendance History Section */}
       <section
         aria-labelledby="student-attendance-heading"
-        className="overflow-hidden rounded-xl border border-[#E4E3DD] bg-white"
+        className="wdh-card overflow-hidden"
       >
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E4E3DD] px-5 py-4">
+        <div className="wdh-panel-head flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
-            <CalendarDays className="h-5 w-5 text-[#1D4ED8]" />
+            <CalendarDays className="h-4 w-4 text-[#1D4ED8]" />
             <div>
               <h2
                 id="student-attendance-heading"
-                className="text-base font-semibold tracking-[-0.01em] text-[#18181B]"
+                className="text-base font-bold tracking-[-0.01em] text-[#0F172A]"
               >
                 Lịch sử chuyên cần theo tháng
               </h2>
-              <p className="text-xs text-[#52525B]">
+              <p className="text-xs text-[#475569]">
                 Theo dõi số buổi đi học, đi muộn và nghỉ học của bạn.
               </p>
             </div>
@@ -247,7 +247,7 @@ export function StudentAttendancePanel({
           <div className="flex items-center gap-2">
             <label
               htmlFor="student-attendance-month"
-              className="text-xs font-medium text-[#52525B]"
+              className="text-xs font-semibold text-[#334155]"
             >
               Tháng:
             </label>
@@ -256,46 +256,82 @@ export function StudentAttendancePanel({
               type="month"
               value={month}
               onChange={(e) => setMonth(e.target.value)}
-              className="min-h-[44px] rounded-lg border border-[#E4E3DD] bg-white px-3 py-1.5 font-mono text-sm text-[#18181B] sm:min-h-[36px]"
+              className="wdh-input min-h-[44px] px-3 py-1.5 font-sans text-sm tabular-nums sm:min-h-[36px]"
             />
           </div>
         </div>
 
         {/* Monthly counts summary */}
-        <div className="grid grid-cols-3 gap-2 border-b border-[#E4E3DD] bg-[#F8F7F4]/70 px-5 py-3.5 sm:grid-cols-6">
-          <div>
-            <div className="text-[11px] text-[#52525B]">Buổi đi học</div>
-            <div className="font-mono text-base font-bold text-[#1D4ED8] tabular-nums">
+        <div className="grid grid-cols-3 divide-x divide-y divide-[#E2E8F0] border-b border-[#E2E8F0] bg-[#F8FAFC] sm:grid-cols-6 sm:divide-y-0">
+          <div className="px-4 py-3">
+            <div className="text-xs font-medium text-[#475569]">Buổi đi học</div>
+            <div
+              className={`mt-0.5 font-sans text-lg tabular-nums ${
+                history.summary.attendedCount > 0
+                  ? "font-bold text-[#1D4ED8]"
+                  : "font-normal text-[#64748B]"
+              }`}
+            >
               {history.summary.attendedCount}
             </div>
           </div>
-          <div>
-            <div className="text-[11px] text-[#52525B]">Có mặt</div>
-            <div className="font-mono text-base font-bold text-[#047857] tabular-nums">
+          <div className="px-4 py-3">
+            <div className="text-xs font-medium text-[#475569]">Có mặt</div>
+            <div
+              className={`mt-0.5 font-sans text-lg tabular-nums ${
+                history.summary.presentCount > 0
+                  ? "font-bold text-[#047857]"
+                  : "font-normal text-[#64748B]"
+              }`}
+            >
               {history.summary.presentCount}
             </div>
           </div>
-          <div>
-            <div className="text-[11px] text-[#52525B]">Đi muộn</div>
-            <div className="font-mono text-base font-bold text-[#B45309] tabular-nums">
+          <div className="px-4 py-3">
+            <div className="text-xs font-medium text-[#475569]">Đi muộn</div>
+            <div
+              className={`mt-0.5 font-sans text-lg tabular-nums ${
+                history.summary.lateCount > 0
+                  ? "font-bold text-[#B45309]"
+                  : "font-normal text-[#64748B]"
+              }`}
+            >
               {history.summary.lateCount}
             </div>
           </div>
-          <div>
-            <div className="text-[11px] text-[#52525B]">Học bù</div>
-            <div className="font-mono text-base font-bold text-[#1D4ED8] tabular-nums">
+          <div className="px-4 py-3">
+            <div className="text-xs font-medium text-[#475569]">Học bù</div>
+            <div
+              className={`mt-0.5 font-sans text-lg tabular-nums ${
+                history.summary.makeupCount > 0
+                  ? "font-bold text-[#1D4ED8]"
+                  : "font-normal text-[#64748B]"
+              }`}
+            >
               {history.summary.makeupCount}
             </div>
           </div>
-          <div>
-            <div className="text-[11px] text-[#52525B]">Vắng CP</div>
-            <div className="font-mono text-base font-bold text-[#B45309] tabular-nums">
+          <div className="px-4 py-3">
+            <div className="text-xs font-medium text-[#475569]">Vắng CP</div>
+            <div
+              className={`mt-0.5 font-sans text-lg tabular-nums ${
+                history.summary.excusedCount > 0
+                  ? "font-bold text-[#6D28D9]"
+                  : "font-normal text-[#64748B]"
+              }`}
+            >
               {history.summary.excusedCount}
             </div>
           </div>
-          <div>
-            <div className="text-[11px] text-[#52525B]">Vắng KP</div>
-            <div className="font-mono text-base font-bold text-[#B91C1C] tabular-nums">
+          <div className="px-4 py-3">
+            <div className="text-xs font-medium text-[#475569]">Vắng KP</div>
+            <div
+              className={`mt-0.5 font-sans text-lg tabular-nums ${
+                history.summary.absentCount > 0
+                  ? "font-bold text-[#B91C1C]"
+                  : "font-normal text-[#64748B]"
+              }`}
+            >
               {history.summary.absentCount}
             </div>
           </div>
@@ -324,26 +360,26 @@ export function StudentAttendancePanel({
         )}
 
         {bodyState === "loading" ? (
-          <div className="flex items-center justify-center gap-2 px-5 py-10 text-sm text-[#52525B]">
-            <Loader2 className="h-4 w-4 animate-spin" />
+          <div className="flex items-center justify-center gap-2 px-5 py-10 text-sm text-[#475569]">
+            <Loader2 className="h-4 w-4 animate-spin text-[#1D4ED8]" />
             <span>Đang tải lịch sử chuyên cần...</span>
           </div>
         ) : bodyState === "error" ? null : bodyState === "empty" ? (
-          <div className="px-5 py-10 text-center text-sm text-[#52525B]">
+          <div className="px-5 py-10 text-center text-sm text-[#475569]">
             Chưa có bản ghi điểm danh nào trong tháng {history.month}.
           </div>
         ) : (
-          <div className="divide-y divide-[#E4E3DD]">
+          <div className="divide-y divide-[#E2E8F0]">
             {history.records.map((rec) => {
               const statusUi = STUDENT_STATUS_UI[rec.status];
               return (
                 <div
                   key={rec.id}
-                  className="flex flex-col gap-2 px-5 py-3.5 sm:flex-row sm:items-center sm:justify-between"
+                  className="flex flex-col gap-2 px-5 py-3.5 hover:bg-[#F8FAFC]/80 sm:flex-row sm:items-center sm:justify-between"
                 >
                   <div className="min-w-0 space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-mono text-sm font-semibold text-[#18181B] tabular-nums">
+                      <span className="font-sans text-sm font-semibold text-[#0F172A] tabular-nums">
                         {formatVnDisplayDate(rec.sessionDate)}
                       </span>
                       <span
@@ -351,17 +387,17 @@ export function StudentAttendancePanel({
                       >
                         {statusUi.label}
                       </span>
-                      <span className="text-xs text-[#52525B]">
+                      <span className="text-xs text-[#475569]">
                         {rec.courseTitle} · {rec.classGroupName}
                       </span>
                     </div>
                     {rec.sessionNote && (
-                      <p className="text-xs text-[#52525B]">
+                      <p className="text-xs text-[#475569]">
                         Nội dung buổi học: {rec.sessionNote}
                       </p>
                     )}
                     {rec.note && (
-                      <p className="text-xs text-[#52525B]">
+                      <p className="text-xs text-[#475569]">
                         Ghi chú của giáo viên: {rec.note}
                       </p>
                     )}
@@ -370,7 +406,7 @@ export function StudentAttendancePanel({
                   {rec.makeupLesson && (
                     <Link
                       href={rec.makeupLesson.href}
-                      className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 rounded-lg border border-[#BFDBFE] bg-[#EFF6FF] px-3 py-1.5 text-xs font-semibold text-[#1D4ED8] hover:bg-[#DBEAFE] sm:min-h-[36px]"
+                      className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 rounded-lg border border-[#93C5FD] bg-[#EFF6FF] px-3 py-1.5 text-xs font-semibold text-[#1D4ED8] hover:bg-[#DBEAFE] sm:min-h-[34px]"
                     >
                       <BookOpen className="h-3.5 w-3.5" />
                       <span>Xem bù: {rec.makeupLesson.lessonTitle}</span>

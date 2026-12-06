@@ -11,6 +11,7 @@ import {
   Plus,
   Search,
   Trash2,
+  X,
 } from "lucide-react";
 import {
   BADGE_CLASSES,
@@ -178,9 +179,17 @@ export function CoursesDashboard({ initialCourses }: CoursesDashboardProps) {
             setErrorMessage(null);
             setShowCreateForm((prev) => !prev);
           }}
-          className="inline-flex min-h-[44px] cursor-pointer items-center gap-2 rounded-lg bg-[#1D4ED8] px-4 py-2 text-sm font-medium text-white transition-colors duration-150 hover:bg-[#1E40AF]"
+          className={`inline-flex min-h-[44px] cursor-pointer items-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold shadow-xs transition-colors duration-150 sm:min-h-[40px] ${
+            showCreateForm
+              ? "border border-[#CBD5E1] bg-white text-[#0F172A] hover:bg-[#F8FAFC]"
+              : "bg-[#1D4ED8] text-white hover:bg-[#1E40AF]"
+          }`}
         >
-          <Plus className="h-4 w-4" />
+          {showCreateForm ? (
+            <X className="h-4 w-4 text-[#475569]" />
+          ) : (
+            <Plus className="h-4 w-4" />
+          )}
           <span>{showCreateForm ? "Đóng biểu mẫu" : "Tạo khóa học"}</span>
         </button>
       </div>
@@ -188,14 +197,17 @@ export function CoursesDashboard({ initialCourses }: CoursesDashboardProps) {
       {showCreateForm && (
         <section
           aria-label="Tạo khóa học mới"
-          className="rounded-xl border border-[#E4E3DD] bg-white p-5"
+          className="wdh-card overflow-hidden"
         >
-          <h2 className="text-base font-semibold tracking-[-0.01em] text-[#18181B]">
-            Thông tin khóa học mới
-          </h2>
-          <p className="mt-0.5 text-sm text-[#52525B]">
-            Hệ thống sẽ tự động tạo kèm 1 lớp mặc định để bạn nhận học sinh ngay.
-          </p>
+          <div className="wdh-panel-head px-5 py-3.5">
+            <h2 className="text-sm font-bold text-[#0F172A]">
+              Thông tin khóa học mới
+            </h2>
+            <p className="mt-0.5 text-xs text-[#475569]">
+              Hệ thống sẽ tự động tạo kèm 1 lớp mặc định để bạn nhận học sinh ngay.
+            </p>
+          </div>
+          <div className="p-5">
 
           {errorMessage && (
             <div
@@ -223,7 +235,7 @@ export function CoursesDashboard({ initialCourses }: CoursesDashboardProps) {
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
                   placeholder="Ví dụ: Toán 12 Ôn thi THPT"
-                  className="mt-1.5 w-full min-h-[44px] rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm text-[#18181B] placeholder:text-[#52525B]"
+                  className="mt-1.5 w-full min-h-[44px] rounded-lg border border-[#D5DDE8] bg-white px-3 py-2 text-sm text-[#18181B] placeholder:text-[#52525B]"
                 />
               </div>
 
@@ -240,7 +252,7 @@ export function CoursesDashboard({ initialCourses }: CoursesDashboardProps) {
                   value={gradeLevel}
                   onChange={(e) => setGradeLevel(e.target.value)}
                   placeholder="Ví dụ: Lớp 12"
-                  className="mt-1.5 w-full min-h-[44px] rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm text-[#18181B] placeholder:text-[#52525B]"
+                  className="mt-1.5 w-full min-h-[44px] rounded-lg border border-[#D5DDE8] bg-white px-3 py-2 text-sm text-[#18181B] placeholder:text-[#52525B]"
                 />
               </div>
             </div>
@@ -258,11 +270,11 @@ export function CoursesDashboard({ initialCourses }: CoursesDashboardProps) {
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
                 placeholder="Mục tiêu khóa học hoặc lưu ý cho học sinh"
-                className="mt-1.5 w-full rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm text-[#18181B] placeholder:text-[#52525B]"
+                className="mt-1.5 w-full rounded-lg border border-[#D5DDE8] bg-white px-3 py-2 text-sm text-[#18181B] placeholder:text-[#52525B]"
               />
             </div>
 
-            <div className="grid gap-4 border-t border-[#E4E3DD] pt-4 sm:grid-cols-2">
+            <div className="grid gap-4 border-t border-[#D5DDE8] pt-4 sm:grid-cols-2">
               <div>
                 <label
                   htmlFor="default-class-name"
@@ -276,7 +288,7 @@ export function CoursesDashboard({ initialCourses }: CoursesDashboardProps) {
                   value={defaultClassName}
                   onChange={(e) => setDefaultClassName(e.target.value)}
                   placeholder="Mặc định: Lớp mặc định"
-                  className="mt-1.5 w-full min-h-[44px] rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm text-[#18181B] placeholder:text-[#52525B]"
+                  className="mt-1.5 w-full min-h-[44px] rounded-lg border border-[#D5DDE8] bg-white px-3 py-2 text-sm text-[#18181B] placeholder:text-[#52525B]"
                 />
               </div>
 
@@ -292,8 +304,8 @@ export function CoursesDashboard({ initialCourses }: CoursesDashboardProps) {
                   type="text"
                   value={defaultJoinCode}
                   onChange={(e) => setDefaultJoinCode(e.target.value.toUpperCase())}
-                  placeholder="Để trống để tự sinh (4 đến 16 ký tự)"
-                  className="mt-1.5 w-full min-h-[44px] rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 font-mono text-sm uppercase text-[#18181B] placeholder:font-sans placeholder:normal-case placeholder:text-[#52525B]"
+                  placeholder="Để trống để tự sinh (4–16 ký tự)"
+                  className="mt-1.5 w-full min-h-[44px] rounded-lg border border-[#D5DDE8] bg-white px-3 py-2 font-mono text-sm uppercase text-[#18181B] placeholder:font-sans placeholder:normal-case placeholder:text-[#52525B]"
                 />
               </div>
             </div>
@@ -308,7 +320,7 @@ export function CoursesDashboard({ initialCourses }: CoursesDashboardProps) {
                   type="checkbox"
                   checked={isPublished}
                   onChange={(e) => setIsPublished(e.target.checked)}
-                  className="h-4 w-4 rounded border-[#E4E3DD] accent-[#1D4ED8]"
+                  className="h-4 w-4 rounded border-[#D5DDE8] accent-[#1D4ED8]"
                 />
                 <span>Phát hành khóa học ngay</span>
               </label>
@@ -322,7 +334,7 @@ export function CoursesDashboard({ initialCourses }: CoursesDashboardProps) {
                   type="checkbox"
                   checked={autoApproveJoin}
                   onChange={(e) => setAutoApproveJoin(e.target.checked)}
-                  className="h-4 w-4 rounded border-[#E4E3DD] accent-[#1D4ED8]"
+                  className="h-4 w-4 rounded border-[#D5DDE8] accent-[#1D4ED8]"
                 />
                 <span>Tự động duyệt khi học sinh nhập mã lớp</span>
               </label>
@@ -340,12 +352,13 @@ export function CoursesDashboard({ initialCourses }: CoursesDashboardProps) {
               <button
                 type="button"
                 onClick={() => setShowCreateForm(false)}
-                className="inline-flex min-h-[44px] cursor-pointer items-center rounded-lg border border-[#E4E3DD] bg-white px-4 py-2 text-sm font-medium text-[#18181B] transition-colors duration-150 hover:bg-[#F2F0EA]"
+                className="inline-flex min-h-[44px] cursor-pointer items-center rounded-lg border border-[#D5DDE8] bg-white px-4 py-2 text-sm font-medium text-[#18181B] transition-colors duration-150 hover:bg-[#F1F5F9]"
               >
                 Hủy
               </button>
             </div>
           </form>
+          </div>
         </section>
       )}
 
@@ -378,17 +391,17 @@ export function CoursesDashboard({ initialCourses }: CoursesDashboardProps) {
             type="search"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Tìm theo tên khóa học hoặc mã lớp..."
-            className="w-full min-h-[44px] rounded-lg border border-[#E4E3DD] bg-white pl-9 pr-3 py-2 text-sm text-[#18181B] placeholder:text-[#52525B]"
+            placeholder="Tìm tên khóa học hoặc mã lớp..."
+            className="w-full min-h-[44px] sm:min-h-[40px] rounded-lg border border-[#D5DDE8] bg-white pl-9 pr-3 py-2 text-sm text-[#18181B] placeholder:text-[#52525B]"
           />
         </div>
-        <p className="tabular-nums text-sm text-[#52525B]">
+        <p className="font-sans tabular-nums text-sm text-[#52525B]">
           Hiển thị {filteredCourses.length} trên {courses.length} khóa học
         </p>
       </div>
 
       {filteredCourses.length === 0 ? (
-        <div className="rounded-xl border border-[#E4E3DD] bg-white px-6 py-12 text-center">
+        <div className="rounded-xl border border-[#D5DDE8] bg-white px-6 py-12 text-center">
           <BookOpen className="mx-auto h-8 w-8 text-[#52525B]" />
           <p className="mt-3 text-sm font-medium text-[#18181B]">
             {courses.length === 0
@@ -406,14 +419,14 @@ export function CoursesDashboard({ initialCourses }: CoursesDashboardProps) {
           {filteredCourses.map((course) => (
             <section
               key={course.id}
-              className="overflow-hidden rounded-xl border border-[#E4E3DD] bg-white"
+              className="wdh-card overflow-hidden"
             >
               <div className="flex flex-wrap items-start justify-between gap-3 px-5 py-4">
                 <div className="min-w-0 space-y-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <Link
                       href={`/admin/courses/${course.id}`}
-                      className="text-base font-semibold tracking-[-0.01em] text-[#18181B] hover:text-[#1D4ED8]"
+                      className="inline-flex min-h-[44px] items-center text-base font-semibold tracking-[-0.01em] text-[#18181B] hover:text-[#1D4ED8] sm:min-h-0"
                     >
                       {course.title}
                     </Link>
@@ -455,7 +468,7 @@ export function CoursesDashboard({ initialCourses }: CoursesDashboardProps) {
                 <div className="flex flex-wrap items-center gap-2">
                   <Link
                     href={`/admin/courses/${course.id}`}
-                    className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-lg border border-[#E4E3DD] bg-white px-3.5 py-2 text-sm font-medium text-[#18181B] transition-colors duration-150 hover:bg-[#F2F0EA]"
+                    className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-lg border border-[#D5DDE8] bg-white px-3.5 py-2 text-sm font-medium text-[#18181B] transition-colors duration-150 hover:bg-[#F1F5F9]"
                   >
                     <span>Quản lý chi tiết</span>
                     <ArrowRight className="h-4 w-4 text-[#52525B]" />
@@ -496,7 +509,7 @@ export function CoursesDashboard({ initialCourses }: CoursesDashboardProps) {
                         setConfirmDeleteCourseId(course.id);
                       }}
                       aria-label={`Xóa khóa học ${course.title}`}
-                      className="inline-flex min-h-[44px] shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm font-medium text-[#B91C1C] transition-colors duration-150 hover:bg-[#FEF2F2] disabled:opacity-60"
+                      className="inline-flex min-h-[44px] shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-[#D5DDE8] bg-white px-3 py-2 text-sm font-medium text-[#B91C1C] transition-colors duration-150 hover:bg-[#FEF2F2] disabled:opacity-60"
                     >
                       <Trash2 className="h-4 w-4" />
                       <span>Xóa</span>
@@ -505,7 +518,7 @@ export function CoursesDashboard({ initialCourses }: CoursesDashboardProps) {
                 </div>
               </div>
 
-              <div className="divide-y divide-[#E4E3DD] border-t border-[#E4E3DD] bg-[#F8F7F4]/60">
+              <div className="divide-y divide-[#E2E8F0] border-t border-[#E2E8F0] bg-[#F8FAFC]">
                 {course.classGroups.map((group) => {
                   const isCopied = copiedCode === group.joinCode;
                   return (
@@ -517,14 +530,14 @@ export function CoursesDashboard({ initialCourses }: CoursesDashboardProps) {
                         <span className="text-sm font-medium text-[#18181B]">
                           {group.name}
                         </span>
-                        <span className="font-mono tabular-nums rounded border border-[#E4E3DD] bg-white px-2 py-0.5 text-xs font-semibold text-[#18181B]">
+                        <span className="font-mono tabular-nums rounded border border-[#D5DDE8] bg-white px-2 py-0.5 text-xs font-semibold text-[#18181B]">
                           {group.joinCode}
                         </span>
                         <button
                           type="button"
                           onClick={() => handleCopyCode(group.joinCode)}
                           aria-label={`Sao chép mã lớp ${group.joinCode}`}
-                          className="inline-flex min-h-[44px] sm:min-h-[36px] cursor-pointer items-center gap-1.5 rounded-md border border-[#E4E3DD] bg-white px-2.5 py-1 text-xs font-medium text-[#18181B] transition-colors duration-150 hover:bg-[#F2F0EA]"
+                          className="inline-flex min-h-[44px] sm:min-h-[36px] cursor-pointer items-center gap-1.5 rounded-md border border-[#D5DDE8] bg-white px-2.5 py-1 text-xs font-medium text-[#18181B] transition-colors duration-150 hover:bg-[#F1F5F9]"
                         >
                           {isCopied ? (
                             <>

@@ -8,7 +8,9 @@ import {
   Plus,
   Power,
   Trash2,
+  X,
 } from "lucide-react";
+import { Select } from "@/components/ui/Select";
 import { VIETNAM_BANKS } from "@/modules/tuition/banks";
 import {
   type BankAccountDto,
@@ -21,10 +23,21 @@ interface BankAccountsPanelProps {
   onRefresh: () => Promise<void>;
 }
 
+function getNextBankPriority(bankAccounts: BankAccountDto[]): string {
+  const maxPriority = bankAccounts.reduce(
+    (max, item) => Math.max(max, item.priorityOrder),
+    0
+  );
+  return String(maxPriority + 1);
+}
+
 export function BankAccountsPanel({
   bankAccounts,
   onRefresh,
 }: BankAccountsPanelProps) {
+  const [showCreateForm, setShowCreateForm] = useState(
+    bankAccounts.length === 0
+  );
   const [selectedBin, setSelectedBin] = useState(VIETNAM_BANKS[5]?.bin ?? "970422");
   const [customBankName, setCustomBankName] = useState(
     VIETNAM_BANKS[5]?.shortName ?? "MB"
@@ -32,7 +45,9 @@ export function BankAccountsPanel({
   const [accountNumber, setAccountNumber] = useState("");
   const [accountHolder, setAccountHolder] = useState("");
   const [monthlyTargetCap, setMonthlyTargetCap] = useState("");
-  const [priorityOrder, setPriorityOrder] = useState(String(bankAccounts.length));
+  const [priorityOrder, setPriorityOrder] = useState(() =>
+    getNextBankPriority(bankAccounts)
+  );
 
   const [submitting, setSubmitting] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -186,7 +201,8 @@ export function BankAccountsPanel({
       setAccountNumber("");
       setAccountHolder("");
       setMonthlyTargetCap("");
-      setPriorityOrder(String(bankAccounts.length + 1));
+      setPriorityOrder(String(Math.max(Number(getNextBankPriority(bankAccounts)), priority + 1)));
+      setShowCreateForm(false);
       await onRefresh();
       setFeedbackMessage("Đã thêm tài khoản ngân hàng nhận học phí.");
     } catch (err) {
@@ -282,133 +298,171 @@ export function BankAccountsPanel({
         </div>
       )}
 
-      <section className="rounded-xl border border-[#E4E3DD] bg-white p-5">
-        <div className="mb-4">
-          <h2 className="text-base font-semibold tracking-[-0.01em] text-[#18181B]">
-            Thêm tài khoản ngân hàng VietQR
-          </h2>
-          <p className="mt-1 text-xs text-[#52525B]">
-            Hệ thống hỗ trợ xoay vòng tự động theo trần thu mỗi tháng (ROTATE_BY_CAP) và ghim tài khoản 72 giờ cho từng học sinh.
-          </p>
+      <section className="wdh-card overflow-hidden">
+        <div
+          className={`flex flex-col gap-3 px-5 py-3.5 sm:flex-row sm:items-center sm:justify-between ${
+            showCreateForm ? "wdh-panel-head" : "bg-white"
+          }`}
+        >
+          <div className="min-w-0 flex-1">
+            <h2 className="text-sm font-bold text-[#0F172A]">
+              Thêm tài khoản ngân hàng VietQR
+            </h2>
+            <p className="mt-0.5 text-xs text-[#475569]">
+              Hỗ trợ xoay vòng tự động theo trần thu mỗi tháng và ghim tài khoản 72 giờ cho từng học sinh.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setErrorMessage(null);
+              setShowCreateForm((prev) => {
+                const next = !prev;
+                if (next) {
+                  setPriorityOrder(getNextBankPriority(bankAccounts));
+                }
+                return next;
+              });
+            }}
+            className={`inline-flex min-h-[44px] w-full shrink-0 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors sm:min-h-[36px] sm:w-auto ${
+              showCreateForm
+                ? "border border-[#CBD5E1] bg-white text-[#334155] hover:bg-[#F8FAFC]"
+                : "bg-[#1D4ED8] text-white shadow-xs hover:bg-[#1E40AF]"
+            }`}
+          >
+            {showCreateForm ? (
+              <>
+                <X className="h-3.5 w-3.5" />
+                <span>Đóng biểu mẫu</span>
+              </>
+            ) : (
+              <>
+                <Plus className="h-3.5 w-3.5" />
+                <span>Thêm tài khoản mới</span>
+              </>
+            )}
+          </button>
         </div>
 
-        <form
-          onSubmit={handleCreateBank}
-          className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3"
-        >
-          <div>
-            <label
-              htmlFor="bank-select"
-              className="block text-xs font-semibold text-[#18181B]"
-            >
-              Ngân hàng (Napas BIN)
-            </label>
-            <select
-              id="bank-select"
-              value={selectedBin}
-              onChange={(e) => handleSelectBank(e.target.value)}
-              className="mt-1.5 w-full min-h-[44px] rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm text-[#18181B]"
-            >
-              {VIETNAM_BANKS.map((bank) => (
-                <option key={bank.bin} value={bank.bin}>
-                  {bank.shortName} ({bank.bin}) — {bank.name}
-                </option>
-              ))}
-            </select>
-          </div>
+        {showCreateForm && (
+          <form
+            onSubmit={handleCreateBank}
+            className="grid min-w-0 items-end gap-4 p-5 sm:grid-cols-2 lg:grid-cols-3"
+          >
+            <div className="min-w-0 sm:col-span-2 lg:col-span-2">
+              <label
+                htmlFor="bank-select"
+                className="block text-xs font-semibold text-[#334155]"
+              >
+                Ngân hàng (Napas BIN)
+              </label>
+              <Select
+                id="bank-select"
+                value={selectedBin}
+                onChange={(e) => handleSelectBank(e.target.value)}
+                className="wdh-input mt-1.5 min-h-[44px] w-full min-w-0 px-3 py-2 text-sm sm:min-h-[40px]"
+              >
+                {VIETNAM_BANKS.map((bank) => (
+                  <option key={bank.bin} value={bank.bin}>
+                    {bank.shortName} ({bank.bin}) — {bank.name}
+                  </option>
+                ))}
+              </Select>
+            </div>
 
-          <div>
-            <label
-              htmlFor="bank-account-number"
-              className="block text-xs font-semibold text-[#18181B]"
-            >
-              Số tài khoản
-            </label>
-            <input
-              id="bank-account-number"
-              type="text"
-              required
-              value={accountNumber}
-              onChange={(e) => setAccountNumber(e.target.value)}
-              placeholder="VD: 0123456789"
-              className="mt-1.5 w-full min-h-[44px] rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 font-mono text-sm text-[#18181B]"
-            />
-          </div>
+            <div>
+              <label
+                htmlFor="bank-account-number"
+                className="block text-xs font-semibold text-[#334155]"
+              >
+                Số tài khoản
+              </label>
+              <input
+                id="bank-account-number"
+                type="text"
+                required
+                value={accountNumber}
+                onChange={(e) => setAccountNumber(e.target.value)}
+                placeholder="VD: 0123456789"
+                className="wdh-input mt-1.5 min-h-[44px] w-full px-3 py-2 font-mono text-sm sm:min-h-[40px]"
+              />
+            </div>
 
-          <div>
-            <label
-              htmlFor="bank-account-holder"
-              className="block text-xs font-semibold text-[#18181B]"
-            >
-              Tên chủ tài khoản
-            </label>
-            <input
-              id="bank-account-holder"
-              type="text"
-              required
-              value={accountHolder}
-              onChange={(e) => setAccountHolder(e.target.value)}
-              placeholder="VD: NGUYEN THI MAI"
-              className="mt-1.5 w-full min-h-[44px] rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm uppercase text-[#18181B]"
-            />
-          </div>
+            <div>
+              <label
+                htmlFor="bank-account-holder"
+                className="block text-xs font-semibold text-[#334155]"
+              >
+                Tên chủ tài khoản
+              </label>
+              <input
+                id="bank-account-holder"
+                type="text"
+                required
+                value={accountHolder}
+                onChange={(e) => setAccountHolder(e.target.value)}
+                placeholder="VD: NGUYEN THI MAI"
+                className="wdh-input mt-1.5 min-h-[44px] w-full px-3 py-2 text-sm uppercase sm:min-h-[40px]"
+              />
+            </div>
 
-          <div>
-            <label
-              htmlFor="bank-monthly-cap"
-              className="block text-xs font-semibold text-[#18181B]"
-            >
-              Trần thu tháng dương lịch (VND, tùy chọn)
-            </label>
-            <input
-              id="bank-monthly-cap"
-              type="number"
-              min={100000}
-              step={100000}
-              value={monthlyTargetCap}
-              onChange={(e) => setMonthlyTargetCap(e.target.value)}
-              placeholder="Để trống = không giới hạn"
-              className="mt-1.5 w-full min-h-[44px] rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 font-mono tabular-nums text-sm text-[#18181B]"
-            />
-          </div>
+            <div>
+              <label
+                htmlFor="bank-monthly-cap"
+                className="block text-xs font-semibold text-[#334155]"
+              >
+                Trần thu tháng dương lịch (VND, tùy chọn)
+              </label>
+              <input
+                id="bank-monthly-cap"
+                type="number"
+                min={100000}
+                step={100000}
+                value={monthlyTargetCap}
+                onChange={(e) => setMonthlyTargetCap(e.target.value)}
+                placeholder="Không giới hạn"
+                className="wdh-input mt-1.5 min-h-[44px] w-full px-3 py-2 font-sans text-sm tabular-nums sm:min-h-[40px]"
+              />
+            </div>
 
-          <div>
-            <label
-              htmlFor="bank-priority"
-              className="block text-xs font-semibold text-[#18181B]"
-            >
-              Thứ tự ưu tiên (nhỏ ưu tiên trước)
-            </label>
-            <input
-              id="bank-priority"
-              type="number"
-              min={0}
-              value={priorityOrder}
-              onChange={(e) => setPriorityOrder(e.target.value)}
-              className="mt-1.5 w-full min-h-[44px] rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 font-mono tabular-nums text-sm text-[#18181B]"
-            />
-          </div>
+            <div>
+              <label
+                htmlFor="bank-priority"
+                className="block text-xs font-semibold text-[#334155]"
+              >
+                Thứ tự ưu tiên (nhỏ ưu tiên trước)
+              </label>
+              <input
+                id="bank-priority"
+                type="number"
+                min={0}
+                value={priorityOrder}
+                onChange={(e) => setPriorityOrder(e.target.value)}
+                className="wdh-input mt-1.5 min-h-[44px] w-full px-3 py-2 font-sans text-sm tabular-nums sm:min-h-[40px]"
+              />
+            </div>
 
-          <div className="flex items-end">
-            <button
-              type="submit"
-              disabled={submitting}
-              className="inline-flex min-h-[44px] w-full cursor-pointer items-center justify-center gap-2 rounded-lg bg-[#1D4ED8] px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-[#1E40AF] disabled:opacity-60"
-            >
-              {submitting ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <Plus className="h-4 w-4" />
-              )}
-              <span>Thêm tài khoản ngân hàng</span>
-            </button>
-          </div>
-        </form>
+            <div className="flex items-end gap-2 sm:col-span-2 lg:col-span-3">
+              <button
+                type="submit"
+                disabled={submitting}
+                className="inline-flex min-h-[44px] w-full cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-lg bg-[#1D4ED8] px-5 py-2 text-sm font-medium text-white transition-colors hover:bg-[#1E40AF] disabled:opacity-60 sm:w-auto"
+              >
+                {submitting ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Plus className="h-4 w-4" />
+                )}
+                <span>Thêm tài khoản ngân hàng</span>
+              </button>
+            </div>
+          </form>
+        )}
       </section>
 
       <section className="space-y-3">
-        <div className="flex items-center justify-between">
-          <h3 className="text-sm font-semibold text-[#18181B]">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-sm font-semibold text-[#18181B] tabular-nums">
             Danh sách tài khoản ({bankAccounts.length})
           </h3>
           <span className="text-xs text-[#52525B]">
@@ -417,17 +471,17 @@ export function BankAccountsPanel({
         </div>
 
         {bankAccounts.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-[#E4E3DD] bg-white px-6 py-10 text-center">
-            <Building2 className="mx-auto h-8 w-8 text-[#52525B]/50" />
-            <p className="mt-2 text-sm font-medium text-[#18181B]">
+          <div className="wdh-card border-dashed px-6 py-10 text-center">
+            <Building2 className="mx-auto h-8 w-8 text-[#475569]/60" />
+            <p className="mt-2 text-sm font-semibold text-[#0F172A]">
               Chưa có tài khoản ngân hàng nào
             </p>
-            <p className="mt-1 text-xs text-[#52525B]">
+            <p className="mt-1 text-xs text-[#475569]">
               Thêm ít nhất 1 tài khoản để hệ thống sinh mã VietQR tự động cho học sinh.
             </p>
           </div>
         ) : (
-          <div className="grid gap-4 md:grid-cols-2">
+          <div className="grid min-w-0 gap-4 xl:grid-cols-2">
             {bankAccounts.map((bank) => {
               const cap = bank.monthlyTargetCap;
               const ratio =
@@ -440,41 +494,36 @@ export function BankAccountsPanel({
               return (
                 <article
                   key={bank.id}
-                  className={`rounded-xl border bg-white p-4 transition-colors ${
-                    bank.isActive
-                      ? "border-[#E4E3DD]"
-                      : "border-[#E4E3DD] bg-[#F8F7F4]/70 opacity-80"
+                  className={`wdh-card min-w-0 overflow-hidden transition-colors ${
+                    bank.isActive ? "" : "opacity-75"
                   }`}
                 >
-                  <div className="flex items-start justify-between gap-3">
-                    <div>
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="inline-flex items-center rounded border border-[#BFDBFE] bg-[#EFF6FF] px-2 py-0.5 text-xs font-semibold text-[#1D4ED8]">
-                          {bank.bankShortName}
-                        </span>
-                        <span className="font-mono text-xs text-[#52525B]">
-                          Ưu tiên #{bank.priorityOrder}
-                        </span>
+                  {/* Structured card header: consistent single-row height across short/long bank names */}
+                  <div className="wdh-panel-head flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 sm:flex-nowrap">
+                    <div className="flex min-w-0 items-center gap-2">
+                      <span className="inline-flex shrink-0 items-center rounded-md bg-[#EFF6FF] px-2 py-0.5 text-xs font-bold text-[#1D4ED8] ring-1 ring-inset ring-[#BFDBFE]">
+                        {bank.bankShortName}
+                      </span>
+                      <span className="shrink-0 whitespace-nowrap font-sans text-xs font-medium text-[#475569] tabular-nums">
+                        Ưu tiên #{bank.priorityOrder}
+                      </span>
+                      <span
+                        className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                          bank.isActive
+                            ? "bg-[#ECFDF5] text-[#047857]"
+                            : "bg-[#E2E8F0] text-[#475569]"
+                        }`}
+                      >
                         <span
-                          className={`inline-flex items-center rounded border px-2 py-0.5 text-[11px] font-medium ${
-                            bank.isActive
-                              ? "border-[#A7F3D0] bg-[#ECFDF5] text-[#047857]"
-                              : "border-[#E4E3DD] bg-[#F4F4F0] text-[#52525B]"
+                          className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                            bank.isActive ? "bg-[#10B981]" : "bg-[#64748B]"
                           }`}
-                        >
-                          {bank.isActive ? "Đang hoạt động" : "Tạm dừng"}
-                        </span>
-                      </div>
-
-                      <p className="mt-2 font-mono text-base font-bold tracking-tight text-[#18181B] tabular-nums">
-                        {bank.accountNumber}
-                      </p>
-                      <p className="text-xs font-medium text-[#52525B]">
-                        {bank.accountHolder} · BIN {bank.bankBin}
-                      </p>
+                        />
+                        {bank.isActive ? "Hoạt động" : "Tạm dừng"}
+                      </span>
                     </div>
 
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex shrink-0 items-center gap-1">
                       <button
                         type="button"
                         disabled={isBusy}
@@ -483,9 +532,13 @@ export function BankAccountsPanel({
                             ? setEditingBankId(null)
                             : startEditingBank(bank)
                         }
-                        className="inline-flex min-h-[44px] sm:min-h-[36px] cursor-pointer items-center gap-1 rounded-lg border border-[#E4E3DD] bg-white px-2.5 py-1.5 text-xs font-medium text-[#18181B] hover:bg-[#F2F0EA] disabled:opacity-50"
+                        className="inline-flex min-h-[44px] cursor-pointer items-center gap-1 whitespace-nowrap rounded-lg border border-[#CBD5E1] bg-white px-2.5 py-1 text-xs font-medium text-[#0F172A] hover:bg-[#F8FAFC] disabled:opacity-50 sm:min-h-[32px]"
                       >
-                        <Pencil className="h-3.5 w-3.5 text-[#52525B]" />
+                        {editingBankId === bank.id ? (
+                          <X className="h-3.5 w-3.5 text-[#475569]" />
+                        ) : (
+                          <Pencil className="h-3.5 w-3.5 text-[#475569]" />
+                        )}
                         <span>{editingBankId === bank.id ? "Đóng" : "Sửa"}</span>
                       </button>
                       <button
@@ -493,9 +546,9 @@ export function BankAccountsPanel({
                         disabled={isBusy}
                         onClick={() => void handleToggleActive(bank)}
                         title={bank.isActive ? "Tạm dừng tài khoản" : "Kích hoạt lại"}
-                        className="inline-flex min-h-[44px] sm:min-h-[36px] cursor-pointer items-center gap-1.5 rounded-lg border border-[#E4E3DD] bg-white px-2.5 py-1.5 text-xs font-medium text-[#18181B] hover:bg-[#F2F0EA] disabled:opacity-50"
+                        className="inline-flex min-h-[44px] cursor-pointer items-center gap-1 whitespace-nowrap rounded-lg border border-[#CBD5E1] bg-white px-2.5 py-1 text-xs font-medium text-[#0F172A] hover:bg-[#F8FAFC] disabled:opacity-50 sm:min-h-[32px]"
                       >
-                        <Power className="h-3.5 w-3.5 text-[#52525B]" />
+                        <Power className="h-3.5 w-3.5 text-[#475569]" />
                         <span>{bank.isActive ? "Tắt" : "Bật"}</span>
                       </button>
                       <button
@@ -507,44 +560,55 @@ export function BankAccountsPanel({
                           setConfirmDeleteBank(bank);
                         }}
                         aria-label={`Xóa tài khoản ${bank.accountNumber}`}
-                        className="inline-flex min-h-[44px] sm:min-h-[36px] cursor-pointer items-center rounded-lg border border-[#E4E3DD] bg-white px-2.5 py-1.5 text-xs font-medium text-[#B91C1C] hover:bg-[#FEF2F2] disabled:opacity-50"
+                        className="inline-flex min-h-[44px] min-w-[44px] cursor-pointer items-center justify-center rounded-lg border border-[#FECACA] bg-white px-2 py-1 text-xs font-medium text-[#B91C1C] hover:bg-[#FEF2F2] disabled:opacity-50 sm:min-h-[32px] sm:min-w-[32px]"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
                     </div>
                   </div>
 
+                  <div className="p-4">
+                    <div>
+                      <p className="font-mono text-lg font-bold tracking-tight text-[#0F172A] tabular-nums">
+                        {bank.accountNumber}
+                      </p>
+                      <p className="mt-0.5 font-sans text-xs font-medium text-[#475569] tabular-nums">
+                        {bank.accountHolder} · BIN {bank.bankBin}
+                      </p>
+                    </div>
+
                   {editingBankId === bank.id && (
                     <form
                       onSubmit={(e) => void handleSaveBankEdit(e, bank.id)}
-                      className="mt-4 space-y-3 rounded-xl border border-[#BFDBFE] bg-[#F8F7F4] p-3.5"
+                      className="mt-4 space-y-3 rounded-xl border border-[#BFDBFE] bg-[#F8FAFC] p-3.5"
                     >
-                      <div className="grid gap-3 sm:grid-cols-2">
-                        <div>
+                      <div className="grid min-w-0 items-end gap-3 sm:grid-cols-2">
+                        <div className="min-w-0">
                           <label
                             htmlFor={`edit-bank-bin-${bank.id}`}
-                            className="block text-xs font-semibold text-[#18181B]"
+                            className="block text-xs font-semibold text-[#334155]"
                           >
                             Ngân hàng (Napas BIN)
                           </label>
-                          <select
+                          <Select
                             id={`edit-bank-bin-${bank.id}`}
                             value={editBin}
                             onChange={(e) => handleSelectEditBank(e.target.value)}
-                            className="mt-1 min-h-[44px] sm:min-h-[40px] w-full rounded-lg border border-[#E4E3DD] bg-white px-2.5 py-1.5 text-xs text-[#18181B]"
+                            className="wdh-input mt-1 min-h-[44px] w-full px-2.5 py-1.5 text-xs sm:min-h-[40px]"
+                            chevronClassName="h-3.5 w-3.5"
                           >
                             {VIETNAM_BANKS.map((item) => (
                               <option key={item.bin} value={item.bin}>
                                 {item.shortName} ({item.bin})
                               </option>
                             ))}
-                          </select>
+                          </Select>
                         </div>
 
                         <div>
                           <label
                             htmlFor={`edit-bank-number-${bank.id}`}
-                            className="block text-xs font-semibold text-[#18181B]"
+                            className="block text-xs font-semibold text-[#334155]"
                           >
                             Số tài khoản
                           </label>
@@ -554,14 +618,14 @@ export function BankAccountsPanel({
                             required
                             value={editAccountNumber}
                             onChange={(e) => setEditAccountNumber(e.target.value)}
-                            className="mt-1 min-h-[44px] sm:min-h-[40px] w-full rounded-lg border border-[#E4E3DD] bg-white px-2.5 py-1.5 font-mono text-xs text-[#18181B]"
+                            className="wdh-input mt-1 min-h-[44px] w-full px-2.5 py-1.5 font-mono text-xs sm:min-h-[40px]"
                           />
                         </div>
 
                         <div>
                           <label
                             htmlFor={`edit-bank-holder-${bank.id}`}
-                            className="block text-xs font-semibold text-[#18181B]"
+                            className="block text-xs font-semibold text-[#334155]"
                           >
                             Tên chủ tài khoản
                           </label>
@@ -571,14 +635,14 @@ export function BankAccountsPanel({
                             required
                             value={editAccountHolder}
                             onChange={(e) => setEditAccountHolder(e.target.value)}
-                            className="mt-1 min-h-[44px] sm:min-h-[40px] w-full rounded-lg border border-[#E4E3DD] bg-white px-2.5 py-1.5 text-xs uppercase text-[#18181B]"
+                            className="wdh-input mt-1 min-h-[44px] w-full px-2.5 py-1.5 text-xs uppercase sm:min-h-[40px]"
                           />
                         </div>
 
                         <div>
                           <label
                             htmlFor={`edit-bank-cap-${bank.id}`}
-                            className="block text-xs font-semibold text-[#18181B]"
+                            className="block text-xs font-semibold text-[#334155]"
                           >
                             Trần thu tháng (VND, trống = không trần)
                           </label>
@@ -589,14 +653,14 @@ export function BankAccountsPanel({
                             step={100000}
                             value={editMonthlyCap}
                             onChange={(e) => setEditMonthlyCap(e.target.value)}
-                            className="mt-1 min-h-[44px] sm:min-h-[40px] w-full rounded-lg border border-[#E4E3DD] bg-white px-2.5 py-1.5 font-mono text-xs text-[#18181B] tabular-nums"
+                            className="wdh-input mt-1 min-h-[44px] w-full px-2.5 py-1.5 font-sans text-xs tabular-nums sm:min-h-[40px]"
                           />
                         </div>
 
                         <div>
                           <label
                             htmlFor={`edit-bank-priority-${bank.id}`}
-                            className="block text-xs font-semibold text-[#18181B]"
+                            className="block text-xs font-semibold text-[#334155]"
                           >
                             Thứ tự ưu tiên
                           </label>
@@ -606,7 +670,7 @@ export function BankAccountsPanel({
                             min={0}
                             value={editPriorityOrder}
                             onChange={(e) => setEditPriorityOrder(e.target.value)}
-                            className="mt-1 min-h-[44px] sm:min-h-[40px] w-full rounded-lg border border-[#E4E3DD] bg-white px-2.5 py-1.5 font-mono text-xs text-[#18181B] tabular-nums"
+                            className="wdh-input mt-1 min-h-[44px] w-full px-2.5 py-1.5 font-sans text-xs tabular-nums sm:min-h-[40px]"
                           />
                         </div>
                       </div>
@@ -616,14 +680,14 @@ export function BankAccountsPanel({
                           type="button"
                           disabled={isBusy}
                           onClick={() => setEditingBankId(null)}
-                          className="min-h-[44px] sm:min-h-[40px] cursor-pointer rounded-lg border border-[#E4E3DD] bg-white px-3 py-1.5 text-xs font-medium text-[#52525B] hover:bg-[#F2F0EA]"
+                          className="min-h-[44px] cursor-pointer rounded-lg border border-[#CBD5E1] bg-white px-3 py-1.5 text-xs font-medium text-[#334155] hover:bg-[#F1F5F9] sm:min-h-[38px]"
                         >
                           Hủy
                         </button>
                         <button
                           type="submit"
                           disabled={isBusy}
-                          className="inline-flex min-h-[44px] sm:min-h-[40px] cursor-pointer items-center gap-1.5 rounded-lg bg-[#1D4ED8] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#1E40AF] disabled:opacity-60"
+                          className="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-lg bg-[#1D4ED8] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#1E40AF] disabled:opacity-60 sm:min-h-[38px]"
                         >
                           {isBusy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                           <span>Lưu</span>
@@ -632,17 +696,17 @@ export function BankAccountsPanel({
                     </form>
                   )}
 
-                  <div className="mt-4 space-y-2 border-t border-[#E4E3DD] pt-3">
-                    <div className="flex items-center justify-between text-xs tabular-nums">
-                      <span className="text-[#52525B]">Tải tháng hiện tại</span>
-                      <span className="font-mono font-semibold text-[#18181B]">
+                  <div className="mt-4 space-y-2 border-t border-[#E2E8F0] pt-3">
+                    <div className="flex items-center justify-between gap-2 text-xs tabular-nums">
+                      <span className="text-[#475569]">Tải tháng hiện tại</span>
+                      <span className="whitespace-nowrap font-sans font-semibold text-[#0F172A]">
                         {formatVnd(bank.totalTrackedLoad)}
                         {cap !== null ? ` / ${formatVnd(cap)}` : " (Không trần)"}
                       </span>
                     </div>
 
                     {cap !== null && (
-                      <div className="h-2 w-full overflow-hidden rounded-full bg-[#F2F0EA]">
+                      <div className="h-2 w-full overflow-hidden rounded-full bg-[#E2E8F0]">
                         <div
                           className={`h-full rounded-full transition-all ${
                             isOverCap ? "bg-[#B45309]" : "bg-[#1D4ED8]"
@@ -652,26 +716,27 @@ export function BankAccountsPanel({
                       </div>
                     )}
 
-                    <div className="grid grid-cols-3 gap-2 pt-1 text-[11px] tabular-nums">
-                      <div className="rounded-md bg-[#ECFDF5] px-2 py-1.5 text-[#047857]">
-                        <div className="opacity-80">Đã duyệt</div>
-                        <div className="font-mono font-semibold">
+                    <div className="grid grid-cols-1 gap-2 pt-1 text-xs tabular-nums sm:grid-cols-3">
+                      <div className="flex items-center justify-between rounded-lg border border-[#A7F3D0]/70 bg-[#ECFDF5] px-2.5 py-1.5 text-[#047857] sm:block">
+                        <div className="opacity-85">Đã duyệt</div>
+                        <div className="whitespace-nowrap font-sans font-semibold">
                           {formatVnd(bank.approvedAmount)}
                         </div>
                       </div>
-                      <div className="rounded-md bg-[#FFFBEB] px-2 py-1.5 text-[#B45309]">
-                        <div className="opacity-80">Chờ duyệt</div>
-                        <div className="font-mono font-semibold">
+                      <div className="flex items-center justify-between rounded-lg border border-[#FDE68A]/80 bg-[#FFFBEB] px-2.5 py-1.5 text-[#B45309] sm:block">
+                        <div className="opacity-85">Chờ duyệt</div>
+                        <div className="whitespace-nowrap font-sans font-semibold">
                           {formatVnd(bank.pendingAmount)}
                         </div>
                       </div>
-                      <div className="rounded-md bg-[#F8F7F4] px-2 py-1.5 text-[#52525B]">
-                        <div className="opacity-80">Ghim QR 72h</div>
-                        <div className="font-mono font-semibold">
+                      <div className="flex items-center justify-between rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-1.5 text-[#475569] sm:block">
+                        <div>Ghim QR 72h</div>
+                        <div className="whitespace-nowrap font-sans font-semibold text-[#0F172A]">
                           {formatVnd(bank.activePinnedUnpaidAmount)}
                         </div>
                       </div>
                     </div>
+                  </div>
                   </div>
                 </article>
               );
@@ -685,35 +750,39 @@ export function BankAccountsPanel({
           role="dialog"
           aria-modal="true"
           aria-labelledby="delete-bank-confirm-title"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          className="wdh-modal-backdrop fixed inset-0 z-50 flex items-center justify-center p-4"
           onClick={() => {
             if (busyId === null) setConfirmDeleteBank(null);
           }}
         >
           <div
-            className="w-full max-w-md rounded-2xl border border-[#E4E3DD] bg-white p-5 shadow-2xl"
+            className="wdh-modal-shell w-full max-w-md overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
-            <h3
-              id="delete-bank-confirm-title"
-              className="text-base font-bold text-[#18181B]"
-            >
-              Xác nhận xóa tài khoản ngân hàng?
-            </h3>
-            <p className="mt-2 text-sm text-[#52525B]">
-              Tài khoản{" "}
-              <strong className="font-mono text-[#18181B]">
-                {confirmDeleteBank.bankShortName} ·{" "}
-                {confirmDeleteBank.accountNumber}
-              </strong>{" "}
-              ({confirmDeleteBank.accountHolder}) sẽ bị xóa vĩnh viễn nếu chưa được gắn vào lớp hoặc hóa đơn nào.
-            </p>
-            <div className="mt-5 flex justify-end gap-2">
+            <div className="border-b border-[#E2E8F0] px-5 py-4">
+              <h3
+                id="delete-bank-confirm-title"
+                className="text-base font-bold text-[#0F172A]"
+              >
+                Xác nhận xóa tài khoản ngân hàng?
+              </h3>
+            </div>
+            <div className="px-5 py-4">
+              <p className="text-sm leading-relaxed text-[#475569]">
+                Tài khoản{" "}
+                <strong className="font-mono text-[#0F172A]">
+                  {confirmDeleteBank.bankShortName} ·{" "}
+                  {confirmDeleteBank.accountNumber}
+                </strong>{" "}
+                ({confirmDeleteBank.accountHolder}) sẽ bị xóa vĩnh viễn nếu chưa được gắn vào lớp hoặc hóa đơn nào.
+              </p>
+            </div>
+            <div className="flex justify-end gap-2 border-t border-[#E2E8F0] bg-[#F8FAFC] px-5 py-3.5">
               <button
                 type="button"
                 disabled={busyId !== null}
                 onClick={() => setConfirmDeleteBank(null)}
-                className="min-h-[44px] cursor-pointer rounded-lg border border-[#E4E3DD] bg-white px-4 py-2 text-xs font-semibold text-[#18181B] hover:bg-[#F2F0EA] disabled:opacity-50 sm:min-h-[38px]"
+                className="min-h-[44px] cursor-pointer rounded-lg border border-[#CBD5E1] bg-white px-4 py-2 text-xs font-semibold text-[#334155] hover:bg-[#F1F5F9] disabled:opacity-50 sm:min-h-[38px]"
               >
                 Hủy
               </button>
@@ -721,7 +790,7 @@ export function BankAccountsPanel({
                 type="button"
                 disabled={busyId !== null}
                 onClick={() => void handleDeleteBank(confirmDeleteBank)}
-                className="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-lg bg-[#B91C1C] px-4 py-2 text-xs font-semibold text-white hover:bg-[#991B1B] disabled:opacity-50 sm:min-h-[38px]"
+                className="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-lg bg-[#B91C1C] px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-[#991B1B] disabled:opacity-50 sm:min-h-[38px]"
               >
                 {busyId === confirmDeleteBank.id && (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />

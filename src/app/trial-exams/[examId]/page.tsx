@@ -16,8 +16,8 @@ export default async function PublicTrialExamPage({
   const { tenant, source } = await getActiveTenantFromRequest();
   if (!tenant) {
     return (
-      <main className="flex min-h-screen items-center justify-center bg-[#F8F7F4] px-4 py-16">
-        <div className="w-full max-w-lg rounded-2xl border border-[#E4E3DD] bg-white p-8 text-center">
+      <main className="flex min-h-screen items-center justify-center bg-[#EEF2F7] px-4 py-16">
+        <div className="w-full max-w-lg rounded-2xl border border-[#D5DDE8] bg-white p-8 text-center">
           <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-[#EFF6FF] text-[#1D4ED8]">
             <Globe className="h-6 w-6" aria-hidden="true" />
           </div>
@@ -26,7 +26,7 @@ export default async function PublicTrialExamPage({
           </h1>
           <p className="mt-2 text-sm leading-relaxed text-[#52525B]">
             Vui lòng truy cập qua tên miền riêng, tên miền phụ hoặc đường dẫn{" "}
-            <code className="rounded bg-[#F2F0EA] px-1.5 py-0.5 text-xs font-semibold text-[#1D4ED8]">
+            <code className="rounded bg-[#F1F5F9] px-1.5 py-0.5 font-mono text-xs font-semibold text-[#1D4ED8]">
               /t/ten-giao-vien
             </code>{" "}
             do giáo viên cung cấp để làm đề thi thử.
@@ -47,12 +47,12 @@ export default async function PublicTrialExamPage({
 
   if (!tenant.isActive) {
     return (
-      <main className="flex min-h-screen items-center justify-center bg-[#F8F7F4] px-4 py-16">
-        <div className="w-full max-w-lg rounded-2xl border border-[#E4E3DD] bg-white p-8 text-center">
+      <main className="flex min-h-screen items-center justify-center bg-[#EEF2F7] px-4 py-16">
+        <div className="w-full max-w-lg rounded-2xl border border-[#D5DDE8] bg-white p-8 text-center">
           <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-[#FFFBEB] text-[#B45309] ring-1 ring-[#FDE68A]">
             <AlertCircle className="h-6 w-6" aria-hidden="true" />
           </div>
-          <p className="text-xs font-semibold uppercase tracking-wider text-[#B45309]">
+          <p className="text-xs font-semibold text-[#B45309]">
             {tenant.name}
           </p>
           <h1 className="mt-1 text-xl font-bold tracking-tight text-[#18181B]">
@@ -66,7 +66,7 @@ export default async function PublicTrialExamPage({
           <div className="mt-6">
             <Link
               href="/"
-              className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-[#E4E3DD] bg-[#F8F7F4] px-5 text-sm font-semibold text-[#18181B] hover:bg-[#F2F0EA]"
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-[#D5DDE8] bg-[#F8FAFC] px-5 text-sm font-semibold text-[#18181B] hover:bg-[#F1F5F9]"
             >
               <ArrowLeft className="h-4 w-4" aria-hidden="true" />
               <span>Về trang chủ</span>
@@ -88,8 +88,8 @@ export default async function PublicTrialExamPage({
   } catch (err) {
     if (err instanceof TrialNotFoundError) {
       return (
-        <main className="flex min-h-screen items-center justify-center bg-[#F8F7F4] p-6">
-          <div className="max-w-md rounded-2xl border border-[#E4E3DD] bg-white p-6 text-center shadow-sm">
+        <main className="flex min-h-screen items-center justify-center bg-[#EEF2F7] p-6">
+          <div className="max-w-md rounded-2xl border border-[#D5DDE8] bg-white p-6 text-center">
             <h1 className="text-lg font-bold text-[#18181B]">
               Đề thi thử không khả dụng
             </h1>

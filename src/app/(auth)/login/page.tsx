@@ -71,7 +71,7 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
         footer={
           <Link
             href="/login"
-            className="inline-flex min-h-[44px] items-center px-1 font-semibold text-blue-700 hover:text-blue-800 hover:underline"
+            className="inline-flex min-h-[44px] items-center px-1 font-semibold text-[#1D4ED8] hover:text-[#1E40AF] hover:underline"
           >
             Quay lại trang đăng nhập lớp học
           </Link>
@@ -98,23 +98,23 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
           {initialError ? (
             <div
               role="alert"
-              className="flex items-start gap-2.5 rounded-xl border border-red-200 bg-red-50 px-3.5 py-3 text-sm text-red-700"
+              className="flex items-start gap-2.5 rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-3.5 py-3 text-sm text-[#B91C1C]"
             >
               <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
               <span>{initialError}</span>
             </div>
           ) : null}
 
-          <div className="flex items-start gap-3 rounded-xl border border-blue-100 bg-blue-50/70 px-4 py-3.5 text-sm text-slate-700">
-            <Globe className="mt-0.5 h-5 w-5 shrink-0 text-blue-600" />
+          <div className="flex items-start gap-3 rounded-xl border border-[#BFDBFE] bg-[#EFF6FF] px-4 py-3.5 text-sm text-[#18181B]">
+            <Globe className="mt-0.5 h-5 w-5 shrink-0 text-[#1D4ED8]" />
             <div className="space-y-1.5">
-              <p className="font-semibold text-slate-900">
+              <p className="font-semibold text-[#18181B]">
                 Bạn đang ở trang chung của hệ thống
               </p>
-              <p className="leading-relaxed text-slate-600">
+              <p className="leading-relaxed text-[#52525B]">
                 Vui lòng mở đúng <strong>đường dẫn riêng của giáo viên</strong>{" "}
                 (tên miền riêng, tên miền phụ, hoặc liên kết dạng{" "}
-                <code className="rounded bg-white px-1.5 py-0.5 text-xs font-semibold text-blue-700">
+                <code className="rounded bg-white px-1.5 py-0.5 font-mono text-xs font-semibold text-[#1D4ED8]">
                   /t/ten-giao-vien
                 </code>
                 ) để đăng nhập hoặc đăng ký vào lớp.
@@ -135,7 +135,7 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
         footer={
           <Link
             href="/"
-            className="inline-flex min-h-[44px] items-center px-1 font-semibold text-blue-700 hover:text-blue-800 hover:underline"
+            className="inline-flex min-h-[44px] items-center px-1 font-semibold text-[#1D4ED8] hover:text-[#1E40AF] hover:underline"
           >
             Quay lại trang chủ
           </Link>
@@ -143,9 +143,9 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
       >
         <div
           role="alert"
-          className="flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3.5 text-sm text-amber-900"
+          className="flex items-start gap-2.5 rounded-xl border border-[#FDE68A] bg-[#FFFBEB] px-4 py-3.5 text-sm text-[#92400E]"
         >
-          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#B45309]" />
           <p className="leading-relaxed">
             Không gian lớp học <strong>{tenant.name}</strong> hiện đang tạm
             ngưng hoạt động. Vui lòng liên hệ giáo viên phụ trách hoặc quản trị
@@ -184,7 +184,7 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
           Chưa có tài khoản?{" "}
           <Link
             href={buildAuthPageHref("/register", { next: nextPath })}
-            className="inline-flex min-h-[44px] items-center px-1 font-semibold text-blue-700 hover:text-blue-800 hover:underline"
+            className="inline-flex min-h-[44px] items-center px-1 font-semibold text-[#1D4ED8] hover:text-[#1E40AF] hover:underline"
           >
             Đăng ký học sinh mới
           </Link>

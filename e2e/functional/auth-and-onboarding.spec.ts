@@ -293,7 +293,7 @@ test.describe("Spec 1: Auth, Multi-Tenant Admin & Student Onboarding Lifecycles"
         .click();
 
       const pendingRow = teacherPage
-        .locator("tr")
+        .locator("tr:visible, article:visible")
         .filter({ hasText: "Học Sinh Đăng Ký Mới" });
       await expect(pendingRow).toContainText("Chờ duyệt");
       await pendingRow

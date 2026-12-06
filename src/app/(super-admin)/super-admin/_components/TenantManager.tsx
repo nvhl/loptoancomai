@@ -8,6 +8,8 @@ import {
   Building2,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Copy,
   ExternalLink,
   Globe,
@@ -22,6 +24,7 @@ import {
   Users,
   X,
 } from "lucide-react";
+import { Select } from "@/components/ui/Select";
 
 export interface TenantUserDto {
   id: string;
@@ -134,6 +137,8 @@ export function TenantManager({
   const [teacherPhone, setTeacherPhone] = useState("");
   const [teacherPassword, setTeacherPassword] = useState("123456");
   const [creating, setCreating] = useState(false);
+  const [showCreateForm, setShowCreateForm] = useState(true);
+  const createSectionRef = useRef<HTMLElement | null>(null);
 
   // Feedback & action state
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -770,28 +775,67 @@ export function TenantManager({
 
   return (
     <div className="space-y-6">
-      <section className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-          <p className="text-xs font-medium text-slate-500">Tổng không gian</p>
-          <p className="mt-1 text-2xl font-bold text-slate-900">
+      <header className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="space-y-1">
+          <h1 className="text-2xl font-bold tracking-[-0.025em] text-[#0F172A]">
+            Quản trị không gian giáo viên
+          </h1>
+          <p className="text-sm text-[#475569]">
+            Theo dõi, khởi tạo và quản lý cấu hình các lớp học độc lập trên toàn nền tảng.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => {
+            setShowCreateForm(true);
+            requestAnimationFrame(() => {
+              createSectionRef.current?.scrollIntoView({
+                behavior: "smooth",
+                block: "start",
+              });
+            });
+          }}
+          className="inline-flex min-h-[44px] shrink-0 cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-[#1D4ED8] px-4 py-2 text-sm font-semibold text-white shadow-xs transition hover:bg-[#1E40AF] sm:min-h-[40px]"
+        >
+          <Plus className="h-4 w-4 shrink-0" />
+          <span>Tạo không gian mới</span>
+        </button>
+      </header>
+
+      <section className="wdh-card grid grid-cols-2 divide-x divide-y divide-[#E2E8F0] overflow-hidden sm:grid-cols-4 sm:divide-y-0">
+        <div className="flex flex-col justify-between p-4">
+          <p className="flex items-center gap-1.5 text-xs font-medium text-[#475569]">
+            <span className="h-2 w-2 shrink-0 rounded-full bg-[#64748B]" aria-hidden="true" />
+            <span>Tổng không gian</span>
+          </p>
+          <p className="mt-1 font-sans text-2xl font-bold tabular-nums text-[#0F172A]">
             {tenants.length}
           </p>
         </div>
-        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-          <p className="text-xs font-medium text-slate-500">Đang hoạt động</p>
-          <p className="mt-1 text-2xl font-bold text-emerald-700">
+        <div className="flex flex-col justify-between p-4">
+          <p className="flex items-center gap-1.5 text-xs font-medium text-[#047857]">
+            <span className="h-2 w-2 shrink-0 rounded-full bg-[#059669]" aria-hidden="true" />
+            <span>Đang hoạt động</span>
+          </p>
+          <p className="mt-1 font-sans text-2xl font-bold tabular-nums text-[#047857]">
             {activeCount}
           </p>
         </div>
-        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-          <p className="text-xs font-medium text-slate-500">Tổng giáo viên</p>
-          <p className="mt-1 text-2xl font-bold text-blue-700">
+        <div className="flex flex-col justify-between p-4">
+          <p className="flex items-center gap-1.5 text-xs font-medium text-[#1D4ED8]">
+            <span className="h-2 w-2 shrink-0 rounded-full bg-[#2563EB]" aria-hidden="true" />
+            <span>Tổng giáo viên</span>
+          </p>
+          <p className="mt-1 font-sans text-2xl font-bold tabular-nums text-[#1D4ED8]">
             {totalTeachers}
           </p>
         </div>
-        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-          <p className="text-xs font-medium text-slate-500">Tổng học sinh</p>
-          <p className="mt-1 text-2xl font-bold text-slate-900">
+        <div className="flex flex-col justify-between p-4">
+          <p className="flex items-center gap-1.5 text-xs font-medium text-[#475569]">
+            <span className="h-2 w-2 shrink-0 rounded-full bg-[#0F172A]" aria-hidden="true" />
+            <span>Tổng học sinh</span>
+          </p>
+          <p className="mt-1 font-sans text-2xl font-bold tabular-nums text-[#0F172A]">
             {totalStudents}
           </p>
         </div>
@@ -800,7 +844,7 @@ export function TenantManager({
       {errorMessage ? (
         <div
           role="alert"
-          className="flex items-start gap-2.5 rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
+          className="flex items-start gap-2.5 rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-4 py-3 text-sm text-[#B91C1C]"
         >
           <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
           <span>{errorMessage}</span>
@@ -810,194 +854,33 @@ export function TenantManager({
       {successMessage ? (
         <div
           role="status"
-          className="flex items-start gap-2.5 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800"
+          className="flex items-start gap-2.5 rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] px-4 py-3 text-sm text-[#047857]"
         >
-          <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
+          <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#047857]" />
           <span>{successMessage}</span>
         </div>
       ) : null}
 
-      <section className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 shadow-sm">
-        <div className="mb-4 flex items-center gap-2.5">
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-50 text-blue-600">
-            <Plus className="h-5 w-5" />
-          </div>
-          <div>
-            <h1 className="text-lg font-bold text-slate-900">
-              Tạo không gian giáo viên mới
-            </h1>
-            <p className="text-xs text-slate-500">
-              Mỗi giáo viên (Cô 1, Cô 2, Cô 3...) có dữ liệu, học sinh, tên miền
-              và kho lưu trữ tách biệt hoàn toàn.
-            </p>
-          </div>
-        </div>
-
-        <form onSubmit={handleCreateSubmit} className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <div>
-            <label
-              htmlFor="create-name"
-              className="mb-1 block text-xs font-semibold text-slate-700"
-            >
-              Tên không gian *
-            </label>
-            <input
-              id="create-name"
-              required
-              value={name}
-              onChange={(e) => handleNameChange(e.target.value)}
-              placeholder="VD: Lớp Toán Cô Hương"
-              className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
-            />
-          </div>
-
-          <div>
-            <label
-              htmlFor="create-brand"
-              className="mb-1 block text-xs font-semibold text-slate-700"
-            >
-              Tên thương hiệu hiển thị (mặc định lấy theo Tên không gian)
-            </label>
-            <input
-              id="create-brand"
-              value={brandName}
-              onChange={(e) => setBrandName(e.target.value)}
-              placeholder="VD: Luyện Thi Toán 12 — Cô Hương"
-              className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
-            />
-          </div>
-
-          <div>
-            <label
-              htmlFor="create-slug"
-              className="mb-1 block text-xs font-semibold text-slate-700"
-            >
-              Mã đường dẫn (slug) *
-            </label>
-            <input
-              id="create-slug"
-              required
-              value={slug}
-              onChange={(e) => {
-                setSlugTouched(true);
-                setSlug(e.target.value);
-              }}
-              placeholder="VD: co-huong"
-              className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm font-mono text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
-            />
-            <p className="mt-1 text-[11px] text-slate-500">
-              Link nhanh: <code>/t/{slug.trim().toLowerCase() || "slug"}</code>
-            </p>
-          </div>
-
-          <div>
-            <label
-              htmlFor="create-domain"
-              className="mb-1 block text-xs font-semibold text-slate-700"
-            >
-              Tên miền riêng (tùy chọn)
-            </label>
-            <input
-              id="create-domain"
-              value={customDomain}
-              onChange={(e) => setCustomDomain(e.target.value)}
-              placeholder="VD: luyenthicohuong.vn"
-              className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
-            />
-          </div>
-
-          <div>
-            <label
-              htmlFor="create-teacher-name"
-              className="mb-1 block text-xs font-semibold text-slate-700"
-            >
-              Họ tên giáo viên chính *
-            </label>
-            <input
-              id="create-teacher-name"
-              required
-              value={teacherFullName}
-              onChange={(e) => setTeacherFullName(e.target.value)}
-              placeholder="VD: Cô Nguyễn Thị Hương"
-              className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
-            />
-          </div>
-
-          <div>
-            <label
-              htmlFor="create-teacher-phone"
-              className="mb-1 block text-xs font-semibold text-slate-700"
-            >
-              Số điện thoại giáo viên *
-            </label>
-            <input
-              id="create-teacher-phone"
-              type="tel"
-              required
-              value={teacherPhone}
-              onChange={(e) => setTeacherPhone(e.target.value)}
-              placeholder="VD: 0912345678"
-              className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
-            />
-          </div>
-
-          <div>
-            <label
-              htmlFor="create-teacher-password"
-              className="mb-1 block text-xs font-semibold text-slate-700"
-            >
-              Mật khẩu khởi tạo (tối thiểu 6 ký tự)
-            </label>
-            <input
-              id="create-teacher-password"
-              type="text"
-              value={teacherPassword}
-              onChange={(e) => setTeacherPassword(e.target.value)}
-              placeholder="123456"
-              className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
-            />
-            <p className="mt-1 text-[11px] text-slate-500">
-              Giáo viên sẽ được yêu cầu đổi mật khẩu ở lần đăng nhập đầu tiên.
-            </p>
-          </div>
-
-          <div className="flex items-end">
-            <button
-              type="submit"
-              disabled={creating}
-              className="inline-flex w-full sm:w-auto items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              {creating ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <Plus className="h-4 w-4" />
-              )}
-              <span>{creating ? "Đang tạo..." : "Tạo không gian giáo viên"}</span>
-            </button>
-          </div>
-        </form>
-      </section>
-
       <section className="space-y-4">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <h2 className="text-lg font-bold text-slate-900">
+          <h2 className="text-base font-semibold tracking-[-0.01em] text-[#18181B] sm:text-lg">
             Danh sách không gian giáo viên ({filteredTenants.length}/{tenants.length})
           </h2>
 
           <div className="flex flex-wrap items-center gap-2">
-            <div className="relative min-w-[220px] flex-1 sm:w-72 sm:flex-initial">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <div className="relative min-w-[220px] flex-1 sm:w-80 sm:flex-initial">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#475569]" />
               <input
                 type="search"
                 aria-label="Tìm kiếm không gian giáo viên"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Tìm theo tên không gian, thương hiệu, slug, tên miền..."
-                className="min-h-[44px] sm:min-h-[40px] w-full rounded-xl border border-slate-300 bg-white pl-9 pr-3 text-xs text-slate-900 placeholder:text-slate-500 focus:border-blue-600 focus:outline-none"
+                placeholder="Tìm tên lớp, slug, tên miền..."
+                className="wdh-input min-h-[44px] w-full pl-9 pr-3 text-xs placeholder:text-[#64748B] sm:min-h-[40px]"
               />
             </div>
 
-            <select
+            <Select
               aria-label="Lọc theo trạng thái"
               value={statusFilter}
               onChange={(e) =>
@@ -1005,22 +888,23 @@ export function TenantManager({
                   e.target.value as "ALL" | "ACTIVE" | "SUSPENDED"
                 )
               }
-              className="min-h-[44px] sm:min-h-[40px] rounded-xl border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-700 focus:border-blue-600 focus:outline-none"
+              className="wdh-input min-h-[44px] w-full px-3 text-xs font-semibold sm:min-h-[40px] sm:w-auto sm:min-w-[164px]"
+              chevronClassName="h-3.5 w-3.5 text-[#475569]"
             >
               <option value="ALL">Tất cả trạng thái</option>
               <option value="ACTIVE">Đang hoạt động</option>
               <option value="SUSPENDED">Tạm ngưng</option>
-            </select>
+            </Select>
           </div>
         </div>
 
         {tenants.length === 0 ? (
-          <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center text-sm text-slate-500">
+          <div className="wdh-card border-dashed p-10 text-center text-sm text-[#475569]">
             Chưa có không gian giáo viên nào. Hãy tạo không gian đầu tiên ở biểu
-            mẫu phía trên.
+            mẫu bên dưới.
           </div>
         ) : filteredTenants.length === 0 ? (
-          <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center text-sm text-slate-500">
+          <div className="wdh-card border-dashed p-8 text-center text-sm text-[#475569]">
             Không tìm thấy không gian nào phù hợp với từ khóa hoặc bộ lọc hiện tại.
           </div>
         ) : (
@@ -1038,40 +922,40 @@ export function TenantManager({
               return (
                 <article
                   key={tenant.id}
-                  className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
+                  className="wdh-card overflow-hidden p-5"
                 >
                   <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-                    <div className="space-y-1">
+                    <div className="min-w-0 space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        <Building2 className="h-4 w-4 text-blue-600" />
-                        <h3 className="text-base font-bold text-slate-900">
+                        <Building2 className="h-4 w-4 shrink-0 text-[#1D4ED8]" />
+                        <h3 className="text-base font-bold text-[#18181B]">
                           {tenant.siteSetting?.brandName ?? tenant.name}
                         </h3>
                         <span
                           className={
                             tenant.isActive
-                              ? "rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-700"
-                              : "rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-semibold text-amber-800"
+                              ? "rounded-full border border-[#A7F3D0] bg-[#ECFDF5] px-2.5 py-0.5 text-xs font-semibold text-[#047857]"
+                              : "rounded-full border border-[#FDE68A] bg-[#FFFBEB] px-2.5 py-0.5 text-xs font-semibold text-[#B45309]"
                           }
                         >
                           {tenant.isActive ? "Đang hoạt động" : "Tạm ngưng"}
                         </span>
                       </div>
 
-                      <p className="text-xs text-slate-500">
+                      <p className="text-xs text-[#475569]">
                         Tên nội bộ:{" "}
-                        <span className="font-medium text-slate-700">
+                        <span className="font-medium text-[#0F172A]">
                           {tenant.name}
                         </span>{" "}
                         · Slug:{" "}
-                        <code className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-slate-800">
+                        <code className="rounded bg-[#F1F5F9] px-1.5 py-0.5 font-mono text-[#0F172A] ring-1 ring-inset ring-[#E2E8F0]">
                           {tenant.slug}
                         </code>
                       </p>
 
-                      <div className="flex flex-wrap items-center gap-3 pt-1 text-xs text-slate-600">
+                      <div className="flex flex-wrap items-center gap-3 pt-1 text-xs tabular-nums text-[#52525B]">
                         <span className="inline-flex items-center gap-1">
-                          <Users className="h-3.5 w-3.5 text-slate-400" />
+                          <Users className="h-3.5 w-3.5 text-[#52525B]" />
                           {tenant._count.teachers} giáo viên
                           {(tenant._count.assistants ?? 0) > 0
                             ? ` · ${tenant._count.assistants ?? 0} trợ giảng`
@@ -1079,22 +963,22 @@ export function TenantManager({
                           · {tenant._count.students} học sinh
                         </span>
                         {tenant.customDomain ? (
-                          <span className="inline-flex items-center gap-1 text-blue-700">
-                            <Globe className="h-3.5 w-3.5" />
+                          <span className="inline-flex items-center gap-1 text-[#1D4ED8]">
+                            <Globe className="h-3.5 w-3.5 shrink-0" />
                             {tenant.customDomain}
                           </span>
                         ) : null}
                       </div>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-2">
+                    <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap sm:items-center">
                       <button
                         type="button"
                         onClick={() => void openUsersModal(tenant)}
-                        className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-blue-700 transition hover:bg-blue-50"
+                        className="col-span-2 inline-flex min-h-[44px] shrink-0 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-[#CBD5E1] bg-white px-3 py-1.5 text-xs font-semibold text-[#1D4ED8] transition hover:border-[#93C5FD] hover:bg-[#EFF6FF] sm:col-span-1 sm:min-h-[36px] sm:justify-start"
                       >
-                        <Users className="h-3.5 w-3.5" />
-                        <span>
+                        <Users className="h-3.5 w-3.5 shrink-0" />
+                        <span className="tabular-nums">
                           Thành viên (
                           {tenant._count.teachers +
                             (tenant._count.assistants ?? 0) +
@@ -1108,16 +992,16 @@ export function TenantManager({
                         onClick={() =>
                           isEditing ? setEditingId(null) : startEditing(tenant)
                         }
-                        className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
+                        className="inline-flex min-h-[44px] shrink-0 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-[#CBD5E1] bg-white px-3 py-1.5 text-xs font-semibold text-[#0F172A] transition hover:border-[#94A3B8] hover:bg-[#F8FAFC] sm:min-h-[36px] sm:justify-start"
                       >
                         {isEditing ? (
                           <>
-                            <X className="h-3.5 w-3.5" />
+                            <X className="h-3.5 w-3.5 shrink-0" />
                             <span>Đóng sửa</span>
                           </>
                         ) : (
                           <>
-                            <Pencil className="h-3.5 w-3.5" />
+                            <Pencil className="h-3.5 w-3.5 shrink-0" />
                             <span>Chỉnh sửa</span>
                           </>
                         )}
@@ -1136,8 +1020,8 @@ export function TenantManager({
                         }}
                         className={
                           tenant.isActive
-                            ? "inline-flex items-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-800 transition hover:bg-amber-100 disabled:opacity-60"
-                            : "inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700 transition hover:bg-emerald-100 disabled:opacity-60"
+                            ? "inline-flex min-h-[44px] shrink-0 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-[#FDE68A] bg-[#FFFBEB] px-3 py-1.5 text-xs font-semibold text-[#B45309] transition hover:bg-[#FEF3C7] disabled:opacity-60 sm:min-h-[36px] sm:justify-start"
+                            : "inline-flex min-h-[44px] shrink-0 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] px-3 py-1.5 text-xs font-semibold text-[#047857] transition hover:bg-[#D1FAE5] disabled:opacity-60 sm:min-h-[36px] sm:justify-start"
                         }
                       >
                         {isToggling ? (
@@ -1153,12 +1037,12 @@ export function TenantManager({
                   </div>
 
                   {isEditing ? (
-                    <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-4">
+                    <div className="mt-4 rounded-xl border border-[#CBD5E1] bg-[#F8FAFC] p-4">
                       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                         <div>
                           <label
                             htmlFor={`edit-name-${tenant.id}`}
-                            className="mb-1 block text-xs font-semibold text-slate-700"
+                            className="mb-1 block text-xs font-semibold text-[#334155]"
                           >
                             Tên không gian
                           </label>
@@ -1166,13 +1050,13 @@ export function TenantManager({
                             id={`edit-name-${tenant.id}`}
                             value={editName}
                             onChange={(e) => setEditName(e.target.value)}
-                            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm"
+                            className="wdh-input min-h-[44px] w-full px-3 py-1.5 text-sm sm:min-h-[40px]"
                           />
                         </div>
                         <div>
                           <label
                             htmlFor={`edit-brandName-${tenant.id}`}
-                            className="mb-1 block text-xs font-semibold text-slate-700"
+                            className="mb-1 block text-xs font-semibold text-[#334155]"
                           >
                             Tên thương hiệu hiển thị
                           </label>
@@ -1180,13 +1064,13 @@ export function TenantManager({
                             id={`edit-brandName-${tenant.id}`}
                             value={editBrandName}
                             onChange={(e) => setEditBrandName(e.target.value)}
-                            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm"
+                            className="wdh-input min-h-[44px] w-full px-3 py-1.5 text-sm sm:min-h-[40px]"
                           />
                         </div>
                         <div>
                           <label
                             htmlFor={`edit-slug-${tenant.id}`}
-                            className="mb-1 block text-xs font-semibold text-slate-700"
+                            className="mb-1 block text-xs font-semibold text-[#334155]"
                           >
                             Mã đường dẫn (slug)
                           </label>
@@ -1194,13 +1078,13 @@ export function TenantManager({
                             id={`edit-slug-${tenant.id}`}
                             value={editSlug}
                             onChange={(e) => setEditSlug(e.target.value)}
-                            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-mono"
+                            className="wdh-input min-h-[44px] w-full px-3 py-1.5 font-mono text-sm sm:min-h-[40px]"
                           />
                         </div>
                         <div>
                           <label
                             htmlFor={`edit-customDomain-${tenant.id}`}
-                            className="mb-1 block text-xs font-semibold text-slate-700"
+                            className="mb-1 block text-xs font-semibold text-[#334155]"
                           >
                             Tên miền riêng (để trống để gỡ)
                           </label>
@@ -1209,7 +1093,7 @@ export function TenantManager({
                             value={editCustomDomain}
                             onChange={(e) => setEditCustomDomain(e.target.value)}
                             placeholder="VD: luyenthicohuong.vn"
-                            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm"
+                            className="wdh-input min-h-[44px] w-full px-3 py-1.5 text-sm sm:min-h-[40px]"
                           />
                         </div>
                       </div>
@@ -1218,7 +1102,7 @@ export function TenantManager({
                         <button
                           type="button"
                           onClick={() => setEditingId(null)}
-                          className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                          className="min-h-[44px] cursor-pointer rounded-lg border border-[#CBD5E1] bg-white px-3.5 py-1.5 text-xs font-semibold text-[#334155] hover:bg-[#F1F5F9] sm:min-h-[36px]"
                         >
                           Hủy
                         </button>
@@ -1226,7 +1110,7 @@ export function TenantManager({
                           type="button"
                           disabled={savingEdit}
                           onClick={() => void handleSaveEdit(tenant)}
-                          className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-60"
+                          className="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-lg bg-[#1D4ED8] px-4 py-1.5 text-xs font-semibold text-white shadow-xs hover:bg-[#1E40AF] disabled:opacity-60 sm:min-h-[36px]"
                         >
                           {savingEdit ? (
                             <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -1237,101 +1121,68 @@ export function TenantManager({
                     </div>
                   ) : null}
 
-                  <div className="mt-4 grid grid-cols-1 gap-3 border-t border-slate-100 pt-4 sm:grid-cols-2">
+                  <div className="mt-4 grid grid-cols-1 gap-5 border-t border-[#E2E8F0] pt-4 sm:grid-cols-2">
                     <div className="min-w-0 space-y-2">
-                      <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                      <p className="text-[11px] font-bold uppercase tracking-[0.05em] text-[#475569]">
                         Liên kết truy cập nhanh
                       </p>
 
-                      <div className="flex items-center justify-between gap-2 rounded-xl bg-slate-50 px-3 py-2 text-xs">
-                        <div className="min-w-0">
-                          <span className="font-semibold text-slate-600">
-                            Path:{" "}
-                          </span>
-                          <a
-                            href={`/t/${tenant.slug}`}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="inline-flex items-center gap-1 truncate font-mono text-blue-700 hover:underline"
-                          >
-                            <span>/t/{tenant.slug}</span>
-                            <ExternalLink className="h-3 w-3 shrink-0" />
-                          </a>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            handleCopy(`path-${tenant.id}`, entryUrl)
-                          }
-                          className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-100"
-                        >
-                          {copiedKey === `path-${tenant.id}` ? (
-                            <>
-                              <Check className="h-3 w-3 text-emerald-600" />
-                              <span>Đã chép</span>
-                            </>
-                          ) : (
-                            <>
-                              <Copy className="h-3 w-3" />
-                              <span>Chép link</span>
-                            </>
-                          )}
-                        </button>
-                      </div>
-
-                      <div className="flex items-center justify-between gap-2 rounded-xl bg-slate-50 px-3 py-2 text-xs">
-                        <div className="min-w-0 truncate">
-                          <span className="font-semibold text-slate-600">
-                            Subdomain:{" "}
-                          </span>
-                          <span className="font-mono text-slate-700">
-                            {subdomainUrl}
-                          </span>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            handleCopy(`sub-${tenant.id}`, subdomainUrl)
-                          }
-                          className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-100"
-                        >
-                          {copiedKey === `sub-${tenant.id}` ? (
-                            <>
-                              <Check className="h-3 w-3 text-emerald-600" />
-                              <span>Đã chép</span>
-                            </>
-                          ) : (
-                            <>
-                              <Copy className="h-3 w-3" />
-                              <span>Chép</span>
-                            </>
-                          )}
-                        </button>
-                      </div>
-
-                      {tenant.customDomain ? (
-                        <div className="flex items-center justify-between gap-2 rounded-xl bg-blue-50/70 px-3 py-2 text-xs">
-                          <div className="min-w-0 truncate">
-                            <span className="font-semibold text-blue-900">
-                              Domain:{" "}
+                      <div className="divide-y divide-[#E2E8F0] rounded-xl border border-[#E2E8F0] bg-[#F8FAFC]/70 text-xs">
+                        <div className="flex items-center justify-between gap-2 px-3 py-2">
+                          <div className="flex min-w-0 flex-1 items-center gap-1.5">
+                            <span className="shrink-0 font-semibold text-[#475569]">
+                              Path:
                             </span>
-                            <span className="font-mono text-blue-700">
-                              https://{tenant.customDomain}
+                            <a
+                              href={`/t/${tenant.slug}`}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex min-h-[44px] min-w-0 items-center gap-1 font-mono text-[#1D4ED8] hover:underline sm:min-h-0"
+                            >
+                              <span className="truncate">/t/{tenant.slug}</span>
+                              <ExternalLink className="h-3 w-3 shrink-0" />
+                            </a>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleCopy(`path-${tenant.id}`, entryUrl)
+                            }
+                            className="inline-flex min-h-[44px] shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-md border border-[#CBD5E1] bg-white px-2.5 py-1 text-xs font-semibold text-[#334155] hover:bg-[#F8FAFC] sm:min-h-[28px] sm:px-2"
+                          >
+                            {copiedKey === `path-${tenant.id}` ? (
+                              <>
+                                <Check className="h-3 w-3 text-[#047857]" />
+                                <span>Đã chép</span>
+                              </>
+                            ) : (
+                              <>
+                                <Copy className="h-3 w-3" />
+                                <span>Chép link</span>
+                              </>
+                            )}
+                          </button>
+                        </div>
+
+                        <div className="flex items-center justify-between gap-2 px-3 py-2">
+                          <div className="min-w-0 flex-1">
+                            <span className="block font-semibold text-[#475569] sm:inline">
+                              Subdomain:{" "}
+                            </span>
+                            <span className="break-all font-mono text-[#0F172A] sm:break-normal">
+                              {subdomainUrl}
                             </span>
                           </div>
                           <button
                             type="button"
                             onClick={() =>
-                              handleCopy(
-                                `dom-${tenant.id}`,
-                                `https://${tenant.customDomain}`
-                              )
+                              handleCopy(`sub-${tenant.id}`, subdomainUrl)
                             }
-                            className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-blue-200 bg-white px-2 py-1 text-[11px] font-medium text-blue-700 hover:bg-blue-50"
+                            className="inline-flex min-h-[44px] shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-md border border-[#CBD5E1] bg-white px-2.5 py-1 text-xs font-semibold text-[#334155] hover:bg-[#F8FAFC] sm:min-h-[28px] sm:px-2"
                           >
-                            {copiedKey === `dom-${tenant.id}` ? (
+                            {copiedKey === `sub-${tenant.id}` ? (
                               <>
-                                <Check className="h-3 w-3 text-emerald-600" />
+                                <Check className="h-3 w-3 text-[#047857]" />
                                 <span>Đã chép</span>
                               </>
                             ) : (
@@ -1342,109 +1193,146 @@ export function TenantManager({
                             )}
                           </button>
                         </div>
-                      ) : null}
+
+                        {tenant.customDomain ? (
+                          <div className="flex items-center justify-between gap-2 bg-[#EFF6FF]/75 px-3 py-2">
+                            <div className="min-w-0 flex-1">
+                              <span className="block font-semibold text-[#1E3A8A] sm:inline">
+                                Domain:{" "}
+                              </span>
+                              <span className="break-all font-mono text-[#1D4ED8] sm:break-normal">
+                                https://{tenant.customDomain}
+                              </span>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleCopy(
+                                  `dom-${tenant.id}`,
+                                  `https://${tenant.customDomain}`
+                                )
+                              }
+                              className="inline-flex min-h-[44px] shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-md border border-[#93C5FD] bg-white px-2.5 py-1 text-xs font-semibold text-[#1D4ED8] hover:bg-[#EFF6FF] sm:min-h-[28px] sm:px-2"
+                            >
+                              {copiedKey === `dom-${tenant.id}` ? (
+                                <>
+                                  <Check className="h-3 w-3 text-[#047857]" />
+                                  <span>Đã chép</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Copy className="h-3 w-3" />
+                                  <span>Chép</span>
+                                </>
+                              )}
+                            </button>
+                          </div>
+                        ) : null}
+                      </div>
                     </div>
 
                     <div className="min-w-0 space-y-2">
-                      <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-                        Tài khoản Giáo viên
+                      <p className="text-[11px] font-bold uppercase tracking-[0.05em] text-[#475569]">
+                        Tài khoản giáo viên
                       </p>
                       {tenant.teachers.length === 0 ? (
-                        <p className="rounded-xl bg-slate-50 px-3 py-2 text-xs text-slate-500">
+                        <p className="rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2.5 text-xs text-[#475569]">
                           Chưa có tài khoản giáo viên nào trong không gian này.
                         </p>
                       ) : (
-                        tenant.teachers.map((teacher) => {
-                          const resetting = busyTeacherId === teacher.id;
-                          const confirmingReset =
-                            confirmResetTeacherId === teacher.id;
-                          return (
-                            <div
-                              key={teacher.id}
-                              className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-50 px-3 py-2 text-xs"
-                            >
-                              <div>
-                                <div className="flex flex-wrap items-center gap-1.5">
-                                  <span className="font-semibold text-slate-800">
-                                    {teacher.fullName}
-                                  </span>
-                                  {!teacher.isActive ? (
-                                    <span className="rounded bg-red-100 px-1.5 py-0.5 text-[10px] font-semibold text-red-700">
-                                      Đã khóa
-                                    </span>
-                                  ) : null}
-                                  {teacher.mustChangePassword ? (
-                                    <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">
-                                      Cần đổi MK
-                                    </span>
-                                  ) : null}
-                                </div>
-                                <p className="font-mono text-slate-500">
-                                  {teacher.phone ?? "Chưa có SĐT"}
-                                </p>
-                              </div>
-
-                              {confirmingReset ? (
-                                <div className="flex flex-col items-end gap-1.5">
+                        <div className="divide-y divide-[#E2E8F0] rounded-xl border border-[#E2E8F0] bg-[#F8FAFC]/70">
+                          {tenant.teachers.map((teacher) => {
+                            const resetting = busyTeacherId === teacher.id;
+                            const confirmingReset =
+                              confirmResetTeacherId === teacher.id;
+                            return (
+                              <div
+                                key={teacher.id}
+                                className="flex flex-col gap-2 px-3 py-2.5 text-xs sm:flex-row sm:items-center sm:justify-between"
+                              >
+                                <div className="min-w-0">
                                   <div className="flex flex-wrap items-center gap-1.5">
-                                    <span className="text-[11px] font-medium text-amber-800">
-                                      Đặt lại 123456 &amp; đăng xuất phiên hiện tại?
+                                    <span className="font-semibold text-[#0F172A]">
+                                      {teacher.fullName}
                                     </span>
-                                    <button
-                                      type="button"
-                                      disabled={resetting}
-                                      onClick={() =>
-                                        handleResetTeacherPassword(tenant, teacher)
-                                      }
-                                      className="inline-flex items-center gap-1 rounded-lg bg-amber-700 px-2.5 py-1 text-[11px] font-semibold text-white transition hover:bg-amber-800 disabled:opacity-60"
-                                    >
-                                      {resetting ? (
-                                        <Loader2 className="h-3 w-3 animate-spin" />
-                                      ) : null}
-                                      <span>Xác nhận</span>
-                                    </button>
-                                    <button
-                                      type="button"
-                                      disabled={resetting}
-                                      onClick={() => {
-                                        setConfirmResetTeacherId(null);
-                                        setResetTeacherError(null);
-                                      }}
-                                      className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-600 transition hover:bg-slate-100 disabled:opacity-60"
-                                    >
-                                      Hủy
-                                    </button>
+                                    {!teacher.isActive ? (
+                                      <span className="rounded border border-[#FECACA] bg-[#FEF2F2] px-1.5 py-0.5 text-[11px] font-semibold text-[#B91C1C]">
+                                        Đã khóa
+                                      </span>
+                                    ) : null}
+                                    {teacher.mustChangePassword ? (
+                                      <span className="rounded border border-[#FCD34D] bg-[#FFFBEB] px-1.5 py-0.5 text-[11px] font-semibold text-[#B45309]">
+                                        Cần đổi MK
+                                      </span>
+                                    ) : null}
                                   </div>
-                                  {resetTeacherError && (
-                                    <p
-                                      role="alert"
-                                      className="text-[11px] font-medium text-red-700"
-                                    >
-                                      {resetTeacherError}
-                                    </p>
-                                  )}
+                                  <p className="mt-0.5 font-sans tabular-nums text-[#475569]">
+                                    {teacher.phone ?? "Chưa có SĐT"}
+                                  </p>
                                 </div>
-                              ) : (
-                                <button
-                                  type="button"
-                                  disabled={resetting}
-                                  onClick={() => {
-                                    setResetTeacherError(null);
-                                    setConfirmResetTeacherId(teacher.id);
-                                  }}
-                                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 transition hover:bg-slate-100 disabled:opacity-60"
-                                >
-                                  {resetting ? (
-                                    <Loader2 className="h-3 w-3 animate-spin" />
-                                  ) : (
-                                    <KeyRound className="h-3 w-3 text-blue-600" />
-                                  )}
-                                  <span>Reset MK (123456)</span>
-                                </button>
-                              )}
-                            </div>
-                          );
-                        })
+
+                                {confirmingReset ? (
+                                  <div className="flex flex-col gap-1.5 sm:items-end">
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                      <span className="text-xs font-medium text-[#B45309]">
+                                        Đặt lại 123456 &amp; đăng xuất phiên hiện tại?
+                                      </span>
+                                      <button
+                                        type="button"
+                                        disabled={resetting}
+                                        onClick={() =>
+                                          handleResetTeacherPassword(tenant, teacher)
+                                        }
+                                        className="inline-flex min-h-[44px] cursor-pointer items-center gap-1 rounded-lg bg-[#B45309] px-3 py-1 text-xs font-semibold text-white transition hover:bg-[#92400E] disabled:opacity-60 sm:min-h-[30px] sm:px-2.5"
+                                      >
+                                        {resetting ? (
+                                          <Loader2 className="h-3 w-3 animate-spin" />
+                                        ) : null}
+                                        <span>Xác nhận</span>
+                                      </button>
+                                      <button
+                                        type="button"
+                                        disabled={resetting}
+                                        onClick={() => {
+                                          setConfirmResetTeacherId(null);
+                                          setResetTeacherError(null);
+                                        }}
+                                        className="min-h-[44px] cursor-pointer rounded-lg border border-[#CBD5E1] bg-white px-3 py-1 text-xs font-semibold text-[#475569] transition hover:bg-[#F8FAFC] disabled:opacity-60 sm:min-h-[30px] sm:px-2.5"
+                                      >
+                                        Hủy
+                                      </button>
+                                    </div>
+                                    {resetTeacherError && (
+                                      <p
+                                        role="alert"
+                                        className="text-xs font-medium text-[#B91C1C]"
+                                      >
+                                        {resetTeacherError}
+                                      </p>
+                                    )}
+                                  </div>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    disabled={resetting}
+                                    onClick={() => {
+                                      setResetTeacherError(null);
+                                      setConfirmResetTeacherId(teacher.id);
+                                    }}
+                                    className="inline-flex min-h-[44px] w-full shrink-0 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-[#CBD5E1] bg-white px-3 py-1.5 text-xs font-semibold text-[#0F172A] transition hover:bg-[#F8FAFC] disabled:opacity-60 sm:min-h-[30px] sm:w-auto"
+                                  >
+                                    {resetting ? (
+                                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                    ) : (
+                                      <KeyRound className="h-3.5 w-3.5 text-[#1D4ED8]" />
+                                    )}
+                                    <span>Reset MK (123456)</span>
+                                  </button>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
                       )}
                     </div>
                   </div>
@@ -1455,13 +1343,203 @@ export function TenantManager({
         )}
       </section>
 
+      <section
+        id="create-tenant-section"
+        ref={createSectionRef}
+        className="wdh-card overflow-hidden"
+      >
+        <div className="wdh-panel-head flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-5">
+          <div className="flex min-w-0 items-start gap-3 sm:items-center">
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#BFDBFE] bg-[#EFF6FF] text-[#1D4ED8]">
+              <Plus className="h-4 w-4" />
+            </div>
+            <div className="min-w-0">
+              <h2 className="text-sm font-bold tracking-[-0.01em] text-[#0F172A] sm:text-base">
+                Tạo không gian giáo viên mới
+              </h2>
+              <p className="text-xs text-[#475569]">
+                Mỗi giáo viên có dữ liệu, học sinh, tên miền và kho lưu trữ tách biệt hoàn toàn.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            aria-expanded={showCreateForm}
+            onClick={() => setShowCreateForm((prev) => !prev)}
+            className="inline-flex min-h-[44px] shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-[#CBD5E1] bg-white px-3 text-xs font-semibold text-[#334155] hover:bg-[#F8FAFC] sm:min-h-[34px]"
+          >
+            {showCreateForm ? (
+              <>
+                <ChevronUp className="h-3.5 w-3.5 shrink-0" />
+                <span>Thu gọn</span>
+              </>
+            ) : (
+              <>
+                <ChevronDown className="h-3.5 w-3.5 shrink-0" />
+                <span>Mở biểu mẫu</span>
+              </>
+            )}
+          </button>
+        </div>
+
+        {showCreateForm && (
+          <form onSubmit={handleCreateSubmit} className="grid grid-cols-1 gap-3 p-4 sm:grid-cols-2 sm:p-5 lg:grid-cols-3">
+            <div>
+              <label
+                htmlFor="create-name"
+                className="mb-1 block text-xs font-semibold text-[#18181B]"
+              >
+                Tên không gian *
+              </label>
+              <input
+                id="create-name"
+                required
+                value={name}
+                onChange={(e) => handleNameChange(e.target.value)}
+                placeholder="VD: Lớp Toán Cô Hương"
+                className="wdh-input min-h-[44px] w-full px-3 py-1.5 text-sm placeholder:text-[#64748B] sm:min-h-[38px]"
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor="create-brand"
+                className="mb-1 block text-xs font-semibold text-[#18181B]"
+              >
+                Tên thương hiệu (tùy chọn)
+              </label>
+              <input
+                id="create-brand"
+                value={brandName}
+                onChange={(e) => setBrandName(e.target.value)}
+                placeholder="Mặc định lấy theo Tên không gian"
+                className="wdh-input min-h-[44px] w-full px-3 py-1.5 text-sm placeholder:text-[#64748B] sm:min-h-[38px]"
+              />
+            </div>
+
+            <div>
+              <div className="mb-1 flex items-center justify-between gap-2">
+                <label
+                  htmlFor="create-slug"
+                  className="text-xs font-semibold text-[#18181B]"
+                >
+                  Mã đường dẫn (slug) *
+                </label>
+                <span className="truncate font-mono text-[11px] text-[#475569]">
+                  /t/{slug.trim().toLowerCase() || "slug"}
+                </span>
+              </div>
+              <input
+                id="create-slug"
+                required
+                value={slug}
+                onChange={(e) => {
+                  setSlugTouched(true);
+                  setSlug(e.target.value);
+                }}
+                placeholder="VD: co-huong"
+                className="wdh-input min-h-[44px] w-full px-3 py-1.5 font-mono text-sm placeholder:text-[#64748B] sm:min-h-[38px]"
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor="create-domain"
+                className="mb-1 block text-xs font-semibold text-[#18181B]"
+              >
+                Tên miền riêng (tùy chọn)
+              </label>
+              <input
+                id="create-domain"
+                value={customDomain}
+                onChange={(e) => setCustomDomain(e.target.value)}
+                placeholder="VD: luyenthicohuong.vn"
+                className="wdh-input min-h-[44px] w-full px-3 py-1.5 text-sm placeholder:text-[#64748B] sm:min-h-[38px]"
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor="create-teacher-name"
+                className="mb-1 block text-xs font-semibold text-[#18181B]"
+              >
+                Họ tên giáo viên chính *
+              </label>
+              <input
+                id="create-teacher-name"
+                required
+                value={teacherFullName}
+                onChange={(e) => setTeacherFullName(e.target.value)}
+                placeholder="VD: Cô Nguyễn Thị Hương"
+                className="wdh-input min-h-[44px] w-full px-3 py-1.5 text-sm placeholder:text-[#64748B] sm:min-h-[38px]"
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor="create-teacher-phone"
+                className="mb-1 block text-xs font-semibold text-[#18181B]"
+              >
+                Số điện thoại giáo viên *
+              </label>
+              <input
+                id="create-teacher-phone"
+                type="tel"
+                required
+                value={teacherPhone}
+                onChange={(e) => setTeacherPhone(e.target.value)}
+                placeholder="VD: 0912345678"
+                className="wdh-input min-h-[44px] w-full px-3 py-1.5 text-sm tabular-nums placeholder:text-[#64748B] sm:min-h-[38px]"
+              />
+            </div>
+
+            <div className="sm:col-span-2 lg:col-span-3 flex flex-col gap-3 border-t border-[#E2E8F0] pt-3 sm:flex-row sm:items-end sm:justify-between">
+              <div className="min-w-0 sm:max-w-xs sm:flex-1">
+                <label
+                  htmlFor="create-teacher-password"
+                  className="mb-1 block text-xs font-semibold text-[#18181B]"
+                >
+                  Mật khẩu khởi tạo (tối thiểu 6 ký tự)
+                </label>
+                <input
+                  id="create-teacher-password"
+                  type="text"
+                  value={teacherPassword}
+                  onChange={(e) => setTeacherPassword(e.target.value)}
+                  placeholder="123456"
+                  className="wdh-input min-h-[44px] w-full px-3 py-1.5 text-sm placeholder:text-[#64748B] sm:min-h-[38px]"
+                />
+              </div>
+
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-3">
+                <p className="text-xs text-[#475569]">
+                  Giáo viên sẽ đổi mật khẩu ở lần đăng nhập đầu tiên.
+                </p>
+                <button
+                  type="submit"
+                  disabled={creating}
+                  className="inline-flex min-h-[44px] w-full shrink-0 cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-[#1D4ED8] px-5 py-2 text-sm font-semibold text-white transition hover:bg-[#1E40AF] disabled:cursor-not-allowed disabled:opacity-60 sm:min-h-[38px] sm:w-auto"
+                >
+                  {creating ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Plus className="h-4 w-4" />
+                  )}
+                  <span>{creating ? "Đang tạo..." : "Tạo không gian giáo viên"}</span>
+                </button>
+              </div>
+            </div>
+          </form>
+        )}
+      </section>
+
       {/* Suspend Tenant Confirmation Modal (#37) */}
       {confirmSuspendTenant && (
         <div
           role="dialog"
           aria-modal="true"
           aria-labelledby="suspend-tenant-confirm-title"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          className="wdh-modal-backdrop fixed inset-0 z-50 flex items-center justify-center p-4"
           onClick={() => {
             if (busyTenantId === null) {
               setConfirmSuspendTenant(null);
@@ -1470,39 +1548,43 @@ export function TenantManager({
           }}
         >
           <div
-            className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl"
+            className="wdh-modal-shell w-full max-w-md overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
-            <h3
-              id="suspend-tenant-confirm-title"
-              className="text-base font-bold text-slate-900"
-            >
-              Xác nhận tạm ngưng không gian &ldquo;
-              {confirmSuspendTenant.siteSetting?.brandName ??
-                confirmSuspendTenant.name}
-              &rdquo;?
-            </h3>
-            <p className="mt-2 text-sm text-slate-600">
-              Không gian đang có{" "}
-              <strong className="text-slate-900">
-                {confirmSuspendTenant._count.teachers} giáo viên
-              </strong>{" "}
-              và{" "}
-              <strong className="text-slate-900">
-                {confirmSuspendTenant._count.students} học sinh
-              </strong>
-              . Khi tạm ngưng, toàn bộ đường dẫn{" "}
-              <code>/t/{confirmSuspendTenant.slug}</code>, tên miền phụ và tên miền riêng (nếu có) sẽ tạm khóa truy cập cho đến khi được kích hoạt lại.
-            </p>
-            {suspendError && (
-              <div
-                role="alert"
-                className="mt-3 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2 text-xs font-medium text-red-700"
+            <div className="border-b border-[#E2E8F0] px-5 py-4">
+              <h3
+                id="suspend-tenant-confirm-title"
+                className="text-base font-bold text-[#0F172A]"
               >
-                {suspendError}
-              </div>
-            )}
-            <div className="mt-5 flex justify-end gap-2">
+                Xác nhận tạm ngưng không gian &ldquo;
+                {confirmSuspendTenant.siteSetting?.brandName ??
+                  confirmSuspendTenant.name}
+                &rdquo;?
+              </h3>
+            </div>
+            <div className="px-5 py-4">
+              <p className="text-sm leading-relaxed text-[#475569]">
+                Không gian đang có{" "}
+                <strong className="font-semibold tabular-nums text-[#0F172A]">
+                  {confirmSuspendTenant._count.teachers} giáo viên
+                </strong>{" "}
+                và{" "}
+                <strong className="font-semibold tabular-nums text-[#0F172A]">
+                  {confirmSuspendTenant._count.students} học sinh
+                </strong>
+                . Khi tạm ngưng, toàn bộ đường dẫn{" "}
+                <code className="font-mono">/t/{confirmSuspendTenant.slug}</code>, tên miền phụ và tên miền riêng (nếu có) sẽ tạm khóa truy cập cho đến khi được kích hoạt lại.
+              </p>
+              {suspendError && (
+                <div
+                  role="alert"
+                  className="mt-3 rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-3.5 py-2 text-xs font-medium text-[#B91C1C]"
+                >
+                  {suspendError}
+                </div>
+              )}
+            </div>
+            <div className="flex justify-end gap-2 border-t border-[#E2E8F0] bg-[#F8FAFC] px-5 py-3.5">
               <button
                 type="button"
                 disabled={busyTenantId !== null}
@@ -1510,7 +1592,7 @@ export function TenantManager({
                   setConfirmSuspendTenant(null);
                   setSuspendError(null);
                 }}
-                className="min-h-[44px] sm:min-h-[40px] rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                className="min-h-[44px] cursor-pointer rounded-lg border border-[#CBD5E1] bg-white px-4 py-2 text-xs font-semibold text-[#334155] hover:bg-[#F1F5F9] disabled:opacity-50 sm:min-h-[38px]"
               >
                 Hủy
               </button>
@@ -1518,7 +1600,7 @@ export function TenantManager({
                 type="button"
                 disabled={busyTenantId !== null}
                 onClick={() => void handleToggleActive(confirmSuspendTenant)}
-                className="inline-flex min-h-[44px] sm:min-h-[40px] items-center gap-1.5 rounded-xl bg-amber-700 px-4 py-2 text-xs font-semibold text-white hover:bg-amber-800 disabled:opacity-50"
+                className="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-lg bg-[#B45309] px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-[#92400E] disabled:opacity-50 sm:min-h-[38px]"
               >
                 {busyTenantId === confirmSuspendTenant.id && (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -1536,7 +1618,7 @@ export function TenantManager({
           role="dialog"
           aria-modal="true"
           aria-labelledby="slug-change-confirm-title"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          className="wdh-modal-backdrop fixed inset-0 z-50 flex items-center justify-center p-4"
           onClick={() => {
             if (!savingEdit) {
               setConfirmSlugChangeTenant(null);
@@ -1545,44 +1627,48 @@ export function TenantManager({
           }}
         >
           <div
-            className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl"
+            className="wdh-modal-shell w-full max-w-lg overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
-            <h3
-              id="slug-change-confirm-title"
-              className="text-base font-bold text-slate-900"
-            >
-              Cảnh báo thay đổi mã đường dẫn (slug)
-            </h3>
-            <p className="mt-2 text-sm text-slate-600">
-              Bạn đang đổi slug từ{" "}
-              <code className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-slate-900">
-                {confirmSlugChangeTenant.slug}
-              </code>{" "}
-              sang{" "}
-              <code className="rounded bg-blue-50 px-1.5 py-0.5 font-mono text-blue-700">
-                {editSlug.trim().toLowerCase()}
-              </code>
-              .
-            </p>
-            <ul className="mt-2 list-disc space-y-1 pl-5 text-xs text-slate-600">
-              <li>
-                Các đường dẫn cũ <code>/t/{confirmSlugChangeTenant.slug}</code>{" "}
-                và link subdomain cũ sẽ ngừng hoạt động ngay lập tức.
-              </li>
-              <li>
-                Cookie định danh không gian (<code>wdh_tenant</code>) và cookie phiên đăng nhập cũ (<code>wdh_session_{confirmSlugChangeTenant.slug}</code>) của toàn bộ giáo viên &amp; học sinh sẽ mất hiệu lực, buộc phải mở lại link mới và đăng nhập lại.
-              </li>
-            </ul>
-            {slugModalError && (
-              <div
-                role="alert"
-                className="mt-3 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2 text-xs font-medium text-red-700"
+            <div className="border-b border-[#E2E8F0] px-5 py-4">
+              <h3
+                id="slug-change-confirm-title"
+                className="text-base font-bold text-[#0F172A]"
               >
-                {slugModalError}
-              </div>
-            )}
-            <div className="mt-5 flex justify-end gap-2">
+                Cảnh báo thay đổi mã đường dẫn (slug)
+              </h3>
+            </div>
+            <div className="space-y-3 px-5 py-4">
+              <p className="text-sm text-[#475569]">
+                Bạn đang đổi slug từ{" "}
+                <code className="rounded bg-[#F1F5F9] px-1.5 py-0.5 font-mono text-[#0F172A] ring-1 ring-inset ring-[#E2E8F0]">
+                  {confirmSlugChangeTenant.slug}
+                </code>{" "}
+                sang{" "}
+                <code className="rounded bg-[#EFF6FF] px-1.5 py-0.5 font-mono text-[#1D4ED8] ring-1 ring-inset ring-[#BFDBFE]">
+                  {editSlug.trim().toLowerCase()}
+                </code>
+                .
+              </p>
+              <ul className="list-disc space-y-1.5 pl-5 text-xs leading-relaxed text-[#475569]">
+                <li>
+                  Các đường dẫn cũ <code className="font-mono">/t/{confirmSlugChangeTenant.slug}</code>{" "}
+                  và link subdomain cũ sẽ ngừng hoạt động ngay lập tức.
+                </li>
+                <li>
+                  Cookie định danh không gian (<code className="font-mono">wdh_tenant</code>) và cookie phiên đăng nhập cũ (<code className="font-mono">wdh_session_{confirmSlugChangeTenant.slug}</code>) của toàn bộ giáo viên &amp; học sinh sẽ mất hiệu lực, buộc phải mở lại link mới và đăng nhập lại.
+                </li>
+              </ul>
+              {slugModalError && (
+                <div
+                  role="alert"
+                  className="rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-3.5 py-2 text-xs font-medium text-[#B91C1C]"
+                >
+                  {slugModalError}
+                </div>
+              )}
+            </div>
+            <div className="flex justify-end gap-2 border-t border-[#E2E8F0] bg-[#F8FAFC] px-5 py-3.5">
               <button
                 type="button"
                 disabled={savingEdit}
@@ -1590,7 +1676,7 @@ export function TenantManager({
                   setConfirmSlugChangeTenant(null);
                   setSlugModalError(null);
                 }}
-                className="min-h-[44px] sm:min-h-[40px] rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                className="min-h-[44px] cursor-pointer rounded-lg border border-[#CBD5E1] bg-white px-4 py-2 text-xs font-semibold text-[#334155] hover:bg-[#F1F5F9] disabled:opacity-50 sm:min-h-[38px]"
               >
                 Hủy
               </button>
@@ -1598,7 +1684,7 @@ export function TenantManager({
                 type="button"
                 disabled={savingEdit}
                 onClick={() => void performSaveEdit(confirmSlugChangeTenant.id)}
-                className="inline-flex min-h-[44px] sm:min-h-[40px] items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+                className="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-lg bg-[#1D4ED8] px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-[#1E40AF] disabled:opacity-50 sm:min-h-[38px]"
               >
                 {savingEdit && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                 <span>Xác nhận đổi slug</span>
@@ -1614,7 +1700,7 @@ export function TenantManager({
           role="dialog"
           aria-modal="true"
           aria-labelledby="tenant-users-modal-title"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3 sm:p-6"
+          className="wdh-modal-backdrop fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6"
           onClick={() => {
             if (busyUserId === null && !addingTeacher) {
               closeUsersModal();
@@ -1622,21 +1708,21 @@ export function TenantManager({
           }}
         >
           <div
-            className="flex max-h-[88vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl"
+            className="wdh-modal-shell flex max-h-[88vh] w-full max-w-3xl flex-col overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between gap-3 border-b border-slate-200 px-5 py-4">
+            <div className="flex items-center justify-between gap-3 border-b border-[#E2E8F0] px-5 py-4">
               <div>
                 <h3
                   id="tenant-users-modal-title"
-                  className="text-base font-bold text-slate-900"
+                  className="text-base font-bold text-[#0F172A]"
                 >
                   Thành viên —{" "}
                   {usersModalTenant.siteSetting?.brandName ??
                     usersModalTenant.name}
                 </h3>
-                <p className="text-xs text-slate-500">
-                  Slug: <code>{usersModalTenant.slug}</code> · Quản lý giáo viên, trợ giảng và học sinh trong không gian
+                <p className="text-xs text-[#475569]">
+                  Slug: <code className="font-mono">{usersModalTenant.slug}</code> · Quản lý giáo viên, trợ giảng và học sinh trong không gian
                 </p>
               </div>
               <button
@@ -1648,25 +1734,25 @@ export function TenantManager({
                   }
                 }}
                 aria-label="Đóng danh sách thành viên"
-                className="inline-flex min-h-[44px] min-w-[44px] cursor-pointer items-center justify-center rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+                className="inline-flex min-h-[44px] min-w-[44px] cursor-pointer items-center justify-center rounded-lg border border-[#CBD5E1] text-[#475569] hover:bg-[#F8FAFC] hover:text-[#0F172A] disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 bg-slate-50 px-5 py-3">
+            <div className="flex flex-wrap items-center gap-2 border-b border-[#E2E8F0] bg-[#F8FAFC] px-5 py-3">
               <div className="relative min-w-[180px] flex-1">
-                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#52525B]" />
                 <input
                   type="search"
                   aria-label="Tìm thành viên theo tên hoặc SĐT"
                   value={usersSearch}
                   onChange={(e) => setUsersSearch(e.target.value)}
-                  placeholder="Tìm theo họ tên, SĐT hoặc khối lớp..."
-                  className="min-h-[44px] sm:min-h-[38px] w-full rounded-xl border border-slate-300 bg-white pl-9 pr-3 text-xs text-slate-900 placeholder:text-slate-500"
+                  placeholder="Tìm họ tên, SĐT hoặc khối lớp..."
+                  className="min-h-[44px] w-full rounded-xl border border-[#D5DDE8] bg-white pl-9 pr-3 text-xs text-[#18181B] placeholder:text-[#52525B]/80 focus:border-[#1D4ED8] focus:outline-none sm:min-h-[38px]"
                 />
               </div>
-              <select
+              <Select
                 aria-label="Lọc theo vai trò thành viên"
                 value={usersRoleFilter}
                 onChange={(e) =>
@@ -1674,13 +1760,14 @@ export function TenantManager({
                     e.target.value as "ALL" | "TEACHER" | "ASSISTANT" | "STUDENT"
                   )
                 }
-                className="min-h-[44px] sm:min-h-[38px] rounded-xl border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-700"
+                className="min-h-[44px] w-full rounded-xl border border-[#D5DDE8] bg-white px-3 text-xs font-semibold text-[#18181B] sm:min-h-[38px] sm:w-auto sm:min-w-[148px]"
+                chevronClassName="h-3.5 w-3.5 text-[#52525B]"
               >
                 <option value="ALL">Tất cả vai trò</option>
                 <option value="TEACHER">Giáo viên</option>
                 <option value="ASSISTANT">Trợ giảng</option>
                 <option value="STUDENT">Học sinh</option>
-              </select>
+              </Select>
               <button
                 type="button"
                 disabled={busyUserId !== null || addingTeacher}
@@ -1689,26 +1776,30 @@ export function TenantManager({
                   setUsersSuccess(null);
                   setShowAddTeacherForm((prev) => !prev);
                 }}
-                className="inline-flex min-h-[44px] sm:min-h-[38px] cursor-pointer items-center gap-1.5 rounded-xl bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+                className="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-xl bg-[#1D4ED8] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#1E40AF] disabled:opacity-50 sm:min-h-[38px]"
               >
-                <Plus className="h-3.5 w-3.5" />
-                <span>{showAddTeacherForm ? "Đóng form" : "Thêm giáo viên"}</span>
+                {showAddTeacherForm ? (
+                  <X className="h-3.5 w-3.5" />
+                ) : (
+                  <Plus className="h-3.5 w-3.5" />
+                )}
+                <span>{showAddTeacherForm ? "Đóng biểu mẫu" : "Thêm giáo viên"}</span>
               </button>
             </div>
 
             {showAddTeacherForm && (
               <form
                 onSubmit={(e) => void handleAddTenantTeacher(e, usersModalTenant)}
-                className="space-y-3 border-b border-slate-200 bg-blue-50/40 px-5 py-4"
+                className="space-y-3 border-b border-[#D5DDE8] bg-[#EFF6FF]/60 px-5 py-4"
               >
-                <p className="text-xs font-semibold text-slate-900">
+                <p className="text-xs font-semibold text-[#18181B]">
                   Thêm tài khoản Giáo viên mới vào không gian
                 </p>
                 <div className="grid gap-3 sm:grid-cols-3">
                   <div>
                     <label
                       htmlFor="modal-add-teacher-name"
-                      className="mb-1 block text-xs font-medium text-slate-700"
+                      className="mb-1 block text-xs font-medium text-[#18181B]"
                     >
                       Họ tên giáo viên *
                     </label>
@@ -1720,13 +1811,13 @@ export function TenantManager({
                       value={newModalTeacherName}
                       onChange={(e) => setNewModalTeacherName(e.target.value)}
                       placeholder="VD: Cô Trần Thị Lan"
-                      className="min-h-[44px] sm:min-h-[40px] w-full rounded-xl border border-slate-300 bg-white px-3 text-xs text-slate-900"
+                      className="min-h-[44px] w-full rounded-xl border border-[#D5DDE8] bg-white px-3 text-xs text-[#18181B] focus:border-[#1D4ED8] focus:outline-none sm:min-h-[40px]"
                     />
                   </div>
                   <div>
                     <label
                       htmlFor="modal-add-teacher-phone"
-                      className="mb-1 block text-xs font-medium text-slate-700"
+                      className="mb-1 block text-xs font-medium text-[#18181B]"
                     >
                       Số điện thoại *
                     </label>
@@ -1737,13 +1828,13 @@ export function TenantManager({
                       value={newModalTeacherPhone}
                       onChange={(e) => setNewModalTeacherPhone(e.target.value)}
                       placeholder="VD: 0912345679"
-                      className="min-h-[44px] sm:min-h-[40px] w-full rounded-xl border border-slate-300 bg-white px-3 text-xs text-slate-900"
+                      className="min-h-[44px] w-full rounded-xl border border-[#D5DDE8] bg-white px-3 text-xs text-[#18181B] tabular-nums focus:border-[#1D4ED8] focus:outline-none sm:min-h-[40px]"
                     />
                   </div>
                   <div>
                     <label
                       htmlFor="modal-add-teacher-password"
-                      className="mb-1 block text-xs font-medium text-slate-700"
+                      className="mb-1 block text-xs font-medium text-[#18181B]"
                     >
                       Mật khẩu khởi tạo
                     </label>
@@ -1754,7 +1845,7 @@ export function TenantManager({
                       value={newModalTeacherPassword}
                       onChange={(e) => setNewModalTeacherPassword(e.target.value)}
                       placeholder="123456"
-                      className="min-h-[44px] sm:min-h-[40px] w-full rounded-xl border border-slate-300 bg-white px-3 text-xs text-slate-900"
+                      className="min-h-[44px] w-full rounded-xl border border-[#D5DDE8] bg-white px-3 text-xs text-[#18181B] focus:border-[#1D4ED8] focus:outline-none sm:min-h-[40px]"
                     />
                   </div>
                 </div>
@@ -1763,14 +1854,14 @@ export function TenantManager({
                     type="button"
                     disabled={addingTeacher}
                     onClick={() => setShowAddTeacherForm(false)}
-                    className="min-h-[44px] sm:min-h-[40px] cursor-pointer rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                    className="min-h-[44px] cursor-pointer rounded-xl border border-[#D5DDE8] bg-white px-3 py-1.5 text-xs font-semibold text-[#52525B] hover:border-[#94A3B8] hover:bg-[#F1F5F9] hover:text-[#18181B] sm:min-h-[40px]"
                   >
                     Hủy
                   </button>
                   <button
                     type="submit"
                     disabled={addingTeacher}
-                    className="inline-flex min-h-[44px] sm:min-h-[40px] cursor-pointer items-center gap-1.5 rounded-xl bg-blue-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+                    className="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-xl bg-[#1D4ED8] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#1E40AF] disabled:opacity-50 sm:min-h-[40px]"
                   >
                     {addingTeacher && (
                       <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -1784,7 +1875,7 @@ export function TenantManager({
             {usersError && (
               <div
                 role="alert"
-                className="mx-5 mt-3 rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-xs font-medium text-red-700"
+                className="mx-5 mt-3 rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-4 py-2.5 text-xs font-medium text-[#B91C1C]"
               >
                 {usersError}
               </div>
@@ -1793,7 +1884,7 @@ export function TenantManager({
             {usersSuccess && (
               <div
                 role="status"
-                className="mx-5 mt-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-medium text-emerald-800"
+                className="mx-5 mt-3 rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] px-4 py-2.5 text-xs font-medium text-[#047857]"
               >
                 {usersSuccess}
               </div>
@@ -1801,16 +1892,16 @@ export function TenantManager({
 
             <div className="flex-1 overflow-y-auto p-5">
               {loadingUsers ? (
-                <div className="flex items-center justify-center gap-2 py-10 text-sm text-slate-500">
+                <div className="flex items-center justify-center gap-2 py-10 text-sm text-[#52525B]">
                   <Loader2 className="h-4 w-4 animate-spin" />
                   <span>Đang tải danh sách thành viên...</span>
                 </div>
               ) : usersError && tenantUsers.length === 0 ? null : filteredTenantUsers.length === 0 ? (
-                <p className="rounded-xl border border-dashed border-slate-200 p-6 text-center text-sm text-slate-500">
+                <p className="rounded-xl border border-dashed border-[#D5DDE8] p-6 text-center text-sm text-[#52525B]">
                   Không có thành viên nào khớp điều kiện lọc.
                 </p>
               ) : (
-                <ul className="divide-y divide-slate-200 rounded-xl border border-slate-200">
+                <ul className="divide-y divide-[#E2E8F0] rounded-xl border border-[#D5DDE8]">
                   {filteredTenantUsers.map((user) => {
                     const isBusy = busyUserId === user.id;
                     const confirmingReset =
@@ -1827,28 +1918,28 @@ export function TenantManager({
                       >
                         <div className="min-w-0 space-y-1">
                           <div className="flex flex-wrap items-center gap-2">
-                            <span className="text-sm font-semibold text-slate-900">
+                            <span className="text-sm font-semibold text-[#18181B]">
                               {user.fullName}
                             </span>
-                            <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-700">
+                            <span className="rounded-md bg-[#F1F5F9] px-2 py-0.5 text-xs font-semibold text-[#52525B]">
                               {ROLE_LABELS[user.role]}
                             </span>
                             <span
-                              className={`rounded-md px-2 py-0.5 text-[11px] font-semibold ${
+                              className={`rounded-md px-2 py-0.5 text-xs font-semibold ${
                                 user.isActive
-                                  ? "bg-emerald-50 text-emerald-700"
-                                  : "bg-red-50 text-red-700"
+                                  ? "border border-[#A7F3D0] bg-[#ECFDF5] text-[#047857]"
+                                  : "border border-[#FECACA] bg-[#FEF2F2] text-[#B91C1C]"
                               }`}
                             >
                               {user.isActive ? "Đang hoạt động" : "Đã khóa"}
                             </span>
                             {user.mustChangePassword && (
-                              <span className="rounded-md bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-800">
+                              <span className="rounded-md border border-[#FDE68A] bg-[#FFFBEB] px-2 py-0.5 text-xs font-semibold text-[#B45309]">
                                 Cần đổi MK
                               </span>
                             )}
                           </div>
-                          <p className="font-mono text-xs text-slate-500 tabular-nums">
+                          <p className="font-sans text-xs tabular-nums text-[#52525B]">
                             {user.phone ?? "Chưa có SĐT"}
                             {user.schoolGrade ? ` · ${user.schoolGrade}` : ""}
                           </p>
@@ -1857,7 +1948,7 @@ export function TenantManager({
                         <div className="flex flex-wrap items-center gap-1.5">
                           {confirmingReset ? (
                             <>
-                              <span className="text-[11px] font-medium text-amber-800">
+                              <span className="text-xs font-medium text-[#B45309]">
                                 Đặt lại MK 123456?
                               </span>
                               <button
@@ -1870,7 +1961,7 @@ export function TenantManager({
                                     { action: "reset_password" }
                                   )
                                 }
-                                className="inline-flex min-h-[44px] sm:min-h-[34px] items-center gap-1 rounded-lg bg-amber-700 px-2.5 py-1 text-xs font-semibold text-white hover:bg-amber-800 disabled:opacity-50"
+                                className="inline-flex min-h-[44px] items-center gap-1 rounded-lg bg-[#B45309] px-2.5 py-1 text-xs font-semibold text-white hover:bg-[#92400E] disabled:opacity-50 sm:min-h-[34px]"
                               >
                                 {isBusy && (
                                   <Loader2 className="h-3 w-3 animate-spin" />
@@ -1881,14 +1972,14 @@ export function TenantManager({
                                 type="button"
                                 disabled={isBusy}
                                 onClick={() => setConfirmUserAction(null)}
-                                className="min-h-[44px] sm:min-h-[34px] rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+                                className="min-h-[44px] rounded-lg border border-[#D5DDE8] bg-white px-2.5 py-1 text-xs font-semibold text-[#52525B] hover:border-[#94A3B8] hover:bg-[#F1F5F9] sm:min-h-[34px]"
                               >
                                 Hủy
                               </button>
                             </>
                           ) : confirmingLock ? (
                             <>
-                              <span className="text-[11px] font-medium text-red-700">
+                              <span className="text-xs font-medium text-[#B91C1C]">
                                 Khóa tài khoản?
                               </span>
                               <button
@@ -1901,7 +1992,7 @@ export function TenantManager({
                                     { action: "toggle_active", isActive: false }
                                   )
                                 }
-                                className="inline-flex min-h-[44px] sm:min-h-[34px] items-center gap-1 rounded-lg bg-red-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-50"
+                                className="inline-flex min-h-[44px] items-center gap-1 rounded-lg bg-[#B91C1C] px-2.5 py-1 text-xs font-semibold text-white hover:bg-[#991B1B] disabled:opacity-50 sm:min-h-[34px]"
                               >
                                 {isBusy && (
                                   <Loader2 className="h-3 w-3 animate-spin" />
@@ -1912,7 +2003,7 @@ export function TenantManager({
                                 type="button"
                                 disabled={isBusy}
                                 onClick={() => setConfirmUserAction(null)}
-                                className="min-h-[44px] sm:min-h-[34px] rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+                                className="min-h-[44px] rounded-lg border border-[#D5DDE8] bg-white px-2.5 py-1 text-xs font-semibold text-[#52525B] hover:border-[#94A3B8] hover:bg-[#F1F5F9] sm:min-h-[34px]"
                               >
                                 Hủy
                               </button>
@@ -1928,9 +2019,9 @@ export function TenantManager({
                                     action: "reset_password",
                                   })
                                 }
-                                className="inline-flex min-h-[44px] sm:min-h-[34px] items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                                className="inline-flex min-h-[44px] items-center gap-1 rounded-lg border border-[#D5DDE8] bg-white px-2.5 py-1 text-xs font-semibold text-[#18181B] hover:border-[#94A3B8] hover:bg-[#F1F5F9] disabled:opacity-50 sm:min-h-[34px]"
                               >
-                                <KeyRound className="h-3 w-3 text-blue-600" />
+                                <KeyRound className="h-3 w-3 text-[#1D4ED8]" />
                                 <span>Đặt lại MK</span>
                               </button>
 
@@ -1944,7 +2035,7 @@ export function TenantManager({
                                       action: "lock",
                                     })
                                   }
-                                  className="inline-flex min-h-[44px] sm:min-h-[34px] items-center gap-1 rounded-lg border border-red-200 bg-red-50 px-2.5 py-1 text-xs font-semibold text-red-700 hover:bg-red-100 disabled:opacity-50"
+                                  className="inline-flex min-h-[44px] items-center gap-1 rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-2.5 py-1 text-xs font-semibold text-[#B91C1C] hover:bg-[#FEE2E2] disabled:opacity-50 sm:min-h-[34px]"
                                 >
                                   <Lock className="h-3 w-3" />
                                   <span>Khóa</span>
@@ -1960,7 +2051,7 @@ export function TenantManager({
                                       { action: "toggle_active", isActive: true }
                                     )
                                   }
-                                  className="inline-flex min-h-[44px] sm:min-h-[34px] items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 disabled:opacity-50"
+                                  className="inline-flex min-h-[44px] items-center gap-1 rounded-lg border border-[#A7F3D0] bg-[#ECFDF5] px-2.5 py-1 text-xs font-semibold text-[#047857] hover:bg-[#D1FAE5] disabled:opacity-50 sm:min-h-[34px]"
                                 >
                                   <Unlock className="h-3 w-3" />
                                   <span>Mở khóa</span>

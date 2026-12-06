@@ -7,6 +7,7 @@ import {
   CalendarPlus,
   Loader2,
 } from "lucide-react";
+import { Select } from "@/components/ui/Select";
 import { formatVnDisplayDate } from "@/modules/attendance/dates";
 import { MonthlySummaryPanel } from "./MonthlySummaryPanel";
 import { SessionRollCallBoard } from "./SessionRollCallBoard";
@@ -372,124 +373,131 @@ export function AttendanceAdminWorkspace({
   return (
     <div className="space-y-6">
       <header>
-        <h1 className="text-2xl font-bold tracking-[-0.02em] text-[#18181B]">
+        <h1 className="text-2xl font-bold tracking-[-0.025em] text-[#0F172A]">
           Điểm danh lớp offline &amp; Chuyên cần
         </h1>
-        <p className="mt-1 text-sm text-[#52525B]">
-          Mở buổi điểm danh 1 chạm (mặc định Có mặt cho toàn bộ học sinh đang học), gắn bài học bù, copy báo vắng Zalo và tổng hợp số buổi theo tháng.
+        <p className="mt-1 text-sm text-[#475569]">
+          Điểm danh 1 chạm (mặc định Có mặt), gắn bài học bù, copy báo vắng Zalo và tổng hợp chuyên cần theo tháng.
         </p>
       </header>
 
       {classGroups.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-[#E4E3DD] bg-white px-6 py-12 text-center text-sm text-[#52525B]">
+        <div className="wdh-card border-dashed px-6 py-12 text-center text-sm text-[#475569]">
           Chưa có lớp học nào. Vào mục <strong>Khóa &amp; Lớp học</strong> để tạo lớp trước khi điểm danh.
         </div>
       ) : (
         <>
+          {/* Unified underline tab switcher directly beneath header */}
+          <nav className="wdh-tabs" aria-label="Chế độ điểm danh">
+            <button
+              type="button"
+              aria-pressed={activeTab === "rollcall"}
+              data-active={activeTab === "rollcall" ? "true" : undefined}
+              onClick={() => setActiveTab("rollcall")}
+              className="wdh-tab"
+            >
+              <CalendarCheck2 className="h-4 w-4 shrink-0" />
+              <span>Điểm danh theo buổi</span>
+            </button>
+
+            <button
+              type="button"
+              aria-pressed={activeTab === "monthly"}
+              data-active={activeTab === "monthly" ? "true" : undefined}
+              onClick={() => setActiveTab("monthly")}
+              className="wdh-tab"
+            >
+              <BarChart2 className="h-4 w-4 shrink-0" />
+              <span>Tổng hợp chuyên cần tháng</span>
+            </button>
+          </nav>
+
           {/* Class selector & Open Session control bar */}
-          <section className="rounded-xl border border-[#E4E3DD] bg-white p-4">
-            <div className="grid min-w-0 gap-3 md:grid-cols-[1fr_180px_auto] md:items-end">
+          <section className="wdh-card p-4">
+            <div
+              className={
+                activeTab === "rollcall"
+                  ? "grid min-w-0 gap-3 md:grid-cols-[minmax(0,1fr)_175px_auto] md:items-end"
+                  : "grid min-w-0 gap-3"
+              }
+            >
               <div className="min-w-0">
                 <label
                   htmlFor="attendance-class-select"
-                  className="block text-xs font-semibold text-[#18181B]"
+                  className="block text-xs font-semibold text-[#334155]"
                 >
                   Chọn lớp / ca học
                 </label>
-                <select
+                <Select
                   id="attendance-class-select"
                   value={selectedClassId}
                   onChange={(e) => setSelectedClassId(e.target.value)}
-                  className="mt-1.5 min-h-[44px] w-full min-w-0 max-w-full rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm text-[#18181B]"
+                  className="wdh-input mt-1.5 min-h-[44px] w-full min-w-0 max-w-full px-3 py-2 text-sm sm:min-h-[40px]"
                 >
                   {classGroups.map((group) => (
                     <option key={group.id} value={group.id}>
                       {group.courseTitle} — {group.name} ({group.activeCount} HS)
                     </option>
                   ))}
-                </select>
-                {selectedClass?.scheduleText && (
-                  <p className="mt-1 text-xs font-medium text-[#1D4ED8]">
-                    Lịch học tuần: {selectedClass.scheduleText}
-                  </p>
-                )}
+                </Select>
               </div>
 
-              <div>
-                <label
-                  htmlFor="attendance-date-input"
-                  className="block text-xs font-semibold text-[#18181B]"
-                >
-                  Ngày học
-                </label>
-                <input
-                  id="attendance-date-input"
-                  type="date"
-                  value={selectedDate}
-                  onChange={(e) => setSelectedDate(e.target.value)}
-                  className="mt-1.5 min-h-[44px] w-full rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 font-mono text-sm text-[#18181B]"
-                />
-              </div>
+              {activeTab === "rollcall" && (
+                <>
+                  <div className="min-w-0">
+                    <label
+                      htmlFor="attendance-date-input"
+                      className="block text-xs font-semibold text-[#334155]"
+                    >
+                      Ngày học
+                    </label>
+                    <input
+                      id="attendance-date-input"
+                      type="date"
+                      value={selectedDate}
+                      onChange={(e) => setSelectedDate(e.target.value)}
+                      className="wdh-input mt-1.5 min-h-[44px] w-full px-3 py-2 font-sans text-sm tabular-nums sm:min-h-[40px]"
+                    />
+                  </div>
 
-              <button
-                type="button"
-                disabled={openingSession || !selectedClassId}
-                onClick={() => void handleOpenSession()}
-                className="inline-flex min-h-[44px] cursor-pointer items-center justify-center gap-2 rounded-lg bg-[#1D4ED8] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#1E40AF] disabled:opacity-60"
-              >
-                {openingSession ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <CalendarPlus className="h-4 w-4" />
-                )}
-                <span>Mở điểm danh</span>
-              </button>
+                  <button
+                    type="button"
+                    disabled={openingSession || !selectedClassId}
+                    onClick={() => void handleOpenSession()}
+                    className="inline-flex min-h-[44px] shrink-0 cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-lg bg-[#1D4ED8] px-4 py-2 text-sm font-semibold text-white shadow-xs transition-colors hover:bg-[#1E40AF] disabled:opacity-60 sm:min-h-[40px]"
+                  >
+                    {openingSession ? (
+                      <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
+                    ) : (
+                      <CalendarPlus className="h-4 w-4 shrink-0" />
+                    )}
+                    <span>Mở điểm danh</span>
+                  </button>
+                </>
+              )}
             </div>
+            {selectedClass?.scheduleText && (
+              <p className="mt-2.5 flex items-center gap-1.5 text-xs font-medium text-[#1D4ED8]">
+                <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#1D4ED8]" aria-hidden="true" />
+                <span>Lịch học tuần: {selectedClass.scheduleText}</span>
+              </p>
+            )}
           </section>
 
           {errorMessage && (
             <div
               role="alert"
-              className="rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-4 py-3 text-sm text-[#B91C1C]"
+              className="rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-4 py-3 text-sm font-medium text-[#B91C1C]"
             >
               {errorMessage}
             </div>
           )}
 
-          {/* Tab switcher */}
-          <div className="flex flex-wrap gap-2 border-b border-[#E4E3DD] pb-3">
-            <button
-              type="button"
-              onClick={() => setActiveTab("rollcall")}
-              className={`inline-flex min-h-[44px] cursor-pointer items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition-colors ${
-                activeTab === "rollcall"
-                  ? "bg-[#1D4ED8] text-white"
-                  : "border border-[#E4E3DD] bg-white text-[#18181B] hover:bg-[#F2F0EA]"
-              }`}
-            >
-              <CalendarCheck2 className="h-4 w-4" />
-              <span>Điểm danh theo buổi</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveTab("monthly")}
-              className={`inline-flex min-h-[44px] cursor-pointer items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition-colors ${
-                activeTab === "monthly"
-                  ? "bg-[#1D4ED8] text-white"
-                  : "border border-[#E4E3DD] bg-white text-[#18181B] hover:bg-[#F2F0EA]"
-              }`}
-            >
-              <BarChart2 className="h-4 w-4" />
-              <span>Tổng hợp chuyên cần tháng</span>
-            </button>
-          </div>
-
           {activeTab === "rollcall" ? (
             <div className="space-y-4">
               {sessions.length > 0 && (
-                <div className="flex flex-wrap items-center gap-2 pb-1">
-                  <span className="shrink-0 text-xs font-medium text-[#52525B]">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="shrink-0 text-xs font-semibold uppercase tracking-[0.04em] text-[#475569]">
                     Buổi gần đây:
                   </span>
                   {sessions.slice(0, visibleSessionsLimit).map((s) => {
@@ -499,15 +507,15 @@ export function AttendanceAdminWorkspace({
                         key={s.id}
                         type="button"
                         onClick={() => void handleSelectExistingSession(s.id)}
-                        className={`inline-flex min-h-[44px] shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border px-3 py-1 text-xs font-medium tabular-nums sm:min-h-[36px] ${
+                        className={`inline-flex min-h-[44px] shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border px-3 py-1 text-xs font-medium tabular-nums transition-colors sm:min-h-[34px] ${
                           isCurrent
-                            ? "border-[#1D4ED8] bg-[#EFF6FF] font-semibold text-[#1D4ED8]"
-                            : "border-[#E4E3DD] bg-white text-[#18181B] hover:bg-[#F2F0EA]"
+                            ? "border-[#1D4ED8] bg-[#EFF6FF] font-semibold text-[#1D4ED8] shadow-xs"
+                            : "border-[#CBD5E1] bg-white text-[#334155] hover:border-[#94A3B8] hover:bg-[#F8FAFC]"
                         }`}
                       >
                         <span>{formatVnDisplayDate(s.sessionDate)}</span>
                         {s.counts.absentCount > 0 && (
-                          <span className="rounded bg-[#FEF2F2] px-1.5 py-0.5 text-[10px] font-semibold text-[#B91C1C]">
+                          <span className="rounded bg-[#FEF2F2] px-1.5 py-0.5 font-sans text-[11px] font-semibold tabular-nums text-[#B91C1C]">
                             -{s.counts.absentCount}
                           </span>
                         )}
@@ -520,7 +528,7 @@ export function AttendanceAdminWorkspace({
                       onClick={() =>
                         setVisibleSessionsLimit((prev) => prev + 12)
                       }
-                      className="inline-flex min-h-[44px] shrink-0 cursor-pointer items-center rounded-lg border border-dashed border-[#BFDBFE] bg-[#EFF6FF]/60 px-3 py-1 text-xs font-semibold text-[#1D4ED8] hover:bg-[#EFF6FF] sm:min-h-[36px]"
+                      className="inline-flex min-h-[44px] shrink-0 cursor-pointer items-center rounded-lg border border-dashed border-[#93C5FD] bg-[#EFF6FF]/60 px-3 py-1 text-xs font-semibold text-[#1D4ED8] hover:bg-[#EFF6FF] sm:min-h-[34px]"
                     >
                       Xem thêm buổi cũ ({sessions.length - visibleSessionsLimit})
                     </button>
@@ -529,7 +537,7 @@ export function AttendanceAdminWorkspace({
                     <button
                       type="button"
                       onClick={() => setVisibleSessionsLimit(12)}
-                      className="inline-flex min-h-[44px] shrink-0 cursor-pointer items-center rounded-lg border border-[#E4E3DD] bg-white px-3 py-1 text-xs font-medium text-[#52525B] hover:bg-[#F2F0EA] sm:min-h-[36px]"
+                      className="inline-flex min-h-[44px] shrink-0 cursor-pointer items-center rounded-lg border border-[#CBD5E1] bg-white px-3 py-1 text-xs font-medium text-[#475569] hover:bg-[#F8FAFC] sm:min-h-[34px]"
                     >
                       Thu gọn
                     </button>
@@ -538,8 +546,8 @@ export function AttendanceAdminWorkspace({
               )}
 
               {loadingSession ? (
-                <div className="flex items-center justify-center gap-2 rounded-xl border border-[#E4E3DD] bg-white py-12 text-sm text-[#52525B]">
-                  <Loader2 className="h-4 w-4 animate-spin" />
+                <div className="wdh-card flex items-center justify-center gap-2 py-12 text-sm text-[#475569]">
+                  <Loader2 className="h-4 w-4 animate-spin text-[#1D4ED8]" />
                   <span>Đang tải danh sách điểm danh...</span>
                 </div>
               ) : activeSession ? (
@@ -550,11 +558,11 @@ export function AttendanceAdminWorkspace({
                   onDeleteSession={handleDeleteSession}
                 />
               ) : (
-                <div className="rounded-xl border border-dashed border-[#E4E3DD] bg-white px-6 py-12 text-center">
-                  <p className="text-sm font-medium text-[#18181B]">
+                <div className="wdh-card border-dashed px-6 py-12 text-center">
+                  <p className="text-sm font-semibold text-[#0F172A]">
                     Chưa có buổi điểm danh nào được mở cho lớp này.
                   </p>
-                  <p className="mt-1 text-xs text-[#52525B]">
+                  <p className="mt-1 text-xs text-[#475569]">
                     Chọn ngày học phía trên rồi nhấn <strong>&ldquo;Mở điểm danh&rdquo;</strong> để khởi tạo nhanh danh sách học sinh Có mặt.
                   </p>
                 </div>

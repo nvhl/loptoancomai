@@ -154,11 +154,11 @@ export interface ExcelImportResultDto {
 }
 
 export const BADGE_CLASSES = {
-  active: "border-[#A7F3D0] bg-[#ECFDF5] text-[#047857]",
-  pending: "border-[#FDE68A] bg-[#FFFBEB] text-[#B45309]",
-  suspended: "border-[#FECACA] bg-[#FEF2F2] text-[#B91C1C]",
-  draft: "border-[#E4E3DD] bg-[#F4F4F0] text-[#52525B]",
-  accent: "border-[#BFDBFE] bg-[#EFF6FF] text-[#1D4ED8]",
+  active: "border-transparent bg-[#ECFDF5] text-[#047857] ring-1 ring-inset ring-[#A7F3D0]",
+  pending: "border-transparent bg-[#FEF3C7] text-[#B45309] ring-1 ring-inset ring-[#FDE68A]",
+  suspended: "border-transparent bg-[#FEE2E2] text-[#B91C1C] ring-1 ring-inset ring-[#FECACA]",
+  draft: "border-transparent bg-[#F1F5F9] text-[#475569] ring-1 ring-inset ring-[#CBD5E1]",
+  accent: "border-transparent bg-[#EFF6FF] text-[#1D4ED8] ring-1 ring-inset ring-[#BFDBFE]",
 } as const;
 
 export async function extractApiError(

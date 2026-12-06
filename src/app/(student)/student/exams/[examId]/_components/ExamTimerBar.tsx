@@ -91,7 +91,7 @@ function renderDraftIndicator(
       );
     default:
       return (
-        <span className="inline-flex items-center gap-1.5 rounded-md border border-[#E4E3DD] bg-[#F2F0EA] px-2.5 py-1 text-xs font-medium text-[#52525B]">
+        <span className="inline-flex items-center gap-1.5 rounded-md border border-[#D5DDE8] bg-[#F1F5F9] px-2.5 py-1 text-xs font-medium text-[#52525B]">
           <span>Lưu nháp trên máy · Tự đồng bộ 45s</span>
         </span>
       );
@@ -122,16 +122,16 @@ export function ExamTimerBar({
   const countdownText = isTimed ? formatCountdownMs(remainingMs) : "";
 
   let timerToneClass =
-    "border-[#E4E3DD] bg-[#F2F0EA] text-[#18181B]";
+    "border-[#0F172A] bg-[#0F172A] text-white shadow-xs";
   if (isTimed && remainingMs <= 60_000) {
-    timerToneClass = "border-[#FECACA] bg-[#FEF2F2] text-[#B91C1C]";
+    timerToneClass = "border-[#DC2626] bg-[#DC2626] text-white shadow-xs";
   } else if (isTimed && remainingMs <= 5 * 60_000) {
-    timerToneClass = "border-[#FDE68A] bg-[#FFFBEB] text-[#B45309]";
+    timerToneClass = "border-[#F59E0B] bg-[#FEF3C7] text-[#92400E]";
   }
 
   return (
     <div className="space-y-2.5">
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E4E3DD] bg-white px-4 py-3">
+      <div className="wdh-card flex flex-wrap items-center justify-between gap-3 px-4 py-3">
         <div className="flex flex-wrap items-center gap-2.5">
           {mode === "PRACTICE" ? (
             <span className="inline-flex items-center gap-1.5 rounded-lg border border-[#BFDBFE] bg-[#EFF6FF] px-3 py-1.5 text-sm font-semibold text-[#1D4ED8]">
@@ -141,19 +141,19 @@ export function ExamTimerBar({
           ) : (
             <div
               aria-live="off"
-              className={`inline-flex items-center gap-2 rounded-lg border px-3 py-1.5 ${timerToneClass}`}
+              className={`inline-flex items-center gap-2 rounded-lg border px-3.5 py-1.5 ${timerToneClass}`}
             >
               <Clock className="h-4 w-4 shrink-0" />
-              <span className="text-xs font-medium">
-                {isPhase2Essay ? "Hạn nộp Tự luận" : "Thời gian còn lại"}
+              <span className="text-xs font-medium opacity-85">
+                {isPhase2Essay ? "Hạn nộp Tự luận" : "Còn lại"}
               </span>
-              <span className="tabular-nums font-mono text-base font-bold sm:text-lg">
+              <span className="tabular-nums font-mono text-base font-bold tracking-tight sm:text-lg">
                 {countdownText || "--:--"}
               </span>
             </div>
           )}
 
-          <span className="tabular-nums rounded-md border border-[#E4E3DD] bg-[#F8F7F4] px-2.5 py-1 text-xs font-medium text-[#18181B]">
+          <span className="tabular-nums rounded-lg border border-[#CBD5E1] bg-[#F8FAFC] px-2.5 py-1 text-xs font-semibold text-[#0F172A]">
             Đã làm {answeredCount}/{totalObjectiveCount} câu
           </span>
 
@@ -218,7 +218,7 @@ export function ExamTimerBar({
           <Lock className="mt-0.5 h-4 w-4 shrink-0" />
           <p className="tabular-nums">
             Đã khóa phần Trắc nghiệm — Bạn còn{" "}
-            <span className="font-mono font-bold">
+            <span className="font-sans font-bold tabular-nums">
               {countdownText || "00:00"}
             </span>{" "}
             để chụp &amp; tải ảnh bài Tự luận

@@ -23,7 +23,18 @@ RUN ./node_modules/.bin/esbuild prisma/seed.ts \
       --bundle --platform=node --target=node22 --format=esm \
       --external:@prisma/client \
       --banner:js="import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);" \
-      --outfile=dist-scripts/seed-production-tenants.mjs
+      --outfile=dist-scripts/seed-production-tenants.mjs \
+  && ./node_modules/.bin/esbuild scripts/seed-live-demo.ts \
+      --bundle --platform=node --target=node22 --format=esm \
+      --external:@prisma/client \
+      --banner:js="import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);" \
+      --outfile=dist-scripts/seed-live-demo.mjs
+
+FROM node:22-alpine AS prisma-cli
+WORKDIR /opt/prisma-cli
+RUN apk add --no-cache libc6-compat openssl
+RUN npm install --no-audit --no-fund prisma@6.19.3 \
+  && /opt/prisma-cli/node_modules/.bin/prisma --version
 
 FROM node:22-alpine AS runner
 WORKDIR /app
@@ -31,6 +42,7 @@ RUN apk add --no-cache openssl wget
 
 ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1
+ENV CHECKPOINT_DISABLE=1
 ENV PORT=3000
 ENV HOSTNAME="0.0.0.0"
 
@@ -44,10 +56,14 @@ COPY --from=builder --chown=nextjs:nodejs /app/prisma ./prisma
 COPY --from=builder --chown=nextjs:nodejs /app/dist-scripts ./scripts
 COPY --from=builder --chown=nextjs:nodejs /app/node_modules/.prisma ./node_modules/.prisma
 COPY --from=builder --chown=nextjs:nodejs /app/node_modules/@prisma ./node_modules/@prisma
-COPY --from=builder --chown=nextjs:nodejs /app/node_modules/prisma ./node_modules/prisma
+COPY --from=prisma-cli --chown=nextjs:nodejs /opt/prisma-cli /opt/prisma-cli
 COPY --chown=nextjs:nodejs docker/entrypoint.sh /usr/local/bin/entrypoint.sh
 COPY --chown=nextjs:nodejs docker/cluster.mjs /app/cluster.mjs
-RUN chmod +x /usr/local/bin/entrypoint.sh
+RUN mkdir -p /app/node_modules/.bin \
+  && ln -sf /opt/prisma-cli/node_modules/.bin/prisma /app/node_modules/.bin/prisma \
+  && chown nextjs:nodejs /app/node_modules/.bin \
+  && chown -h nextjs:nodejs /app/node_modules/.bin/prisma \
+  && chmod +x /usr/local/bin/entrypoint.sh
 
 USER nextjs
 EXPOSE 3000

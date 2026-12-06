@@ -420,15 +420,15 @@ export function ExamResultSummary({
         </Link>
       ) : null}
 
-      <section className="overflow-hidden rounded-xl border border-[#E4E3DD] bg-white">
+      <section className="wdh-card overflow-hidden">
         <div className="flex flex-col gap-4 px-5 py-5 sm:flex-row sm:items-start sm:justify-between">
           <div className="min-w-0 space-y-1.5">
             <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-xl font-semibold tracking-[-0.02em] text-[#18181B] sm:text-2xl">
+              <h1 className="text-xl font-bold tracking-[-0.025em] text-[#0F172A] sm:text-2xl">
                 {access.title}
               </h1>
               <span
-                className={`inline-flex items-center rounded-md border px-2.5 py-0.5 text-xs font-medium ${ATTEMPT_STATUS_UI[attempt.status].badgeClass}`}
+                className={`inline-flex items-center rounded-md border px-2.5 py-0.5 text-xs font-semibold ${ATTEMPT_STATUS_UI[attempt.status].badgeClass}`}
               >
                 {ATTEMPT_STATUS_UI[attempt.status].label}
               </span>
@@ -439,7 +439,7 @@ export function ExamResultSummary({
                 Đang chờ giáo viên chấm Tự luận · Điểm Trắc nghiệm tạm tính đã được ghi nhận.
               </p>
             ) : (
-              <p className="tabular-nums text-sm text-[#52525B]">
+              <p className="tabular-nums text-sm text-[#475569]">
                 Nộp bài lúc{" "}
                 {formatViDateTime(attempt.submittedAt) || "Vừa xong"} · Lượt{" "}
                 {attemptProgress.attemptsUsed}/{attemptProgress.maxAttempts} ·
@@ -451,22 +451,22 @@ export function ExamResultSummary({
           <div className="shrink-0 text-left sm:text-right">
             {isWaitingEssay ? (
               <div>
-                <p className="text-xs font-medium text-[#52525B]">
+                <p className="text-xs font-semibold text-[#475569]">
                   Trắc nghiệm (Phần I–III)
                 </p>
-                <p className="tabular-nums font-mono text-2xl font-bold text-[#18181B] sm:text-3xl">
+                <p className="tabular-nums font-sans text-2xl font-bold text-[#0F172A] sm:text-3xl">
                   {formatExamScore(grading.autoScore)}
-                  <span className="text-base font-medium text-[#52525B]">
+                  <span className="text-base font-medium text-[#475569]">
                     /{formatExamScore(grading.maxAutoScore)}
                   </span>
                 </p>
               </div>
             ) : (
               <div>
-                <p className="text-xs font-medium text-[#52525B]">Tổng điểm</p>
-                <p className="tabular-nums font-mono text-2xl font-bold text-[#1D4ED8] sm:text-3xl">
+                <p className="text-xs font-semibold text-[#475569]">Tổng điểm</p>
+                <p className="tabular-nums font-sans text-2xl font-bold text-[#1D4ED8] sm:text-3xl">
                   {formatExamScore(attempt.totalScore ?? grading.autoScore)}
-                  <span className="text-base font-medium text-[#52525B]">
+                  <span className="text-base font-medium text-[#475569]">
                     /{formatExamScore(grading.totalMaxScore)}
                   </span>
                 </p>
@@ -476,35 +476,39 @@ export function ExamResultSummary({
         </div>
 
         <div
-          className={`grid grid-cols-2 border-t border-[#E4E3DD] bg-[#F8F7F4] divide-y divide-[#E4E3DD] sm:divide-y-0 sm:divide-x ${
+          className={`grid grid-cols-2 divide-x divide-y divide-[#E2E8F0] border-t border-[#E2E8F0] bg-[#F8FAFC] sm:divide-y-0 ${
             grading.hasPart4 ? "sm:grid-cols-4" : "sm:grid-cols-3"
           }`}
         >
           <div className="px-4 py-3">
-            <p className="text-xs text-[#52525B]">Phần I · Nhiều lựa chọn</p>
-            <p className="tabular-nums font-mono mt-0.5 text-base font-semibold text-[#18181B]">
+            <p className="text-xs font-medium text-[#475569]">Phần I · Nhiều lựa chọn</p>
+            <p className="tabular-nums font-sans mt-0.5 text-base font-bold text-[#0F172A]">
               {formatExamScore(grading.part1Score)} /{" "}
               {formatExamScore(partMaxScores.part1)}
             </p>
           </div>
           <div className="px-4 py-3">
-            <p className="text-xs text-[#52525B]">Phần II · Đúng / Sai</p>
-            <p className="tabular-nums font-mono mt-0.5 text-base font-semibold text-[#18181B]">
+            <p className="text-xs font-medium text-[#475569]">Phần II · Đúng / Sai</p>
+            <p className="tabular-nums font-sans mt-0.5 text-base font-bold text-[#0F172A]">
               {formatExamScore(grading.part2Score)} /{" "}
               {formatExamScore(partMaxScores.part2)}
             </p>
           </div>
-          <div className="px-4 py-3">
-            <p className="text-xs text-[#52525B]">Phần III · Trả lời ngắn</p>
-            <p className="tabular-nums font-mono mt-0.5 text-base font-semibold text-[#18181B]">
+          <div
+            className={`px-4 py-3 ${
+              grading.hasPart4 ? "" : "col-span-2 sm:col-span-1"
+            }`}
+          >
+            <p className="text-xs font-medium text-[#475569]">Phần III · Trả lời ngắn</p>
+            <p className="tabular-nums font-sans mt-0.5 text-base font-bold text-[#0F172A]">
               {formatExamScore(grading.part3Score)} /{" "}
               {formatExamScore(partMaxScores.part3)}
             </p>
           </div>
           {grading.hasPart4 ? (
             <div className="px-4 py-3">
-              <p className="text-xs text-[#52525B]">Phần IV · Tự luận</p>
-              <p className="tabular-nums font-mono mt-0.5 text-base font-semibold text-[#18181B]">
+              <p className="text-xs font-medium text-[#475569]">Phần IV · Tự luận</p>
+              <p className="tabular-nums font-sans mt-0.5 text-base font-bold text-[#0F172A]">
                 {attempt.essayScore !== null
                   ? `${formatExamScore(attempt.essayScore)} / ${formatExamScore(grading.maxEssayScore)}`
                   : `Chờ chấm / ${formatExamScore(grading.maxEssayScore)}`}
@@ -514,7 +518,7 @@ export function ExamResultSummary({
         </div>
 
         {!hideHeaderActions ? (
-          <div className="flex flex-col gap-3 border-t border-[#E4E3DD] px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex flex-col gap-3 border-t border-[#D5DDE8] px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
             <div className="tabular-nums text-xs text-[#52525B]">
               {isWaitingEssay
                 ? `Nộp lúc ${formatViDateTime(attempt.submittedAt) || "Vừa xong"} · Chuyển tab: ${attempt.tabSwitchCount} lần`
@@ -526,7 +530,7 @@ export function ExamResultSummary({
                 <button
                   type="button"
                   onClick={onOpenScoreCard}
-                  className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-[#E4E3DD] bg-[#F8F7F4] px-3.5 py-2 text-sm font-semibold text-[#18181B] transition-colors hover:bg-[#F2F0EA] sm:min-h-[38px]"
+                  className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-[#D5DDE8] bg-[#F8FAFC] px-3.5 py-2 text-sm font-semibold text-[#18181B] transition-colors hover:bg-[#F1F5F9] sm:min-h-[38px]"
                 >
                   <ImageDown className="h-4 w-4 text-[#1D4ED8]" />
                   <span>Phiếu điểm</span>
@@ -555,7 +559,7 @@ export function ExamResultSummary({
 
               <Link
                 href={backHref}
-                className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg border border-[#E4E3DD] bg-white px-4 py-2 text-sm font-medium text-[#18181B] transition-colors duration-150 hover:bg-[#F2F0EA] sm:min-h-[38px]"
+                className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg border border-[#D5DDE8] bg-white px-4 py-2 text-sm font-medium text-[#18181B] transition-colors duration-150 hover:bg-[#F1F5F9] sm:min-h-[38px]"
               >
                 <span>{backLabel}</span>
               </Link>
@@ -575,8 +579,8 @@ export function ExamResultSummary({
 
       {(attempt.teacherComment && attempt.teacherComment.trim()) ||
       (attempt.autoComment && attempt.autoComment.trim()) ? (
-        <section className="overflow-hidden rounded-xl border border-[#E4E3DD] bg-white">
-          <div className="flex items-center gap-2 border-b border-[#E4E3DD] px-5 py-3.5">
+        <section className="overflow-hidden rounded-xl border border-[#D5DDE8] bg-white">
+          <div className="flex items-center gap-2 border-b border-[#D5DDE8] px-5 py-3.5">
             <MessageSquareText className="h-4 w-4 shrink-0 text-[#1D4ED8]" />
             <h2 className="text-base font-semibold tracking-[-0.01em] text-[#18181B]">
               Nhận xét bài làm
@@ -596,7 +600,7 @@ export function ExamResultSummary({
             ) : null}
 
             {attempt.autoComment && attempt.autoComment.trim() ? (
-              <div className="rounded-lg border border-[#E4E3DD] bg-[#F8F7F4] p-4">
+              <div className="rounded-lg border border-[#D5DDE8] bg-[#F8FAFC] p-4">
                 <p className="text-xs font-semibold text-[#52525B]">
                   Nhận xét tự động của hệ thống
                 </p>
@@ -610,8 +614,8 @@ export function ExamResultSummary({
       ) : null}
 
       {grading.hasPart4 ? (
-        <section className="overflow-hidden rounded-xl border border-[#E4E3DD] bg-white">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E4E3DD] px-5 py-3.5">
+        <section className="overflow-hidden rounded-xl border border-[#D5DDE8] bg-white">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#D5DDE8] px-5 py-3.5">
             <div className="flex flex-wrap items-center gap-2.5">
               <h2 className="text-base font-semibold tracking-[-0.01em] text-[#18181B]">
                 Phần IV · Tự luận
@@ -629,7 +633,7 @@ export function ExamResultSummary({
               )}
             </div>
 
-            <span className="tabular-nums font-mono text-sm font-semibold text-[#18181B]">
+            <span className="tabular-nums font-sans text-sm font-semibold text-[#18181B]">
               {attempt.essayScore !== null
                 ? `${formatExamScore(attempt.essayScore)}/${formatExamScore(grading.maxEssayScore)}đ`
                 : `—/${formatExamScore(grading.maxEssayScore)}đ`}
@@ -638,7 +642,7 @@ export function ExamResultSummary({
 
           <div className="space-y-4 p-5">
             {access.questionsSchema.part4.length > 0 ? (
-              <div className="divide-y divide-[#E4E3DD] rounded-lg border border-[#E4E3DD] bg-[#F8F7F4]/60">
+              <div className="divide-y divide-[#E2E8F0] rounded-lg border border-[#D5DDE8] bg-[#F8FAFC]/60">
                 {access.questionsSchema.part4.map((question) => {
                   const key = String(question.questionNumber);
                   const rawScore = attempt.essayScores?.[key];
@@ -657,7 +661,7 @@ export function ExamResultSummary({
                         </p>
                       </div>
 
-                      <div className="tabular-nums shrink-0 font-mono text-sm font-semibold">
+                      <div className="tabular-nums shrink-0 font-sans text-sm font-semibold">
                         {hasQuestionScore ? (
                           <span className="text-[#18181B]">
                             {formatExamScore(rawScore)} /{" "}
@@ -666,7 +670,7 @@ export function ExamResultSummary({
                         ) : (
                           <span className="font-sans text-xs font-medium text-[#B45309]">
                             Đang chờ chấm{" "}
-                            <span className="font-mono text-[#52525B]">
+                            <span className="text-[#52525B]">
                               (/ {formatExamScore(question.maxScore)} đ)
                             </span>
                           </span>
@@ -713,7 +717,7 @@ export function ExamResultSummary({
               ) : null}
 
               {attempt.essayPhotoUrls.length === 0 ? (
-                <p className="rounded-lg border border-[#E4E3DD] bg-[#F8F7F4] px-4 py-3 text-sm text-[#52525B]">
+                <p className="rounded-lg border border-[#D5DDE8] bg-[#F8FAFC] px-4 py-3 text-sm text-[#52525B]">
                   Bạn chưa tải lên ảnh bài làm tự luận cho lượt thi này.
                 </p>
               ) : (
@@ -724,7 +728,7 @@ export function ExamResultSummary({
                       type="button"
                       onClick={() => setEssayLightboxIndex(index)}
                       aria-label={`Xem phóng to ảnh bài làm tự luận ${index + 1}`}
-                      className="group overflow-hidden rounded-lg border border-[#E4E3DD] bg-[#F8F7F4] text-left focus-visible:outline-2 focus-visible:outline-[#1D4ED8]"
+                      className="group overflow-hidden rounded-lg border border-[#D5DDE8] bg-[#F8FAFC] text-left focus-visible:outline-2 focus-visible:outline-[#1D4ED8]"
                     >
                       <div className="relative aspect-[4/3] w-full overflow-hidden bg-white">
                         {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -740,7 +744,7 @@ export function ExamResultSummary({
                           <ZoomIn className="h-3.5 w-3.5" />
                         </span>
                       </div>
-                      <div className="border-t border-[#E4E3DD] bg-white px-2.5 py-1.5">
+                      <div className="border-t border-[#D5DDE8] bg-white px-2.5 py-1.5">
                         <span className="tabular-nums text-xs font-medium text-[#52525B]">
                           Ảnh {index + 1}
                         </span>
@@ -763,9 +767,9 @@ export function ExamResultSummary({
         </section>
       ) : null}
 
-      <section className="overflow-hidden rounded-xl border border-[#E4E3DD] bg-white">
-        <div className="flex items-center justify-between border-b border-[#E4E3DD] px-5 py-3.5">
-          <h2 className="text-base font-semibold tracking-[-0.01em] text-[#18181B]">
+      <section className="wdh-card overflow-hidden">
+        <div className="wdh-panel-head flex items-center justify-between">
+          <h2 className="text-base font-bold tracking-[-0.01em] text-[#0F172A]">
             Đáp án &amp; Lời giải
           </h2>
           {reveal.canReveal ? (
@@ -813,7 +817,7 @@ export function ExamResultSummary({
                     <button
                       type="button"
                       onClick={() => setShowSolutionPdf((prev) => !prev)}
-                      className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-[#E4E3DD] bg-white px-3.5 py-2 text-xs font-medium text-[#18181B] transition-colors hover:bg-[#F2F0EA] sm:min-h-[36px]"
+                      className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-[#D5DDE8] bg-white px-3.5 py-2 text-xs font-medium text-[#18181B] transition-colors hover:bg-[#F1F5F9] sm:min-h-[36px]"
                     >
                       <span>
                         {showSolutionPdf
@@ -826,7 +830,7 @@ export function ExamResultSummary({
                       disabled={isRefreshingAssets}
                       onClick={() => void refreshAttemptAssets()}
                       aria-label="Làm mới liên kết lời giải"
-                      className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-xs font-medium text-[#18181B] transition-colors hover:bg-[#F2F0EA] disabled:opacity-60 sm:min-h-[36px]"
+                      className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-[#D5DDE8] bg-white px-3 py-2 text-xs font-medium text-[#18181B] transition-colors hover:bg-[#F1F5F9] disabled:opacity-60 sm:min-h-[36px]"
                     >
                       {isRefreshingAssets ? (
                         <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -899,7 +903,7 @@ export function ExamResultSummary({
                           aria-label="Đường dẫn lời giải để sao chép thủ công"
                           onFocus={(event) => event.currentTarget.select()}
                           onClick={(event) => event.currentTarget.select()}
-                          className="w-full select-all rounded-md border border-[#E4E3DD] bg-[#F8F7F4] px-2.5 py-1.5 font-mono text-xs text-[#18181B]"
+                          className="w-full select-all rounded-md border border-[#D5DDE8] bg-[#F8FAFC] px-2.5 py-1.5 font-mono text-xs text-[#18181B]"
                         />
                       </div>
                     ) : null}
@@ -938,7 +942,7 @@ export function ExamResultSummary({
                       alt="Lời giải chi tiết"
                       onLoad={() => setSolutionAssetError(false)}
                       onError={handleSolutionAssetLoadError}
-                      className="max-h-[70vh] w-full rounded-lg border border-[#E4E3DD] bg-[#F8F7F4] object-contain"
+                      className="max-h-[70vh] w-full rounded-lg border border-[#D5DDE8] bg-[#F8FAFC] object-contain"
                     />
                   ) : (
                     <iframe
@@ -946,7 +950,7 @@ export function ExamResultSummary({
                       title="Lời giải chi tiết"
                       onLoad={() => setSolutionAssetError(false)}
                       onError={handleSolutionAssetLoadError}
-                      className="h-[65vh] w-full rounded-lg border border-[#E4E3DD] bg-white"
+                      className="h-[65vh] w-full rounded-lg border border-[#D5DDE8] bg-white"
                     />
                   )
                 ) : null}
@@ -959,7 +963,7 @@ export function ExamResultSummary({
                   <Film className="h-4 w-4 text-[#1D4ED8]" />
                   <span>Video chữa đề</span>
                 </div>
-                <div className="aspect-video w-full overflow-hidden rounded-lg border border-[#E4E3DD] bg-[#18181B]">
+                <div className="aspect-video w-full overflow-hidden rounded-lg border border-[#D5DDE8] bg-[#18181B]">
                   <iframe
                     src={solutionYoutubeEmbedUrl}
                     title="Video chữa đề"
@@ -981,8 +985,8 @@ export function ExamResultSummary({
         )}
       </section>
 
-      <section className="overflow-hidden rounded-xl border border-[#E4E3DD] bg-white">
-        <div className="flex items-center justify-between border-b border-[#E4E3DD] px-5 py-3.5">
+      <section className="overflow-hidden rounded-xl border border-[#D5DDE8] bg-white">
+        <div className="flex items-center justify-between border-b border-[#D5DDE8] px-5 py-3.5">
           <h2 className="text-base font-semibold tracking-[-0.01em] text-[#18181B]">
             Chi tiết từng câu Trắc nghiệm
           </h2>
@@ -991,7 +995,7 @@ export function ExamResultSummary({
           </span>
         </div>
 
-        <div className="divide-y divide-[#E4E3DD]">
+        <div className="divide-y divide-[#E2E8F0]">
           {grading.itemResults.map((item) => {
             const comparison = formatItemComparison(
               item,
@@ -1010,7 +1014,7 @@ export function ExamResultSummary({
               >
                 <div className="min-w-0 space-y-1">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="rounded border border-[#E4E3DD] bg-[#F2F0EA] px-2 py-0.5 text-xs font-medium text-[#52525B]">
+                    <span className="rounded border border-[#D5DDE8] bg-[#F1F5F9] px-2 py-0.5 text-xs font-medium text-[#52525B]">
                       {PART_LABELS[item.part]}
                     </span>
                     <span className="tabular-nums text-sm font-semibold text-[#18181B]">
@@ -1060,7 +1064,7 @@ export function ExamResultSummary({
                     </span>
                   </span>
 
-                  <span className="tabular-nums font-mono min-w-[4.5rem] text-right text-sm font-semibold text-[#18181B]">
+                  <span className="tabular-nums font-sans min-w-[4.5rem] text-right text-sm font-semibold text-[#18181B]">
                     {formatExamScore(item.score)}/{formatExamScore(item.maxScore)}đ
                   </span>
                 </div>
@@ -1071,12 +1075,12 @@ export function ExamResultSummary({
       </section>
 
       {!hideAttemptHistorySection && attemptsList.attempts.length > 0 ? (
-        <section className="overflow-hidden rounded-xl border border-[#E4E3DD] bg-white">
-          <div className="flex items-center justify-between border-b border-[#E4E3DD] px-5 py-3.5">
-            <h2 className="text-base font-semibold tracking-[-0.01em] text-[#18181B]">
+        <section className="wdh-card overflow-hidden">
+          <div className="wdh-panel-head flex items-center justify-between">
+            <h2 className="text-base font-bold tracking-[-0.01em] text-[#0F172A]">
               Lịch sử các lượt làm bài
             </h2>
-            <span className="tabular-nums text-xs font-medium text-[#52525B]">
+            <span className="tabular-nums rounded-md border border-[#CBD5E1] bg-white px-2.5 py-0.5 text-xs font-semibold text-[#334155]">
               {attemptsList.attemptsUsed}/{attemptsList.maxAttempts} lượt
             </span>
           </div>
@@ -1090,7 +1094,7 @@ export function ExamResultSummary({
             </div>
           ) : null}
 
-          <div className="divide-y divide-[#E4E3DD]">
+          <div className="divide-y divide-[#E2E8F0]">
             {attemptsList.attempts.map((entry, idx) => {
               const statusUi = ATTEMPT_STATUS_UI[entry.status];
               const isCurrent = entry.id === attempt.id;
@@ -1134,11 +1138,11 @@ export function ExamResultSummary({
                   </div>
 
                   <div className="flex shrink-0 items-center gap-3">
-                    <span className="tabular-nums font-mono text-sm font-semibold text-[#18181B]">
+                    <span className="tabular-nums font-sans text-sm font-semibold text-[#18181B]">
                       {displayScore}
                     </span>
                     {isFinished && onSelectAttempt && !isCurrent ? (
-                      <span className="inline-flex items-center gap-1 rounded-md border border-[#E4E3DD] bg-white px-2.5 py-1 text-xs font-medium text-[#1D4ED8]">
+                      <span className="inline-flex items-center gap-1 rounded-md border border-[#D5DDE8] bg-white px-2.5 py-1 text-xs font-medium text-[#1D4ED8]">
                         {isLoadingThis ? (
                           <Loader2 className="h-3.5 w-3.5 animate-spin" />
                         ) : null}
@@ -1164,7 +1168,7 @@ export function ExamResultSummary({
                     className={`flex min-h-[44px] w-full flex-col gap-2 px-5 py-3 text-left transition-colors sm:flex-row sm:items-center sm:justify-between ${
                       isCurrent
                         ? "bg-[#EFF6FF]/45"
-                        : "cursor-pointer hover:bg-[#F8F7F4]"
+                        : "cursor-pointer hover:bg-[#F8FAFC]"
                     } disabled:cursor-not-allowed disabled:opacity-70`}
                   >
                     {content}

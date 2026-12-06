@@ -102,62 +102,65 @@ export function EssayPhotoLightbox({
       aria-modal="true"
       aria-label={`${titlePrefix} ${activeIndex + 1} trên ${photos.length}`}
       onClick={onClose}
-      className="fixed inset-0 z-50 flex flex-col bg-[#18181B]/90 p-3 sm:p-5"
+      className="fixed inset-0 z-50 flex flex-col bg-[#0F172A]/95 backdrop-blur-sm"
     >
+      {/* Solid opaque dark top bar so underlying page never bleeds through */}
       <div
         onClick={(event) => event.stopPropagation()}
-        className="mx-auto flex w-full max-w-4xl items-center justify-between gap-3 pb-3"
+        className="w-full shrink-0 border-b border-white/10 bg-[#0F172A] px-4 py-3 sm:px-6"
       >
-        <p className="tabular-nums text-sm font-semibold text-white">
-          {titlePrefix} {activeIndex + 1}/{photos.length}
-        </p>
+        <div className="mx-auto flex w-full max-w-5xl items-center justify-between gap-3">
+          <p className="tabular-nums text-sm font-semibold text-white">
+            {titlePrefix} {activeIndex + 1}/{photos.length}
+          </p>
 
-        <div className="flex items-center gap-2">
-          {photos.length > 1 ? (
-            <>
-              <button
-                type="button"
-                disabled={!hasPrev}
-                onClick={() => onChangeIndex(activeIndex - 1)}
-                aria-label="Xem ảnh trước"
-                className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg border border-white/20 bg-white/10 text-white transition-colors hover:bg-white/20 disabled:cursor-not-allowed disabled:opacity-40"
-              >
-                <ChevronLeft className="h-5 w-5" />
-              </button>
-              <button
-                type="button"
-                disabled={!hasNext}
-                onClick={() => onChangeIndex(activeIndex + 1)}
-                aria-label="Xem ảnh tiếp theo"
-                className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg border border-white/20 bg-white/10 text-white transition-colors hover:bg-white/20 disabled:cursor-not-allowed disabled:opacity-40"
-              >
-                <ChevronRight className="h-5 w-5" />
-              </button>
-            </>
-          ) : null}
+          <div className="flex items-center gap-2">
+            {photos.length > 1 ? (
+              <>
+                <button
+                  type="button"
+                  disabled={!hasPrev}
+                  onClick={() => onChangeIndex(activeIndex - 1)}
+                  aria-label="Xem ảnh trước"
+                  className="inline-flex min-h-[44px] min-w-[44px] cursor-pointer items-center justify-center rounded-lg border border-white/20 bg-white/10 text-white transition-colors hover:bg-white/20 disabled:cursor-not-allowed disabled:opacity-40 sm:min-h-[38px] sm:min-w-[38px]"
+                >
+                  <ChevronLeft className="h-5 w-5" />
+                </button>
+                <button
+                  type="button"
+                  disabled={!hasNext}
+                  onClick={() => onChangeIndex(activeIndex + 1)}
+                  aria-label="Xem ảnh tiếp theo"
+                  className="inline-flex min-h-[44px] min-w-[44px] cursor-pointer items-center justify-center rounded-lg border border-white/20 bg-white/10 text-white transition-colors hover:bg-white/20 disabled:cursor-not-allowed disabled:opacity-40 sm:min-h-[38px] sm:min-w-[38px]"
+                >
+                  <ChevronRight className="h-5 w-5" />
+                </button>
+              </>
+            ) : null}
 
-          <button
-            ref={closeButtonRef}
-            type="button"
-            onClick={onClose}
-            aria-label="Đóng xem ảnh"
-            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg border border-white/20 bg-white/10 text-white transition-colors hover:bg-white/20"
-          >
-            <X className="h-5 w-5" />
-          </button>
+            <button
+              ref={closeButtonRef}
+              type="button"
+              onClick={onClose}
+              aria-label="Đóng xem ảnh"
+              className="inline-flex min-h-[44px] min-w-[44px] cursor-pointer items-center justify-center rounded-lg border border-white/20 bg-white/10 text-white transition-colors hover:bg-white/20 sm:min-h-[38px] sm:min-w-[38px]"
+            >
+              <X className="h-5 w-5" />
+            </button>
+          </div>
         </div>
       </div>
 
       <div
         onClick={(event) => event.stopPropagation()}
-        className="mx-auto flex min-h-0 w-full max-w-4xl flex-1 items-center justify-center"
+        className="mx-auto flex min-h-0 w-full max-w-5xl flex-1 items-center justify-center p-4 sm:p-6"
       >
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
           src={currentPhoto.url}
           alt={`${titlePrefix} ${activeIndex + 1}`}
           onError={() => onImageError?.()}
-          className="max-h-[82vh] max-w-full rounded-lg border border-white/15 bg-[#18181B] object-contain"
+          className="max-h-[82vh] max-w-full rounded-xl border border-white/15 bg-black/50 object-contain shadow-2xl"
         />
       </div>
     </div>
@@ -879,7 +882,7 @@ export function EssayPhotoUploader({
               <span>Thời gian bù giờ chụp &amp; nộp Tự luận</span>
             </div>
             {remainingMs !== null ? (
-              <span className="tabular-nums font-mono text-base font-bold text-[#92400E]">
+              <span className="tabular-nums font-sans text-base font-bold text-[#92400E]">
                 {formatCountdownMs(remainingMs)}
               </span>
             ) : null}
@@ -889,7 +892,7 @@ export function EssayPhotoUploader({
           </p>
         </div>
       ) : (
-        <div className="space-y-2.5 rounded-lg border border-[#E4E3DD] bg-[#F8F7F4] px-3.5 py-2.5 text-xs leading-relaxed text-[#52525B]">
+        <div className="space-y-2.5 rounded-lg border border-[#D5DDE8] bg-[#F8FAFC] px-3.5 py-2.5 text-xs leading-relaxed text-[#52525B]">
           <p>{getEssayPhase1HelperCopy({ mode, hasPhase2Grace })}</p>
           {canManualLockMcq && onRequestManualLockMcq ? (
             <button
@@ -913,7 +916,7 @@ export function EssayPhotoUploader({
           className={`tabular-nums rounded-md border px-2.5 py-0.5 text-xs font-semibold ${
             isAtMaxPhotos
               ? "border-[#BFDBFE] bg-[#EFF6FF] text-[#1D4ED8]"
-              : "border-[#E4E3DD] bg-[#F8F7F4] text-[#52525B]"
+              : "border-[#D5DDE8] bg-[#F8FAFC] text-[#52525B]"
           }`}
         >
           {photos.length}/{MAX_ESSAY_PHOTOS} ảnh
@@ -947,7 +950,7 @@ export function EssayPhotoUploader({
           type="button"
           disabled={triggersDisabled}
           onClick={() => handleOpenPicker(cameraInputRef.current)}
-          className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-lg border border-[#1D4ED8] bg-[#EFF6FF] px-4 py-2.5 text-sm font-semibold text-[#1D4ED8] transition-colors duration-150 hover:bg-[#DBEAFE] disabled:cursor-not-allowed disabled:border-[#E4E3DD] disabled:bg-[#F4F4F0] disabled:text-[#52525B]"
+          className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-lg border border-[#1D4ED8] bg-[#EFF6FF] px-4 py-2.5 text-sm font-semibold text-[#1D4ED8] transition-colors duration-150 hover:bg-[#DBEAFE] disabled:cursor-not-allowed disabled:border-[#D5DDE8] disabled:bg-[#F4F4F0] disabled:text-[#52525B]"
         >
           <Camera className="h-4 w-4 shrink-0" />
           <span>Chụp ảnh bài làm</span>
@@ -957,7 +960,7 @@ export function EssayPhotoUploader({
           type="button"
           disabled={triggersDisabled}
           onClick={() => handleOpenPicker(galleryInputRef.current)}
-          className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-lg border border-[#E4E3DD] bg-white px-4 py-2.5 text-sm font-semibold text-[#18181B] transition-colors duration-150 hover:bg-[#F2F0EA] disabled:cursor-not-allowed disabled:bg-[#F4F4F0] disabled:text-[#52525B]"
+          className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-lg border border-[#D5DDE8] bg-white px-4 py-2.5 text-sm font-semibold text-[#18181B] transition-colors duration-150 hover:bg-[#F1F5F9] disabled:cursor-not-allowed disabled:bg-[#F4F4F0] disabled:text-[#52525B]"
         >
           <ImagePlus className="h-4 w-4 shrink-0" />
           <span>Chọn ảnh từ máy</span>
@@ -1016,10 +1019,10 @@ export function EssayPhotoUploader({
                       <img
                         src={item.previewUrl}
                         alt={item.fileName}
-                        className="h-11 w-11 shrink-0 rounded-md border border-[#E4E3DD] object-cover"
+                        className="h-11 w-11 shrink-0 rounded-md border border-[#D5DDE8] object-cover"
                       />
                     ) : (
-                      <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-md border border-[#E4E3DD] bg-[#F8F7F4] text-[#52525B]">
+                      <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-md border border-[#D5DDE8] bg-[#F8FAFC] text-[#52525B]">
                         <ImagePlus className="h-4 w-4" />
                       </div>
                     )}
@@ -1053,7 +1056,7 @@ export function EssayPhotoUploader({
                       disabled={isRetryingThis}
                       onClick={() => handleDismissFailedUpload(item.id)}
                       aria-label={`Bỏ qua ảnh lỗi ${item.fileName}`}
-                      className="inline-flex min-h-[44px] items-center justify-center rounded-lg border border-[#E4E3DD] bg-white px-2.5 py-1.5 text-xs font-medium text-[#52525B] transition-colors hover:bg-[#F2F0EA] disabled:opacity-50 sm:min-h-[36px]"
+                      className="inline-flex min-h-[44px] items-center justify-center rounded-lg border border-[#D5DDE8] bg-white px-2.5 py-1.5 text-xs font-medium text-[#52525B] transition-colors hover:bg-[#F1F5F9] disabled:opacity-50 sm:min-h-[36px]"
                     >
                       Bỏ qua
                     </button>
@@ -1092,7 +1095,7 @@ export function EssayPhotoUploader({
       ) : null}
 
       {photos.length === 0 ? (
-        <div className="rounded-lg border border-dashed border-[#E4E3DD] bg-[#F8F7F4] px-4 py-4 text-center text-xs leading-relaxed text-[#52525B]">
+        <div className="rounded-lg border border-dashed border-[#D5DDE8] bg-[#F8FAFC] px-4 py-4 text-center text-xs leading-relaxed text-[#52525B]">
           Chưa có ảnh bài tự luận nào. Hãy đặt giấy nơi đủ sáng, chụp thẳng trang bài và kiểm tra ảnh rõ chữ trước khi nộp.
         </div>
       ) : (
@@ -1105,7 +1108,7 @@ export function EssayPhotoUploader({
             return (
               <div
                 key={photo.key}
-                className="overflow-hidden rounded-lg border border-[#E4E3DD] bg-[#F8F7F4]"
+                className="overflow-hidden rounded-lg border border-[#D5DDE8] bg-[#F8FAFC]"
               >
                 <button
                   type="button"
@@ -1126,7 +1129,7 @@ export function EssayPhotoUploader({
                   </span>
                 </button>
 
-                <div className="flex items-center justify-between gap-2 border-t border-[#E4E3DD] bg-white px-2.5 py-1.5">
+                <div className="flex items-center justify-between gap-2 border-t border-[#D5DDE8] bg-white px-2.5 py-1.5">
                   <span className="tabular-nums text-xs font-medium text-[#52525B]">
                     Ảnh {index + 1}
                   </span>
@@ -1153,7 +1156,7 @@ export function EssayPhotoUploader({
       )}
 
       {isPhase2 ? (
-        <div className="space-y-2 border-t border-[#E4E3DD] pt-3">
+        <div className="space-y-2 border-t border-[#D5DDE8] pt-3">
           {photos.length === 0 && !isUploading ? (
             <p className="text-xs text-[#52525B]">
               Lưu ý: Bạn chưa đính kèm ảnh nào cho phần Tự luận.

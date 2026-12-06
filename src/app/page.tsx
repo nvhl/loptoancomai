@@ -64,12 +64,12 @@ export default async function HomePage() {
 
   if (tenant && !tenant.isActive) {
     return (
-      <main className="flex min-h-screen items-center justify-center bg-[#F8F7F4] px-4 py-16">
-        <div className="w-full max-w-xl rounded-2xl border border-[#E4E3DD] bg-white p-8 text-center sm:p-10">
+      <main className="flex min-h-screen items-center justify-center bg-[#EEF2F7] px-4 py-16">
+        <div className="wdh-card w-full max-w-xl p-8 text-center sm:p-10">
           <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-[#FFFBEB] text-[#B45309] ring-1 ring-[#FDE68A]">
             <AlertCircle className="h-7 w-7" />
           </div>
-          <p className="text-xs font-semibold uppercase tracking-wider text-[#B45309]">
+          <p className="text-xs font-semibold text-[#B45309]">
             {tenant.name}
           </p>
           <h1 className="mt-1 text-2xl font-bold tracking-tight text-[#18181B]">
@@ -132,15 +132,15 @@ export default async function HomePage() {
   const superUser = superSession?.user ?? null;
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-[#F8F7F4] px-4 py-16">
-      <div className="w-full max-w-xl rounded-2xl border border-[#E4E3DD] bg-white p-8 text-center sm:p-10">
-        <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-[#1D4ED8] text-white">
+    <main className="flex min-h-screen items-center justify-center bg-[#EEF2F7] px-4 py-16">
+      <div className="wdh-card w-full max-w-xl p-8 text-center sm:p-10">
+        <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-[#1D4ED8] text-white shadow-xs">
           <GraduationCap className="h-7 w-7" />
         </div>
-        <h1 className="text-3xl font-bold tracking-tight text-[#18181B]">
+        <h1 className="text-3xl font-bold tracking-[-0.03em] text-[#0F172A]">
           Web Dạy Học
         </h1>
-        <p className="mt-3 text-base text-[#52525B]">
+        <p className="mt-3 text-base text-[#475569]">
           Nền tảng dạy học, thi trực tuyến chuẩn GDPT 2018, chấm tự luận và
           quản lý lớp học dành riêng cho từng giáo viên.
         </p>
@@ -184,7 +184,7 @@ export default async function HomePage() {
                 <p className="leading-relaxed text-[#52525B]">
                   Học sinh và giáo viên vui lòng mở đúng tên miền riêng, tên
                   miền phụ hoặc liên kết{" "}
-                  <code className="rounded bg-white px-1.5 py-0.5 text-xs font-semibold text-[#1D4ED8]">
+                  <code className="rounded bg-white px-1.5 py-0.5 font-mono text-xs font-semibold text-[#1D4ED8]">
                     /t/ten-giao-vien
                   </code>{" "}
                   do giáo viên cung cấp.

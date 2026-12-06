@@ -190,8 +190,8 @@ export function PaywallExamReviewSection({
 
   return (
     <div className="space-y-5">
-      <section className="overflow-hidden rounded-xl border border-[#E4E3DD] bg-white">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E4E3DD] px-5 py-3.5">
+      <section className="overflow-hidden rounded-xl border border-[#D5DDE8] bg-white">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#D5DDE8] px-5 py-3.5">
           <h2 className="text-base font-semibold text-[#18181B]">
             Lịch sử bài đã nộp ({finishedAttempts.length})
           </h2>
@@ -205,7 +205,7 @@ export function PaywallExamReviewSection({
             <button
               type="button"
               onClick={() => setScoreCardOpen(true)}
-              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-[#E4E3DD] bg-[#F8F7F4] px-3 py-1.5 text-xs font-semibold text-[#18181B] transition-colors hover:bg-[#F2F0EA] sm:min-h-[36px]"
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-[#D5DDE8] bg-[#F8FAFC] px-3 py-1.5 text-xs font-semibold text-[#18181B] transition-colors hover:bg-[#F1F5F9] sm:min-h-[38px]"
             >
               <ImageDown className="h-3.5 w-3.5 text-[#1D4ED8]" />
               <span>Phiếu điểm</span>
@@ -222,7 +222,7 @@ export function PaywallExamReviewSection({
           </div>
         ) : null}
 
-        <div className="divide-y divide-[#E4E3DD]">
+        <div className="divide-y divide-[#E2E8F0]">
           {finishedAttempts.map((item, idx) => {
             const isCurrent = item.id === selectedResult.attempt.id;
             const isLoadingThis = loadingAttemptId === item.id;
@@ -237,7 +237,7 @@ export function PaywallExamReviewSection({
                 className={`flex min-h-[44px] w-full flex-col gap-2 px-5 py-4 text-left transition-colors sm:flex-row sm:items-center sm:justify-between ${
                   isCurrent
                     ? "bg-[#EFF6FF]/45"
-                    : "cursor-pointer hover:bg-[#F8F7F4]"
+                    : "cursor-pointer hover:bg-[#F8FAFC]"
                 } disabled:cursor-not-allowed disabled:opacity-70`}
               >
                 <div className="space-y-1">
@@ -245,7 +245,7 @@ export function PaywallExamReviewSection({
                     <span className="text-sm font-semibold text-[#18181B]">
                       Lần {finishedAttempts.length - idx}
                     </span>
-                    <span className="inline-flex items-center rounded border border-[#E4E3DD] bg-[#F8F7F4] px-2 py-0.5 text-xs font-medium text-[#52525B]">
+                    <span className="inline-flex items-center rounded border border-[#D5DDE8] bg-[#F8FAFC] px-2 py-0.5 text-xs font-medium text-[#52525B]">
                       {PAYWALL_STATUS_LABELS[item.status]}
                     </span>
                     {isCurrent ? (
@@ -279,7 +279,7 @@ export function PaywallExamReviewSection({
                     {formatExamScore(attemptsList.totalMaxScore)}
                   </span>
                   {!isCurrent ? (
-                    <span className="inline-flex items-center gap-1 rounded-md border border-[#E4E3DD] bg-white px-2.5 py-1 text-xs font-medium text-[#1D4ED8]">
+                    <span className="inline-flex items-center gap-1 rounded-md border border-[#D5DDE8] bg-white px-2.5 py-1 text-xs font-medium text-[#1D4ED8]">
                       {isLoadingThis ? (
                         <Loader2 className="h-3.5 w-3.5 animate-spin" />
                       ) : null}

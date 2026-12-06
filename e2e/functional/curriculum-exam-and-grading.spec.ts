@@ -203,7 +203,7 @@ test.describe("Spec 2: Curriculum Authoring, GDPT 2018 4-Part Exam, 2-Phase Time
 
       // 2. Teacher creates 4-part GDPT 2018 Exam via Regex Parser + Part IV + R2 PDFs + ClassOverrides
       await lessonContainer
-        .getByRole("link", { name: /\+ Tạo đề cho bài này/i })
+        .getByRole("link", { name: /Tạo đề cho bài này/i })
         .click();
       await teacherPage.waitForURL(/\/admin\/exams\/new/);
       await teacherPage.waitForLoadState("networkidle");

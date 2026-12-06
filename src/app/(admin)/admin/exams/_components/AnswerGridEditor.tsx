@@ -91,10 +91,10 @@ function ScoreInput({
           ? "Điểm câu hỏi phải lớn hơn 0 và không vượt quá 100."
           : undefined
       }
-      className={`tabular-nums w-20 min-h-[44px] sm:min-h-[36px] rounded-md border px-2 py-1 text-right text-xs font-medium text-[#18181B] ${
+      className={`font-sans tabular-nums w-20 min-h-[44px] sm:min-h-[38px] rounded-md border px-2 py-1 text-right text-xs font-medium text-[#18181B] ${
         isInvalid
           ? "border-[#B91C1C] bg-[#FEF2F2]/60"
-          : "border-[#E4E3DD] bg-white"
+          : "border-[#D5DDE8] bg-white"
       }`}
     />
   );
@@ -154,15 +154,15 @@ function Part3AnswerInput({
             onCommit(cleaned);
           }
         }}
-        placeholder="Ví dụ: -2,5 hoặc 0.5; 1/2"
-        className="w-full min-h-[44px] sm:min-h-[36px] rounded-md border border-[#E4E3DD] bg-white px-2.5 py-1 font-mono text-xs text-[#18181B] placeholder:font-sans placeholder:text-[#52525B]"
+        placeholder="VD: -2,5 hoặc 0.5; 1/2"
+        className="w-full min-h-[44px] sm:min-h-[38px] rounded-md border border-[#D5DDE8] bg-white px-2.5 py-1 font-sans tabular-nums text-xs text-[#18181B] placeholder:text-[#52525B]"
       />
       {tooLongVariant ? (
-        <p className="text-[11px] text-[#B91C1C]">
+        <p className="text-xs text-[#B91C1C]">
           Phương án &ldquo;{tooLongVariant}&rdquo; vượt quá {MAX_SHORT_ANSWER_LENGTH} ký tự.
         </p>
       ) : hasEmptyVariant ? (
-        <p className="text-[11px] text-[#B45309]">
+        <p className="text-xs text-[#B45309]">
           Nhập ít nhất 1 đáp án hợp lệ (không để trống sau dấu ;).
         </p>
       ) : null}
@@ -436,7 +436,7 @@ export function AnswerGridEditor({
   return (
     <section
       aria-label="Lưới đáp án và thang điểm"
-      className="space-y-4 rounded-xl border border-[#E4E3DD] bg-white p-5"
+      className="wdh-card space-y-4 p-5"
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
@@ -492,7 +492,7 @@ export function AnswerGridEditor({
             <button
               type="button"
               onClick={handleClickPreset}
-              className="inline-flex min-h-[44px] sm:min-h-[36px] cursor-pointer items-center gap-1.5 rounded-lg border border-[#E4E3DD] bg-white px-3 py-1.5 text-xs font-medium text-[#18181B] transition-colors duration-150 hover:bg-[#F2F0EA]"
+              className="inline-flex min-h-[44px] sm:min-h-[36px] cursor-pointer items-center gap-1.5 rounded-lg border border-[#D5DDE8] bg-white px-3 py-1.5 text-xs font-medium text-[#18181B] transition-colors duration-150 hover:bg-[#F1F5F9]"
             >
               <Sparkles className="h-3.5 w-3.5 text-[#1D4ED8]" />
               <span>Mẫu GDPT 2018 (12 P1 · 4 P2 · 6 P3 = 10đ)</span>
@@ -504,7 +504,7 @@ export function AnswerGridEditor({
       <div
         role="tablist"
         aria-label="Lọc theo phần câu hỏi"
-        className="flex flex-wrap gap-1.5 border-b border-[#E4E3DD] pb-3"
+        className="grid w-full grid-cols-6 gap-1 rounded-lg bg-[#E5EBF3] p-1 sm:inline-flex sm:w-auto sm:flex-wrap"
       >
         {(
           [
@@ -517,7 +517,7 @@ export function AnswerGridEditor({
             },
             { key: "PART4", label: `Phần IV (${questionsSchema.part4.length})` },
           ] as const
-        ).map((tab) => {
+        ).map((tab, index) => {
           const active = partFilter === tab.key;
           return (
             <button
@@ -526,10 +526,12 @@ export function AnswerGridEditor({
               role="tab"
               aria-selected={active}
               onClick={() => setPartFilter(tab.key)}
-              className={`tabular-nums min-h-[44px] sm:min-h-[34px] cursor-pointer rounded-lg border px-3 py-1 text-xs font-medium transition-colors duration-150 ${
+              className={`min-h-[44px] cursor-pointer whitespace-nowrap rounded-md px-2 py-1 text-center text-xs tabular-nums transition-all duration-150 sm:min-h-[32px] sm:px-3 ${
+                index < 3 ? "col-span-2 sm:col-span-1" : "col-span-3 sm:col-span-1"
+              } ${
                 active
-                  ? "border-[#BFDBFE] bg-[#EFF6FF] text-[#1D4ED8]"
-                  : "border-[#E4E3DD] bg-white text-[#52525B] hover:bg-[#F2F0EA] hover:text-[#18181B]"
+                  ? "bg-white font-semibold text-[#0F172A] shadow-xs"
+                  : "font-medium text-[#475569] hover:text-[#0F172A]"
               }`}
             >
               {tab.label}
@@ -539,7 +541,7 @@ export function AnswerGridEditor({
       </div>
 
       {totalQuestions === 0 && (
-        <div className="rounded-lg border border-dashed border-[#E4E3DD] bg-[#F8F7F4]/70 px-4 py-6 text-center">
+        <div className="rounded-lg border border-dashed border-[#D5DDE8] bg-[#F8FAFC]/70 px-4 py-6 text-center">
           <p className="text-sm font-medium text-[#18181B]">
             Chưa có câu hỏi nào trong đề thi.
           </p>
@@ -564,7 +566,7 @@ export function AnswerGridEditor({
               type="button"
               disabled={nextPart1Number === null}
               onClick={addPart1Question}
-              className="inline-flex min-h-[44px] sm:min-h-[34px] cursor-pointer items-center gap-1 rounded-md border border-[#E4E3DD] bg-white px-2.5 py-1 text-xs font-medium text-[#1D4ED8] hover:bg-[#EFF6FF] disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex min-h-[44px] sm:min-h-[34px] cursor-pointer items-center gap-1 rounded-md border border-[#D5DDE8] bg-white px-2.5 py-1 text-xs font-medium text-[#1D4ED8] hover:bg-[#EFF6FF] disabled:cursor-not-allowed disabled:opacity-50"
             >
               <Plus className="h-3.5 w-3.5" />
               <span>
@@ -576,7 +578,7 @@ export function AnswerGridEditor({
           </div>
 
           {questionsSchema.part1.length > 0 && (
-            <div className="divide-y divide-[#E4E3DD] overflow-hidden rounded-lg border border-[#E4E3DD] bg-[#F8F7F4]/40">
+            <div className="divide-y divide-[#E2E8F0] overflow-hidden rounded-lg border border-[#D5DDE8] bg-[#F8FAFC]/40">
               {questionsSchema.part1.map((q, idx) => {
                 const selectedChoice = answerKey.part1[String(q.questionNumber)];
                 return (
@@ -603,10 +605,10 @@ export function AnswerGridEditor({
                               onClick={() =>
                                 updatePart1Choice(q.questionNumber, choice)
                               }
-                              className={`min-h-[44px] min-w-[40px] sm:min-h-[34px] sm:min-w-[34px] cursor-pointer rounded-md border text-xs font-semibold transition-colors duration-150 ${
+                              className={`min-h-[44px] min-w-[44px] sm:min-h-[34px] sm:min-w-[34px] cursor-pointer rounded-md border text-xs font-semibold transition-colors duration-150 ${
                                 isSelected
                                   ? "border-[#1D4ED8] bg-[#1D4ED8] text-white"
-                                  : "border-[#E4E3DD] bg-white text-[#18181B] hover:bg-[#F2F0EA]"
+                                  : "border-[#D5DDE8] bg-white text-[#18181B] hover:bg-[#F1F5F9]"
                               }`}
                             >
                               {choice}
@@ -633,7 +635,7 @@ export function AnswerGridEditor({
                         type="button"
                         onClick={() => removePart1Question(idx)}
                         aria-label={`Xóa câu ${q.questionNumber} Phần I`}
-                        className="inline-flex min-h-[44px] min-w-[44px] sm:min-h-[34px] sm:min-w-[34px] cursor-pointer items-center justify-center rounded-md border border-[#E4E3DD] bg-white text-[#B91C1C] hover:bg-[#FEF2F2]"
+                        className="inline-flex min-h-[44px] min-w-[44px] sm:min-h-[34px] sm:min-w-[34px] cursor-pointer items-center justify-center rounded-md border border-[#D5DDE8] bg-white text-[#B91C1C] hover:bg-[#FEF2F2]"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
@@ -647,7 +649,7 @@ export function AnswerGridEditor({
       )}
 
       {showPart2 && (
-        <div className="space-y-2.5 border-t border-[#E4E3DD] pt-4">
+        <div className="space-y-2.5 border-t border-[#D5DDE8] pt-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h3 className="text-sm font-semibold text-[#18181B]">
@@ -663,7 +665,7 @@ export function AnswerGridEditor({
               type="button"
               disabled={nextPart2Number === null}
               onClick={addPart2Question}
-              className="inline-flex min-h-[44px] sm:min-h-[34px] cursor-pointer items-center gap-1 rounded-md border border-[#E4E3DD] bg-white px-2.5 py-1 text-xs font-medium text-[#1D4ED8] hover:bg-[#EFF6FF] disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex min-h-[44px] sm:min-h-[34px] cursor-pointer items-center gap-1 rounded-md border border-[#D5DDE8] bg-white px-2.5 py-1 text-xs font-medium text-[#1D4ED8] hover:bg-[#EFF6FF] disabled:cursor-not-allowed disabled:opacity-50"
             >
               <Plus className="h-3.5 w-3.5" />
               <span>
@@ -675,7 +677,7 @@ export function AnswerGridEditor({
           </div>
 
           {questionsSchema.part2.length > 0 && (
-            <div className="divide-y divide-[#E4E3DD] overflow-hidden rounded-lg border border-[#E4E3DD] bg-[#F8F7F4]/40">
+            <div className="divide-y divide-[#E2E8F0] overflow-hidden rounded-lg border border-[#D5DDE8] bg-[#F8FAFC]/40">
               {questionsSchema.part2.map((q, idx) => {
                 const quad: TrueFalseQuad = answerKey.part2[
                   String(q.questionNumber)
@@ -697,7 +699,7 @@ export function AnswerGridEditor({
                           return (
                             <div
                               key={subLabel}
-                              className="inline-flex items-center gap-1 rounded-md border border-[#E4E3DD] bg-white p-1"
+                              className="inline-flex items-center gap-1 rounded-md border border-[#D5DDE8] bg-white p-1"
                             >
                               <span className="px-1 text-xs font-semibold text-[#52525B]">
                                 {subLabel})
@@ -713,10 +715,10 @@ export function AnswerGridEditor({
                                     true
                                   )
                                 }
-                                className={`min-h-[44px] min-w-[40px] sm:min-h-[30px] sm:min-w-[30px] cursor-pointer rounded text-xs font-semibold transition-colors duration-150 ${
+                                className={`min-h-[44px] min-w-[44px] sm:min-h-[30px] sm:min-w-[30px] cursor-pointer rounded text-xs font-semibold transition-colors duration-150 ${
                                   val === true
                                     ? "bg-[#047857] text-white"
-                                    : "text-[#52525B] hover:bg-[#F2F0EA]"
+                                    : "text-[#52525B] hover:bg-[#F1F5F9]"
                                 }`}
                               >
                                 Đ
@@ -732,10 +734,10 @@ export function AnswerGridEditor({
                                     false
                                   )
                                 }
-                                className={`min-h-[44px] min-w-[40px] sm:min-h-[30px] sm:min-w-[30px] cursor-pointer rounded text-xs font-semibold transition-colors duration-150 ${
+                                className={`min-h-[44px] min-w-[44px] sm:min-h-[30px] sm:min-w-[30px] cursor-pointer rounded text-xs font-semibold transition-colors duration-150 ${
                                   val === false
                                     ? "bg-[#B91C1C] text-white"
-                                    : "text-[#52525B] hover:bg-[#F2F0EA]"
+                                    : "text-[#52525B] hover:bg-[#F1F5F9]"
                                 }`}
                               >
                                 S
@@ -763,7 +765,7 @@ export function AnswerGridEditor({
                         type="button"
                         onClick={() => removePart2Question(idx)}
                         aria-label={`Xóa câu ${q.questionNumber} Phần II`}
-                        className="inline-flex min-h-[44px] min-w-[44px] sm:min-h-[34px] sm:min-w-[34px] cursor-pointer items-center justify-center rounded-md border border-[#E4E3DD] bg-white text-[#B91C1C] hover:bg-[#FEF2F2]"
+                        className="inline-flex min-h-[44px] min-w-[44px] sm:min-h-[34px] sm:min-w-[34px] cursor-pointer items-center justify-center rounded-md border border-[#D5DDE8] bg-white text-[#B91C1C] hover:bg-[#FEF2F2]"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
@@ -777,7 +779,7 @@ export function AnswerGridEditor({
       )}
 
       {showPart3 && (
-        <div className="space-y-2.5 border-t border-[#E4E3DD] pt-4">
+        <div className="space-y-2.5 border-t border-[#D5DDE8] pt-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h3 className="text-sm font-semibold text-[#18181B]">
@@ -792,7 +794,7 @@ export function AnswerGridEditor({
               type="button"
               disabled={nextPart3Number === null}
               onClick={addPart3Question}
-              className="inline-flex min-h-[44px] sm:min-h-[34px] cursor-pointer items-center gap-1 rounded-md border border-[#E4E3DD] bg-white px-2.5 py-1 text-xs font-medium text-[#1D4ED8] hover:bg-[#EFF6FF] disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex min-h-[44px] sm:min-h-[34px] cursor-pointer items-center gap-1 rounded-md border border-[#D5DDE8] bg-white px-2.5 py-1 text-xs font-medium text-[#1D4ED8] hover:bg-[#EFF6FF] disabled:cursor-not-allowed disabled:opacity-50"
             >
               <Plus className="h-3.5 w-3.5" />
               <span>
@@ -804,7 +806,7 @@ export function AnswerGridEditor({
           </div>
 
           {questionsSchema.part3.length > 0 && (
-            <div className="divide-y divide-[#E4E3DD] overflow-hidden rounded-lg border border-[#E4E3DD] bg-[#F8F7F4]/40">
+            <div className="divide-y divide-[#E2E8F0] overflow-hidden rounded-lg border border-[#D5DDE8] bg-[#F8FAFC]/40">
               {questionsSchema.part3.map((q, idx) => {
                 const variants = answerKey.part3[String(q.questionNumber)] ?? [
                   "",
@@ -812,9 +814,9 @@ export function AnswerGridEditor({
                 return (
                   <div
                     key={`p3-row-${idx}-${q.questionNumber}`}
-                    className="flex flex-wrap items-start justify-between gap-3 px-3 py-2.5"
+                    className="flex flex-col gap-2.5 px-3 py-2.5 sm:flex-row sm:items-start sm:justify-between"
                   >
-                    <div className="flex min-w-[220px] flex-1 items-start gap-2.5">
+                    <div className="flex w-full min-w-0 flex-1 items-start gap-2.5">
                       <label
                         htmlFor={`p3-ans-${idx}`}
                         className="tabular-nums mt-2 w-14 shrink-0 text-xs font-semibold text-[#18181B]"
@@ -831,7 +833,7 @@ export function AnswerGridEditor({
                       />
                     </div>
 
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center justify-end gap-2 sm:shrink-0">
                       <label
                         htmlFor={`p3-score-${idx}`}
                         className="text-xs text-[#52525B]"
@@ -848,7 +850,7 @@ export function AnswerGridEditor({
                         type="button"
                         onClick={() => removePart3Question(idx)}
                         aria-label={`Xóa câu ${q.questionNumber} Phần III`}
-                        className="inline-flex min-h-[44px] min-w-[44px] sm:min-h-[34px] sm:min-w-[34px] cursor-pointer items-center justify-center rounded-md border border-[#E4E3DD] bg-white text-[#B91C1C] hover:bg-[#FEF2F2]"
+                        className="inline-flex min-h-[44px] min-w-[44px] sm:min-h-[34px] sm:min-w-[34px] cursor-pointer items-center justify-center rounded-md border border-[#D5DDE8] bg-white text-[#B91C1C] hover:bg-[#FEF2F2]"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
@@ -862,7 +864,7 @@ export function AnswerGridEditor({
       )}
 
       {showPart4 && (
-        <div className="space-y-2.5 border-t border-[#E4E3DD] pt-4">
+        <div className="space-y-2.5 border-t border-[#D5DDE8] pt-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h3 className="text-sm font-semibold text-[#18181B]">
@@ -876,7 +878,7 @@ export function AnswerGridEditor({
               type="button"
               disabled={nextPart4Number === null}
               onClick={addPart4Question}
-              className="inline-flex min-h-[44px] sm:min-h-[34px] cursor-pointer items-center gap-1 rounded-md border border-[#E4E3DD] bg-white px-2.5 py-1 text-xs font-medium text-[#1D4ED8] hover:bg-[#EFF6FF] disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex min-h-[44px] sm:min-h-[34px] cursor-pointer items-center gap-1 rounded-md border border-[#D5DDE8] bg-white px-2.5 py-1 text-xs font-medium text-[#1D4ED8] hover:bg-[#EFF6FF] disabled:cursor-not-allowed disabled:opacity-50"
             >
               <Plus className="h-3.5 w-3.5" />
               <span>
@@ -888,13 +890,13 @@ export function AnswerGridEditor({
           </div>
 
           {questionsSchema.part4.length > 0 && (
-            <div className="divide-y divide-[#E4E3DD] overflow-hidden rounded-lg border border-[#E4E3DD] bg-[#F8F7F4]/40">
+            <div className="divide-y divide-[#E2E8F0] overflow-hidden rounded-lg border border-[#D5DDE8] bg-[#F8FAFC]/40">
               {questionsSchema.part4.map((q, idx) => (
                 <div
                   key={`p4-row-${idx}-${q.questionNumber}`}
-                  className="flex flex-wrap items-center justify-between gap-3 px-3 py-2.5"
+                  className="flex flex-col gap-2.5 px-3 py-2.5 sm:flex-row sm:items-center sm:justify-between"
                 >
-                  <div className="flex min-w-[220px] flex-1 items-center gap-2.5">
+                  <div className="flex w-full min-w-0 flex-1 items-center gap-2.5">
                     <label
                       htmlFor={`p4-title-${idx}`}
                       className="tabular-nums w-14 shrink-0 text-xs font-semibold text-[#18181B]"
@@ -907,12 +909,12 @@ export function AnswerGridEditor({
                       maxLength={200}
                       value={q.title ?? ""}
                       onChange={(e) => updatePart4Title(idx, e.target.value)}
-                      placeholder="Tên hoặc mô tả ngắn câu tự luận (tùy chọn)"
-                      className="w-full min-h-[44px] sm:min-h-[36px] rounded-md border border-[#E4E3DD] bg-white px-2.5 py-1 text-xs text-[#18181B] placeholder:text-[#52525B]"
+                      placeholder="Mô tả ngắn câu tự luận"
+                      className="w-full min-h-[44px] sm:min-h-[38px] min-w-0 rounded-md border border-[#D5DDE8] bg-white px-2.5 py-1 text-xs text-[#18181B] placeholder:text-[#52525B]"
                     />
                   </div>
 
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center justify-end gap-2 sm:shrink-0">
                     <label
                       htmlFor={`p4-score-${idx}`}
                       className="text-xs text-[#52525B]"
@@ -929,7 +931,7 @@ export function AnswerGridEditor({
                       type="button"
                       onClick={() => removePart4Question(idx)}
                       aria-label={`Xóa câu ${q.questionNumber} Phần IV`}
-                      className="inline-flex min-h-[44px] min-w-[44px] sm:min-h-[34px] sm:min-w-[34px] cursor-pointer items-center justify-center rounded-md border border-[#E4E3DD] bg-white text-[#B91C1C] hover:bg-[#FEF2F2]"
+                      className="inline-flex min-h-[44px] min-w-[44px] sm:min-h-[34px] sm:min-w-[34px] cursor-pointer items-center justify-center rounded-md border border-[#D5DDE8] bg-white text-[#B91C1C] hover:bg-[#FEF2F2]"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>

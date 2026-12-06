@@ -45,9 +45,9 @@ interface ReceiptPreviewState {
 }
 
 const CARD_SURFACE_CLASS: Record<StudentInvoiceDto["cardColor"], string> = {
-  WHITE: "border-[#E4E3DD] bg-white",
-  YELLOW: "border-[#F59E0B] bg-[#FFFBEB]",
-  GREEN: "border-[#34D399] bg-[#ECFDF5]",
+  WHITE: "border-[#D5DDE8] bg-white",
+  YELLOW: "border-[#FCD34D] bg-white",
+  GREEN: "border-[#A7F3D0] bg-white",
 };
 
 export function StudentTuitionWorkspace({
@@ -254,19 +254,19 @@ export function StudentTuitionWorkspace({
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <div className="min-w-0 flex-1">
           <Link
             href="/student"
-            className="inline-flex min-h-[44px] items-center gap-1.5 text-xs font-medium text-[#52525B] hover:text-[#18181B] sm:min-h-[36px]"
+            className="inline-flex min-h-[44px] items-center gap-1.5 text-xs font-semibold text-[#475569] hover:text-[#0F172A] sm:min-h-[34px]"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
             <span>Quay lại lớp học của tôi</span>
           </Link>
-          <h1 className="mt-1 text-xl font-bold tracking-[-0.02em] text-[#18181B] sm:text-2xl">
+          <h1 className="mt-1 text-2xl font-bold tracking-[-0.025em] text-[#0F172A]">
             Học phí &amp; Thanh toán VietQR
           </h1>
-          <p className="mt-1 text-sm text-[#52525B]">
+          <p className="mt-1 max-w-2xl text-sm text-[#475569]">
             Mỗi khoản học phí có một mã thanh toán riêng biệt. Sau khi chuyển khoản và tải ảnh minh chứng, giáo viên sẽ kiểm tra và xác nhận mở khóa học liệu cho bạn.
           </p>
         </div>
@@ -275,32 +275,41 @@ export function StudentTuitionWorkspace({
           type="button"
           disabled={refreshing}
           onClick={() => void refreshInvoices(false)}
-          className="inline-flex min-h-[44px] sm:min-h-[36px] cursor-pointer items-center gap-1.5 rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-xs font-medium text-[#18181B] hover:bg-[#F2F0EA] disabled:opacity-60"
+          className="inline-flex min-h-[44px] shrink-0 cursor-pointer items-center justify-center gap-1.5 self-start rounded-lg border border-[#CBD5E1] bg-white px-3.5 py-2 text-xs font-semibold text-[#0F172A] shadow-xs hover:bg-[#F8FAFC] disabled:opacity-60 sm:min-h-[38px] sm:self-auto"
         >
           <RefreshCw
-            className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`}
+            className={`h-3.5 w-3.5 text-[#1D4ED8] ${refreshing ? "animate-spin" : ""}`}
           />
           <span>Cập nhật trạng thái</span>
         </button>
       </div>
 
-      {/* Summary strip */}
-      <div className="grid grid-cols-3 gap-3">
-        <div className="rounded-xl border border-[#E4E3DD] bg-white p-3.5">
-          <div className="text-xs font-medium text-[#52525B]">Cần thanh toán</div>
-          <div className="mt-1 font-mono text-xl font-bold text-[#18181B] tabular-nums">
+      {/* Unified 3-metric KPI ribbon */}
+      <div className="wdh-card grid grid-cols-3 divide-x divide-[#E2E8F0] overflow-hidden">
+        <div className="flex flex-col justify-between px-3 py-3 sm:px-4 sm:py-3.5">
+          <div className="flex items-start gap-1.5 text-xs font-medium leading-tight text-[#475569]">
+            <span className="mt-1 h-2 w-2 shrink-0 rounded-full bg-[#64748B]" aria-hidden="true" />
+            <span>Cần thanh toán</span>
+          </div>
+          <div className="mt-2 font-sans text-xl font-bold leading-none text-[#0F172A] tabular-nums">
             {stats.unpaidOrRejected}
           </div>
         </div>
-        <div className="rounded-xl border border-[#FDE68A] bg-[#FFFBEB] p-3.5">
-          <div className="text-xs font-medium text-[#B45309]">Chờ duyệt</div>
-          <div className="mt-1 font-mono text-xl font-bold text-[#B45309] tabular-nums">
+        <div className="flex flex-col justify-between px-3 py-3 sm:px-4 sm:py-3.5">
+          <div className="flex items-start gap-1.5 text-xs font-medium leading-tight text-[#B45309]">
+            <span className="mt-1 h-2 w-2 shrink-0 rounded-full bg-[#D97706]" aria-hidden="true" />
+            <span>Chờ duyệt</span>
+          </div>
+          <div className="mt-2 font-sans text-xl font-bold leading-none text-[#B45309] tabular-nums">
             {stats.pending}
           </div>
         </div>
-        <div className="rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] p-3.5">
-          <div className="text-xs font-medium text-[#047857]">Đã xác nhận</div>
-          <div className="mt-1 font-mono text-xl font-bold text-[#047857] tabular-nums">
+        <div className="flex flex-col justify-between px-3 py-3 sm:px-4 sm:py-3.5">
+          <div className="flex items-start gap-1.5 text-xs font-medium leading-tight text-[#047857]">
+            <span className="mt-1 h-2 w-2 shrink-0 rounded-full bg-[#059669]" aria-hidden="true" />
+            <span>Đã xác nhận</span>
+          </div>
+          <div className="mt-2 font-sans text-xl font-bold leading-none text-[#047857] tabular-nums">
             {stats.confirmed}
           </div>
         </div>
@@ -325,7 +334,7 @@ export function StudentTuitionWorkspace({
             type="button"
             disabled={refreshing}
             onClick={() => void refreshInvoices(false)}
-            className="inline-flex min-h-[44px] shrink-0 cursor-pointer items-center gap-1.5 rounded-lg bg-[#B91C1C] px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#991B1B] disabled:opacity-60 sm:min-h-[36px]"
+            className="inline-flex min-h-[44px] shrink-0 cursor-pointer items-center gap-1.5 rounded-lg bg-[#B91C1C] px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#991B1B] disabled:opacity-60 sm:min-h-[38px]"
           >
             <RefreshCw
               className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`}
@@ -336,12 +345,12 @@ export function StudentTuitionWorkspace({
       )}
 
       {bodyState === "error" ? null : bodyState === "empty" ? (
-        <section className="rounded-xl border border-dashed border-[#E4E3DD] bg-white px-6 py-12 text-center">
-          <Wallet className="mx-auto h-9 w-9 text-[#52525B]/50" />
-          <p className="mt-3 text-sm font-semibold text-[#18181B]">
+        <section className="wdh-card border-dashed px-6 py-12 text-center">
+          <Wallet className="mx-auto h-9 w-9 text-[#475569]/60" />
+          <p className="mt-3 text-sm font-semibold text-[#0F172A]">
             Hiện tại bạn chưa có khoản học phí nào cần đóng.
           </p>
-          <p className="mt-1 text-xs text-[#52525B]">
+          <p className="mt-1 text-xs text-[#475569]">
             Khi bạn tham gia lớp có thu học phí hoặc khi giáo viên phát hành kỳ thu tháng mới, hóa đơn và mã VietQR sẽ hiển thị tại đây.
           </p>
         </section>
@@ -355,27 +364,27 @@ export function StudentTuitionWorkspace({
             return (
               <article
                 key={inv.id}
-                className={`rounded-2xl border-2 p-4 sm:p-5 ${
+                className={`rounded-xl border p-4 shadow-[0_1px_2px_rgba(15,23,42,0.05)] sm:p-5 ${
                   CARD_SURFACE_CLASS[inv.cardColor]
                 }`}
               >
                 <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
                   <div className="min-w-0 space-y-1.5">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="rounded border border-[#E4E3DD] bg-white px-2 py-0.5 text-[11px] font-medium text-[#52525B]">
+                      <span className="rounded-md border border-[#CBD5E1] bg-white px-2 py-0.5 text-xs font-medium text-[#475569]">
                         {BILLING_MODE_LABELS[inv.classGroup.billingMode]}
                       </span>
-                      <span className="font-mono text-xs font-bold text-[#1D4ED8]">
+                      <span className="rounded-md bg-[#EFF6FF] px-2 py-0.5 font-mono text-xs font-bold text-[#1D4ED8] ring-1 ring-inset ring-[#BFDBFE]">
                         Mã CK: {inv.transferCode}
                       </span>
                     </div>
 
-                    <h2 className="text-base font-bold text-[#18181B]">
+                    <h2 className="text-base font-bold text-[#0F172A]">
                       {inv.billingCycle?.title ??
                         `Học phí khóa: ${inv.classGroup.courseTitle}`}
                     </h2>
 
-                    <p className="text-xs text-[#52525B]">
+                    <p className="text-xs text-[#475569]">
                       {inv.classGroup.courseTitle} · {inv.classGroup.name}
                       {inv.billingCycle?.dueDate && (
                         <span className="tabular-nums">
@@ -387,10 +396,12 @@ export function StudentTuitionWorkspace({
 
                     {/* Explicit separated statuses */}
                     <div className="flex flex-wrap gap-2 pt-1 text-xs">
-                      <span className="inline-flex items-center rounded-md border border-black/10 bg-white/80 px-2.5 py-1 text-[#18181B]">
+                      <span className="inline-flex items-center rounded-md border border-[#CBD5E1] bg-white px-2.5 py-1 text-[#0F172A]">
                         Thanh toán:{" "}
                         <strong className="ml-1">
-                          {PAYMENT_STATUS_LABELS[inv.paymentStatus]}
+                          {inv.status === InvoiceStatus.PENDING_REVIEW
+                            ? "Đã chuyển · Chờ đối soát"
+                            : PAYMENT_STATUS_LABELS[inv.paymentStatus]}
                         </strong>
                       </span>
                       <span
@@ -401,7 +412,7 @@ export function StudentTuitionWorkspace({
                               ? "border-[#FDE68A] bg-white text-[#B45309]"
                               : inv.reviewStatus === "REJECTED"
                                 ? "border-[#FECACA] bg-[#FEF2F2] text-[#B91C1C]"
-                                : "border-[#E4E3DD] bg-[#F8F7F4] text-[#52525B]"
+                                : "border-[#CBD5E1] bg-[#F8FAFC] text-[#475569]"
                         }`}
                       >
                         {inv.reviewStatus === "APPROVED" ? (
@@ -443,7 +454,7 @@ export function StudentTuitionWorkspace({
                   </div>
 
                   <div className="flex shrink-0 flex-col items-stretch gap-2.5 sm:items-end">
-                    <div className="font-mono text-xl font-bold text-[#18181B] tabular-nums">
+                    <div className="font-sans text-xl font-bold whitespace-nowrap text-[#18181B] tabular-nums">
                       {formatVnd(inv.amount)}
                     </div>
 
@@ -466,7 +477,7 @@ export function StudentTuitionWorkspace({
                       <button
                         type="button"
                         onClick={() => void openReceiptPreview(inv)}
-                        className="inline-flex min-h-[44px] cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-black/10 bg-white px-3 py-1.5 text-xs font-medium text-[#1D4ED8] hover:bg-[#EFF6FF] sm:min-h-[36px]"
+                        className="inline-flex min-h-[44px] cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-black/10 bg-white px-3 py-1.5 text-xs font-medium text-[#1D4ED8] hover:bg-[#EFF6FF] sm:min-h-[38px]"
                       >
                         <Eye className="h-3.5 w-3.5" />
                         <span>Xem ảnh minh chứng đã gửi</span>
@@ -498,22 +509,22 @@ export function StudentTuitionWorkspace({
           role="dialog"
           aria-modal="true"
           aria-labelledby="receipt-preview-modal-title"
-          className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 sm:items-center sm:p-4"
+          className="wdh-modal-backdrop fixed inset-0 z-50 flex items-end justify-center sm:items-center sm:p-4"
           onClick={() => setReceiptPreview(null)}
         >
           <div
-            className="flex max-h-[92vh] w-full max-w-xl flex-col overflow-hidden rounded-t-2xl border border-[#E4E3DD] bg-white shadow-2xl sm:rounded-2xl"
+            className="wdh-modal-shell flex max-h-[92vh] w-full max-w-xl flex-col overflow-hidden rounded-b-none sm:rounded-b-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between gap-3 border-b border-[#E4E3DD] px-4 py-3.5 sm:px-5">
+            <div className="flex items-center justify-between gap-3 border-b border-[#E2E8F0] px-4 py-3.5 sm:px-5">
               <div className="min-w-0">
                 <h2
                   id="receipt-preview-modal-title"
-                  className="truncate text-base font-bold text-[#18181B]"
+                  className="truncate text-base font-bold text-[#0F172A]"
                 >
                   Ảnh minh chứng chuyển khoản
                 </h2>
-                <p className="truncate text-xs text-[#52525B]">
+                <p className="truncate text-xs text-[#475569]">
                   {receiptPreview.title} ·{" "}
                   <span className="font-mono font-semibold text-[#1D4ED8]">
                     {receiptPreview.transferCode}
@@ -525,13 +536,13 @@ export function StudentTuitionWorkspace({
                 type="button"
                 onClick={() => setReceiptPreview(null)}
                 aria-label="Đóng xem ảnh minh chứng"
-                className="inline-flex min-h-[44px] min-w-[44px] shrink-0 cursor-pointer items-center justify-center rounded-lg border border-[#E4E3DD] bg-white text-[#52525B] hover:bg-[#F2F0EA]"
+                className="inline-flex min-h-[44px] min-w-[44px] shrink-0 cursor-pointer items-center justify-center rounded-lg border border-[#CBD5E1] bg-white text-[#475569] hover:bg-[#F8FAFC]"
               >
                 <X className="h-5 w-5" />
               </button>
             </div>
 
-            <div className="flex-1 overflow-y-auto bg-[#F8F7F4] p-4 sm:p-5">
+            <div className="flex-1 overflow-y-auto bg-[#DCE3EE] p-4 sm:p-5">
               {receiptPreview.loading && !receiptPreview.url ? (
                 <div className="flex flex-col items-center justify-center gap-2 py-12 text-sm text-[#52525B]">
                   <Loader2 className="h-6 w-6 animate-spin text-[#1D4ED8]" />
@@ -576,21 +587,32 @@ export function StudentTuitionWorkspace({
                           : prev
                       )
                     }
-                    className="mx-auto max-h-[65vh] w-full rounded-lg border border-[#E4E3DD] bg-white object-contain"
+                    className="mx-auto max-h-[62vh] w-full rounded-lg border border-[#CBD5E1] bg-white object-contain shadow-sm"
                   />
-                  <div className="flex justify-end">
-                    <a
-                      href={receiptPreview.url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-[#E4E3DD] bg-white px-3 py-1.5 text-xs font-medium text-[#1D4ED8] hover:bg-[#EFF6FF] sm:min-h-[36px]"
-                    >
-                      <ExternalLink className="h-3.5 w-3.5" />
-                      <span>Mở ở tab mới</span>
-                    </a>
-                  </div>
                 </div>
               ) : null}
+            </div>
+            <div className="flex items-center justify-between gap-2 border-t border-[#E2E8F0] bg-[#F8FAFC] px-4 py-3 sm:px-5">
+              {receiptPreview.url ? (
+                <a
+                  href={receiptPreview.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-[#CBD5E1] bg-white px-3 py-1.5 text-xs font-semibold text-[#1D4ED8] hover:bg-[#EFF6FF] sm:min-h-[36px]"
+                >
+                  <ExternalLink className="h-3.5 w-3.5" />
+                  <span>Mở ở tab mới</span>
+                </a>
+              ) : (
+                <span />
+              )}
+              <button
+                type="button"
+                onClick={() => setReceiptPreview(null)}
+                className="min-h-[44px] cursor-pointer rounded-lg border border-[#CBD5E1] bg-white px-4 py-1.5 text-xs font-semibold text-[#334155] hover:bg-[#F1F5F9] sm:min-h-[36px]"
+              >
+                Đóng
+              </button>
             </div>
           </div>
         </div>

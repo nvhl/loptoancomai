@@ -1394,16 +1394,16 @@ export function ExamRoomWorkspace({
           <span>{backLabel}</span>
         </Link>
 
-        <section className="overflow-hidden rounded-xl border border-[#E4E3DD] bg-white">
-          <div className="space-y-2 border-b border-[#E4E3DD] px-5 py-5 sm:px-6">
+        <section className="wdh-card overflow-hidden">
+          <div className="space-y-2 border-b border-[#E2E8F0] px-5 py-5 sm:px-6">
             <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-xl font-semibold tracking-[-0.02em] text-[#18181B] sm:text-2xl">
+              <h1 className="text-xl font-bold tracking-[-0.025em] text-[#0F172A] sm:text-2xl">
                 {access.title}
               </h1>
               <span
-                className={`inline-flex items-center rounded-md border px-2.5 py-0.5 text-xs font-medium ${
+                className={`inline-flex items-center rounded-md border px-2.5 py-0.5 text-xs font-semibold ${
                   access.mode === "TIMED_EXAM"
-                    ? "border-[#FDE68A] bg-[#FFFBEB] text-[#B45309]"
+                    ? "border-[#FCD34D] bg-[#FFFBEB] text-[#B45309]"
                     : "border-[#BFDBFE] bg-[#EFF6FF] text-[#1D4ED8]"
                 }`}
               >
@@ -1412,12 +1412,12 @@ export function ExamRoomWorkspace({
                   : "Luyện tập"}
               </span>
               <span
-                className={`inline-flex items-center rounded-md border px-2.5 py-0.5 text-xs font-medium ${
+                className={`inline-flex items-center rounded-md border px-2.5 py-0.5 text-xs font-semibold ${
                   access.availability === "OPEN"
                     ? "border-[#A7F3D0] bg-[#ECFDF5] text-[#047857]"
                     : access.availability === "BEFORE_OPEN"
-                      ? "border-[#FDE68A] bg-[#FFFBEB] text-[#B45309]"
-                      : "border-[#E4E3DD] bg-[#F4F4F0] text-[#52525B]"
+                      ? "border-[#FCD34D] bg-[#FFFBEB] text-[#B45309]"
+                      : "border-[#CBD5E1] bg-[#F1F5F9] text-[#475569]"
                 }`}
               >
                 {access.availability === "OPEN"
@@ -1428,41 +1428,41 @@ export function ExamRoomWorkspace({
               </span>
             </div>
 
-            <p className="text-sm text-[#52525B]">
+            <p className="text-sm text-[#475569]">
               {REVEAL_RULE_LABELS[attemptsList.solutionRevealRule]}
             </p>
           </div>
 
-          <div className="grid grid-cols-2 divide-y divide-[#E4E3DD] bg-[#F8F7F4] sm:grid-cols-4 sm:divide-y-0 sm:divide-x">
+          <div className="grid grid-cols-2 divide-x divide-y divide-[#E2E8F0] border-b border-[#E2E8F0] bg-[#F8FAFC] sm:grid-cols-4 sm:divide-y-0">
             <div className="px-5 py-3.5">
-              <p className="text-xs text-[#52525B]">Thời lượng</p>
-              <p className="tabular-nums mt-0.5 text-base font-semibold text-[#18181B]">
+              <p className="text-xs font-medium text-[#475569]">Thời lượng</p>
+              <p className="tabular-nums mt-0.5 text-base font-bold text-[#0F172A]">
                 {access.mode === "TIMED_EXAM"
                   ? `${access.durationMinutes} phút`
                   : "Không giới hạn"}
               </p>
             </div>
             <div className="px-5 py-3.5">
-              <p className="text-xs text-[#52525B]">Cấu trúc đề</p>
-              <p className="tabular-nums mt-0.5 text-base font-semibold text-[#18181B]">
+              <p className="text-xs font-medium text-[#475569]">Cấu trúc đề</p>
+              <p className="tabular-nums mt-0.5 text-base font-bold text-[#0F172A]">
                 {totalQuestions} câu
               </p>
             </div>
             <div className="px-5 py-3.5">
-              <p className="text-xs text-[#52525B]">Thang điểm</p>
-              <p className="tabular-nums mt-0.5 text-base font-semibold text-[#18181B]">
+              <p className="text-xs font-medium text-[#475569]">Thang điểm</p>
+              <p className="tabular-nums mt-0.5 text-base font-bold text-[#1D4ED8]">
                 {formatExamScore(access.totalMaxScore)} điểm
               </p>
             </div>
             <div className="px-5 py-3.5">
-              <p className="text-xs text-[#52525B]">Lượt làm bài</p>
-              <p className="tabular-nums mt-0.5 text-base font-semibold text-[#18181B]">
+              <p className="text-xs font-medium text-[#475569]">Lượt làm bài</p>
+              <p className="tabular-nums mt-0.5 text-base font-bold text-[#0F172A]">
                 {attemptsList.attemptsUsed}/{attemptsList.maxAttempts} lượt
               </p>
             </div>
           </div>
 
-          <div className="space-y-4 border-t border-[#E4E3DD] px-5 py-5 sm:px-6">
+          <div className="space-y-4 px-5 py-5 sm:px-6">
             <div className="space-y-2 text-sm text-[#52525B]">
               <div className="flex items-start gap-2">
                 <ClipboardList className="mt-0.5 h-4 w-4 shrink-0 text-[#1D4ED8]" />
@@ -1557,7 +1557,7 @@ export function ExamRoomWorkspace({
                       aria-label="Đường dẫn phòng thi để sao chép thủ công"
                       onFocus={(event) => event.currentTarget.select()}
                       onClick={(event) => event.currentTarget.select()}
-                      className="w-full select-all rounded-md border border-[#E4E3DD] bg-[#F8F7F4] px-2.5 py-1.5 font-mono text-xs text-[#18181B]"
+                      className="w-full select-all rounded-md border border-[#D5DDE8] bg-[#F8FAFC] px-2.5 py-1.5 font-mono text-xs text-[#18181B]"
                     />
                   </div>
                 ) : null}
@@ -1658,7 +1658,7 @@ export function ExamRoomWorkspace({
             type="button"
             disabled={isExiting}
             onClick={() => void handleExitExamRoom()}
-            className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-lg border border-[#E4E3DD] bg-white px-3 py-1.5 text-xs font-medium text-[#52525B] transition-colors hover:text-[#18181B] disabled:opacity-60 lg:min-h-[36px]"
+            className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-lg border border-[#D5DDE8] bg-white px-3 py-1.5 text-xs font-medium text-[#52525B] transition-colors hover:text-[#18181B] disabled:opacity-60 lg:min-h-[36px]"
           >
             {isExiting ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -1768,7 +1768,7 @@ export function ExamRoomWorkspace({
                 type="button"
                 onClick={() => setShowMobilePdfInPhase2((prev) => !prev)}
                 aria-expanded={showMobilePdfInPhase2}
-                className="flex min-h-[48px] w-full items-center justify-between gap-2 rounded-xl border border-[#E4E3DD] bg-white px-4 py-2.5 text-sm font-semibold text-[#18181B] transition-colors hover:bg-[#F2F0EA]"
+                className="flex min-h-[48px] w-full items-center justify-between gap-2 rounded-xl border border-[#D5DDE8] bg-white px-4 py-2.5 text-sm font-semibold text-[#18181B] transition-colors hover:bg-[#F1F5F9]"
               >
                 <span className="flex items-center gap-2">
                   <FileText className="h-4 w-4 text-[#1D4ED8]" />
@@ -1819,7 +1819,7 @@ export function ExamRoomWorkspace({
           aria-valuenow={Math.round(leftPaneWidthPct)}
           onPointerDown={handleSeparatorPointerDown}
           onKeyDown={handleSeparatorKeyDown}
-          className={`hidden lg:flex lg:w-3 lg:shrink-0 lg:cursor-col-resize lg:select-none lg:items-center lg:justify-center lg:self-stretch lg:rounded-md lg:text-[#52525B] hover:lg:bg-[#E4E3DD]/70 focus-visible:outline-2 focus-visible:outline-[#1D4ED8] ${
+          className={`hidden lg:flex lg:w-3 lg:shrink-0 lg:cursor-col-resize lg:select-none lg:items-center lg:justify-center lg:self-stretch lg:rounded-md lg:text-[#52525B] hover:lg:bg-[#D5DDE8]/70 focus-visible:outline-2 focus-visible:outline-[#1D4ED8] ${
             isPhase2Essay ? "lg:order-2" : ""
           }`}
         >
@@ -1871,7 +1871,7 @@ export function ExamRoomWorkspace({
       </div>
 
       {/* Sticky mobile bottom progress & submit bar */}
-      <div className="fixed inset-x-0 bottom-0 z-30 border-t border-[#E4E3DD] bg-white/95 px-4 pt-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur-sm lg:hidden">
+      <div className="fixed inset-x-0 bottom-0 z-30 border-t border-[#D5DDE8] bg-white/95 px-4 pt-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur-sm lg:hidden">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-3">
           <div className="min-w-0">
             <p className="tabular-nums text-sm font-semibold text-[#18181B]">
@@ -1881,7 +1881,7 @@ export function ExamRoomWorkspace({
             </p>
             {activeAttempt.mode === "TIMED_EXAM" && remainingMs !== null ? (
               <p
-                className={`tabular-nums font-mono text-xs font-semibold ${
+                className={`tabular-nums font-sans text-xs font-semibold ${
                   remainingMs <= 60_000
                     ? "text-[#B91C1C]"
                     : remainingMs <= 5 * 60_000
@@ -1928,7 +1928,7 @@ export function ExamRoomWorkspace({
       {/* Confirmation dialog for manual submission or early Phase-2 MCQ lock */}
       {confirmOpen ? (
         <div
-          className="fixed inset-0 z-50 flex items-end justify-center bg-[#18181B]/45 p-4 sm:items-center"
+          className="wdh-modal-backdrop fixed inset-0 z-50 flex items-end justify-center p-4 sm:items-center"
           onClick={() => {
             if (!isSubmitting && !isAutoTransitioning) setConfirmOpen(false);
           }}
@@ -1937,31 +1937,33 @@ export function ExamRoomWorkspace({
             role="dialog"
             aria-modal="true"
             aria-labelledby="submit-confirm-title"
-            className="w-full max-w-md rounded-xl border border-[#E4E3DD] bg-white p-5 shadow-lg"
+            className="wdh-modal-shell w-full max-w-lg overflow-hidden"
             onClick={(event) => event.stopPropagation()}
           >
-            <h2
-              id="submit-confirm-title"
-              className="text-lg font-semibold tracking-[-0.01em] text-[#18181B]"
-            >
-              {confirmAction === "lock_mcq"
-                ? "Khóa Trắc nghiệm & Chuyển sang chụp Tự luận?"
-                : isPhase2Essay
-                  ? "Hoàn tất nộp bài thi?"
-                  : "Xác nhận nộp bài thi?"}
-            </h2>
+            <div className="border-b border-[#E2E8F0] px-5 py-4">
+              <h2
+                id="submit-confirm-title"
+                className="text-base font-bold tracking-[-0.015em] text-[#0F172A] sm:text-lg"
+              >
+                {confirmAction === "lock_mcq"
+                  ? "Khóa Trắc nghiệm & Chuyển sang chụp Tự luận?"
+                  : isPhase2Essay
+                    ? "Hoàn tất nộp bài thi?"
+                    : "Xác nhận nộp bài thi?"}
+              </h2>
+            </div>
 
-            <div className="mt-2.5 space-y-2.5 text-sm text-[#52525B]">
+            <div className="space-y-3 px-5 py-4 text-sm text-[#475569]">
               {confirmAction === "lock_mcq" ? (
                 <>
                   <p className="tabular-nums">
                     Bạn đã hoàn thành{" "}
-                    <span className="font-semibold text-[#18181B]">
+                    <span className="font-bold text-[#0F172A]">
                       {objectiveProgress.answered}/{objectiveProgress.total}
                     </span>{" "}
                     câu Trắc nghiệm.
                   </p>
-                  <div className="flex items-start gap-2 rounded-lg border border-[#FDE68A] bg-[#FFFBEB] px-3 py-2.5 text-xs font-medium text-[#92400E]">
+                  <div className="flex items-start gap-2.5 rounded-xl border border-[#FCD34D] bg-[#FFFBEB] px-3.5 py-3 text-xs font-medium leading-relaxed text-[#92400E]">
                     <Lock className="mt-0.5 h-4 w-4 shrink-0" />
                     <p>
                       Sau khi khóa, đáp án Phần I–III sẽ được chốt &amp; chấm ngay và không thể chỉnh sửa nữa. Bạn sẽ chuyển sang pha chụp ảnh Tự luận (được cộng {activeAttempt.essayUploadGraceMinutes} phút bù giờ, miễn trừ cảnh báo chuyển tab khi dùng camera).
@@ -1973,7 +1975,7 @@ export function ExamRoomWorkspace({
                   {isUploadingEssay ? (
                     <div
                       role="alert"
-                      className="flex items-start gap-2 rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-3 py-2.5 text-xs font-medium text-[#B91C1C]"
+                      className="flex items-start gap-2.5 rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-3.5 py-3 text-xs font-medium text-[#B91C1C]"
                     >
                       <Loader2 className="mt-0.5 h-4 w-4 shrink-0 animate-spin" />
                       <p>
@@ -1986,13 +1988,13 @@ export function ExamRoomWorkspace({
                     <>
                       <p className="tabular-nums">
                         Phần Trắc nghiệm đã được khóa và chấm. Bạn đã đính kèm{" "}
-                        <span className="font-semibold text-[#18181B]">
+                        <span className="font-bold text-[#0F172A]">
                           {essayPhotos.length}/{MAX_ESSAY_PHOTOS}
                         </span>{" "}
                         ảnh bài làm Tự luận.
                       </p>
                       {essayPhotos.length === 0 ? (
-                        <div className="flex items-start gap-2 rounded-lg border border-[#FDE68A] bg-[#FFFBEB] px-3 py-2.5 text-xs font-medium text-[#B45309]">
+                        <div className="flex items-start gap-2.5 rounded-xl border border-[#FCD34D] bg-[#FFFBEB] px-3.5 py-3 text-xs font-medium leading-relaxed text-[#92400E]">
                           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
                           <p>
                             Bạn chưa đính kèm ảnh bài làm Tự luận nào. Sau khi nộp, bạn không thể tải bổ sung ảnh cho lượt làm bài này.
@@ -2008,14 +2010,14 @@ export function ExamRoomWorkspace({
                     <>
                       <p className="tabular-nums">
                         Bạn đã hoàn thành{" "}
-                        <span className="font-semibold text-[#18181B]">
+                        <span className="font-bold text-[#0F172A]">
                           {objectiveProgress.answered}/{objectiveProgress.total}
                         </span>{" "}
                         câu Trắc nghiệm
                         {activeAttempt.hasPart4 ? (
                           <>
                             {" · "}
-                            <span className="font-semibold text-[#18181B]">
+                            <span className="font-bold text-[#0F172A]">
                               {essayPhotos.length}/{MAX_ESSAY_PHOTOS}
                             </span>{" "}
                             ảnh Tự luận
@@ -2024,14 +2026,14 @@ export function ExamRoomWorkspace({
                         .
                       </p>
                       {unansweredCount > 0 ? (
-                        <div className="flex items-start gap-2 rounded-lg border border-[#FDE68A] bg-[#FFFBEB] px-3 py-2.5 text-xs font-medium text-[#B45309]">
+                        <div className="flex items-start gap-2.5 rounded-xl border border-[#FCD34D] bg-[#FFFBEB] px-3.5 py-3 text-xs font-medium leading-relaxed text-[#92400E]">
                           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
                           <p className="tabular-nums">
                             Còn {unansweredCount} câu chưa chọn đáp án (hoặc chưa chọn đủ 4 ý Đúng/Sai). Sau khi nộp, bạn không thể sửa lại lượt làm bài này.
                           </p>
                         </div>
                       ) : activeAttempt.hasPart4 && essayPhotos.length === 0 ? (
-                        <div className="flex items-start gap-2 rounded-lg border border-[#FDE68A] bg-[#FFFBEB] px-3 py-2.5 text-xs font-medium text-[#B45309]">
+                        <div className="flex items-start gap-2.5 rounded-xl border border-[#FCD34D] bg-[#FFFBEB] px-3.5 py-3 text-xs font-medium leading-relaxed text-[#92400E]">
                           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
                           <p>
                             Đề thi có Phần IV Tự luận nhưng bạn chưa tải ảnh bài làm nào. Nếu nộp ngay, phần Tự luận sẽ không có ảnh đính kèm.
@@ -2042,18 +2044,43 @@ export function ExamRoomWorkspace({
                           Sau khi nộp bài, kết quả Trắc nghiệm sẽ được chấm ngay.
                         </p>
                       )}
+
+                      {/* Separated secondary option when Part IV phase-2 lock is available — avoids 3-button footer staircase */}
+                      {canManualLockMcq ? (
+                        <div className="rounded-xl border border-[#FDE68A] bg-[#FFFBEB]/60 p-3">
+                          <p className="text-xs text-[#78350F]">
+                            Muốn chụp ảnh Phần IV Tự luận mà không bị trừ chuyển tab?
+                          </p>
+                          <button
+                            type="button"
+                            disabled={isSubmitting || isAutoTransitioning}
+                            onClick={() => {
+                              setConfirmOpen(false);
+                              void executeDeadlineTransition(
+                                activeAttempt,
+                                "IN_PROGRESS"
+                              );
+                            }}
+                            className="mt-2 inline-flex min-h-[44px] w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-[#F59E0B] bg-white px-3.5 py-2 text-xs font-semibold text-[#92400E] transition-colors hover:bg-[#FEF3C7] disabled:cursor-not-allowed disabled:opacity-60 sm:min-h-[36px]"
+                          >
+                            <Lock className="h-3.5 w-3.5 shrink-0" />
+                            <span>Khóa Trắc nghiệm &amp; Chuyển sang chụp Tự luận</span>
+                          </button>
+                        </div>
+                      ) : null}
                     </>
                   )}
                 </>
               )}
             </div>
 
-            <div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:flex-wrap sm:justify-end">
+            {/* Clean 2-button sticky footer — zero vertical staircase */}
+            <div className="flex flex-col-reverse gap-2 border-t border-[#E2E8F0] bg-[#F8FAFC] px-5 py-3.5 sm:flex-row sm:items-center sm:justify-end">
               <button
                 type="button"
                 disabled={isSubmitting || isAutoTransitioning}
                 onClick={() => setConfirmOpen(false)}
-                className="min-h-[44px] rounded-lg border border-[#E4E3DD] bg-white px-4 py-2 text-sm font-medium text-[#18181B] transition-colors hover:bg-[#F2F0EA] disabled:opacity-60 sm:min-h-[38px]"
+                className="min-h-[44px] cursor-pointer rounded-lg border border-[#CBD5E1] bg-white px-4 py-2 text-sm font-semibold text-[#334155] transition-colors hover:bg-[#F1F5F9] disabled:opacity-60 sm:min-h-[38px]"
               >
                 Tiếp tục làm bài
               </button>
@@ -2066,56 +2093,36 @@ export function ExamRoomWorkspace({
                     setConfirmOpen(false);
                     void executeDeadlineTransition(activeAttempt, "IN_PROGRESS");
                   }}
-                  className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-[#D97706] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#B45309] disabled:cursor-not-allowed disabled:opacity-60 sm:min-h-[38px]"
+                  className="inline-flex min-h-[44px] cursor-pointer items-center justify-center gap-2 rounded-lg bg-[#B45309] px-4 py-2 text-sm font-semibold text-white shadow-xs transition-colors hover:bg-[#92400E] disabled:cursor-not-allowed disabled:opacity-60 sm:min-h-[38px]"
                 >
                   <Lock className="h-4 w-4 shrink-0" />
                   <span>Khóa Trắc nghiệm &amp; Chuyển sang chụp Tự luận</span>
                 </button>
               ) : (
-                <>
-                  {canManualLockMcq ? (
-                    <button
-                      type="button"
-                      disabled={isSubmitting || isAutoTransitioning}
-                      onClick={() => {
-                        setConfirmOpen(false);
-                        void executeDeadlineTransition(
-                          activeAttempt,
-                          "IN_PROGRESS"
-                        );
-                      }}
-                      className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-[#F59E0B] bg-[#FFFBEB] px-3.5 py-2 text-xs font-semibold text-[#92400E] transition-colors hover:bg-[#FEF3C7] disabled:cursor-not-allowed disabled:opacity-60 sm:min-h-[38px]"
-                    >
-                      <Lock className="h-3.5 w-3.5 shrink-0" />
-                      <span>Khóa Trắc nghiệm &amp; Chuyển sang chụp Tự luận</span>
-                    </button>
-                  ) : null}
-
-                  <button
-                    type="button"
-                    disabled={
-                      isSubmitting || isAutoTransitioning || isUploadingEssay
-                    }
-                    onClick={() => void handleConfirmSubmit()}
-                    className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-[#1D4ED8] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#1E40AF] disabled:cursor-not-allowed disabled:opacity-60 sm:min-h-[38px]"
-                  >
-                    {isSubmitting || isAutoTransitioning ? (
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                    ) : (
-                      <Send className="h-4 w-4" />
-                    )}
-                    <span>
-                      {resolveExamSubmitButtonLabel({
-                        isAutoTransitioning,
-                        autoTransitionKind,
-                        isSubmitting,
-                        isPhase2Essay,
-                        isUploadingEssay,
-                        variant: "dialog",
-                      })}
-                    </span>
-                  </button>
-                </>
+                <button
+                  type="button"
+                  disabled={
+                    isSubmitting || isAutoTransitioning || isUploadingEssay
+                  }
+                  onClick={() => void handleConfirmSubmit()}
+                  className="inline-flex min-h-[44px] cursor-pointer items-center justify-center gap-2 rounded-lg bg-[#1D4ED8] px-5 py-2 text-sm font-semibold text-white shadow-xs transition-colors hover:bg-[#1E40AF] disabled:cursor-not-allowed disabled:opacity-60 sm:min-h-[38px]"
+                >
+                  {isSubmitting || isAutoTransitioning ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Send className="h-4 w-4" />
+                  )}
+                  <span>
+                    {resolveExamSubmitButtonLabel({
+                      isAutoTransitioning,
+                      autoTransitionKind,
+                      isSubmitting,
+                      isPhase2Essay,
+                      isUploadingEssay,
+                      variant: "dialog",
+                    })}
+                  </span>
+                </button>
               )}
             </div>
           </div>

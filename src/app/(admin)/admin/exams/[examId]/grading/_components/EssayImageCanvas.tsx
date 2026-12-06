@@ -247,125 +247,131 @@ export function EssayImageCanvas({
   return (
     <section
       aria-label="Khung xem ảnh bài làm tự luận"
-      className="flex h-[65vh] min-h-[460px] flex-col overflow-hidden rounded-xl border border-[#E4E3DD] bg-white lg:h-[calc(100vh-11.25rem)] lg:min-h-[580px]"
+      className="wdh-card flex h-[65vh] min-h-[440px] flex-col overflow-hidden lg:h-[calc(100vh-11.25rem)] lg:min-h-[520px]"
     >
       {/* Top Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E4E3DD] bg-[#F2F0EA] px-3 py-2">
-        <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => selectPhotoIndex(safeIndex - 1)}
-            disabled={photos.length === 0 || safeIndex <= 0}
-            aria-label="Ảnh trang trước"
-            title="Trang trước (←)"
-            className="inline-flex min-h-[44px] min-w-[44px] cursor-pointer items-center justify-center rounded-lg border border-[#E4E3DD] bg-white text-[#18181B] transition-colors hover:bg-[#F8F7F4] disabled:cursor-not-allowed disabled:opacity-40 lg:min-h-[36px] lg:min-w-[36px]"
-          >
-            <ChevronLeft className="h-4 w-4" />
-          </button>
+      <div className="flex flex-col gap-1.5 border-b border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+        <div className="flex w-full items-center justify-between gap-2 sm:w-auto sm:justify-start">
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => selectPhotoIndex(safeIndex - 1)}
+              disabled={photos.length === 0 || safeIndex <= 0}
+              aria-label="Ảnh trang trước"
+              title="Trang trước (←)"
+              className="inline-flex min-h-[44px] min-w-[44px] cursor-pointer items-center justify-center rounded-lg border border-[#D5DDE8] bg-white text-[#18181B] transition-colors hover:bg-[#F8FAFC] disabled:cursor-not-allowed disabled:opacity-40 lg:min-h-[34px] lg:min-w-[34px]"
+            >
+              <ChevronLeft className="h-4 w-4" />
+            </button>
 
-          <span className="tabular-nums font-mono min-w-[5.5rem] text-center text-xs font-medium text-[#18181B]">
-            {photos.length > 0
-              ? `Trang ${safeIndex + 1}/${photos.length}`
-              : "0 ảnh"}
-          </span>
+            <span className="font-sans tabular-nums min-w-[4.5rem] text-center text-xs font-medium text-[#18181B]">
+              {photos.length > 0
+                ? `Trang ${safeIndex + 1}/${photos.length}`
+                : "0 ảnh"}
+            </span>
 
-          <button
-            type="button"
-            onClick={() => selectPhotoIndex(safeIndex + 1)}
-            disabled={photos.length === 0 || safeIndex >= photos.length - 1}
-            aria-label="Ảnh trang tiếp theo"
-            title="Trang tiếp theo (→)"
-            className="inline-flex min-h-[44px] min-w-[44px] cursor-pointer items-center justify-center rounded-lg border border-[#E4E3DD] bg-white text-[#18181B] transition-colors hover:bg-[#F8F7F4] disabled:cursor-not-allowed disabled:opacity-40 lg:min-h-[36px] lg:min-w-[36px]"
-          >
-            <ChevronRight className="h-4 w-4" />
-          </button>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-1.5">
-          <button
-            type="button"
-            onClick={handleZoomOut}
-            disabled={!activePhoto || zoom <= MIN_ZOOM}
-            aria-label="Thu nhỏ ảnh"
-            title="Thu nhỏ (-)"
-            className="inline-flex min-h-[44px] min-w-[44px] cursor-pointer items-center justify-center rounded-lg border border-[#E4E3DD] bg-white text-[#18181B] transition-colors hover:bg-[#F8F7F4] disabled:cursor-not-allowed disabled:opacity-40 lg:min-h-[36px] lg:min-w-[36px]"
-          >
-            <ZoomOut className="h-4 w-4" />
-          </button>
-
-          <span className="tabular-nums font-mono min-w-[3.25rem] text-center text-xs font-medium text-[#18181B]">
-            {zoomPct}%
-          </span>
-
-          <button
-            type="button"
-            onClick={handleZoomIn}
-            disabled={!activePhoto || zoom >= MAX_ZOOM}
-            aria-label="Phóng to ảnh"
-            title="Phóng to (+)"
-            className="inline-flex min-h-[44px] min-w-[44px] cursor-pointer items-center justify-center rounded-lg border border-[#E4E3DD] bg-white text-[#18181B] transition-colors hover:bg-[#F8F7F4] disabled:cursor-not-allowed disabled:opacity-40 lg:min-h-[36px] lg:min-w-[36px]"
-          >
-            <ZoomIn className="h-4 w-4" />
-          </button>
+            <button
+              type="button"
+              onClick={() => selectPhotoIndex(safeIndex + 1)}
+              disabled={photos.length === 0 || safeIndex >= photos.length - 1}
+              aria-label="Ảnh trang tiếp theo"
+              title="Trang tiếp theo (→)"
+              className="inline-flex min-h-[44px] min-w-[44px] cursor-pointer items-center justify-center rounded-lg border border-[#D5DDE8] bg-white text-[#18181B] transition-colors hover:bg-[#F8FAFC] disabled:cursor-not-allowed disabled:opacity-40 lg:min-h-[34px] lg:min-w-[34px]"
+            >
+              <ChevronRight className="h-4 w-4" />
+            </button>
+          </div>
 
           <button
             type="button"
             onClick={handleResetView}
             disabled={!activePhoto || (zoom === 1 && pan.x === 0 && pan.y === 0)}
             title="Đặt lại vừa khung (0)"
-            className="inline-flex min-h-[44px] cursor-pointer items-center gap-1 rounded-lg border border-[#E4E3DD] bg-white px-2.5 text-xs font-medium text-[#18181B] transition-colors hover:bg-[#F8F7F4] disabled:cursor-not-allowed disabled:opacity-40 lg:min-h-[36px]"
+            className="inline-flex min-h-[44px] min-w-[44px] shrink-0 cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-lg border border-[#D5DDE8] bg-white px-2.5 text-xs font-medium text-[#18181B] transition-colors hover:bg-[#F8FAFC] disabled:cursor-not-allowed disabled:opacity-40 lg:min-h-[34px]"
           >
-            <Maximize2 className="h-3.5 w-3.5 text-[#52525B]" />
+            <Maximize2 className="h-3.5 w-3.5 shrink-0 text-[#52525B]" />
             <span>Vừa khung</span>
           </button>
+        </div>
+
+        <div className="flex w-full items-center justify-between gap-1 sm:w-auto sm:justify-end">
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={handleZoomOut}
+              disabled={!activePhoto || zoom <= MIN_ZOOM}
+              aria-label="Thu nhỏ ảnh"
+              title="Thu nhỏ (-)"
+              className="inline-flex min-h-[44px] min-w-[44px] cursor-pointer items-center justify-center rounded-lg border border-[#D5DDE8] bg-white text-[#18181B] transition-colors hover:bg-[#F8FAFC] disabled:cursor-not-allowed disabled:opacity-40 lg:min-h-[34px] lg:min-w-[34px]"
+            >
+              <ZoomOut className="h-4 w-4" />
+            </button>
+
+            <span className="font-sans tabular-nums min-w-[2.5rem] text-center text-xs font-medium text-[#18181B]">
+              {zoomPct}%
+            </span>
+
+            <button
+              type="button"
+              onClick={handleZoomIn}
+              disabled={!activePhoto || zoom >= MAX_ZOOM}
+              aria-label="Phóng to ảnh"
+              title="Phóng to (+)"
+              className="inline-flex min-h-[44px] min-w-[44px] cursor-pointer items-center justify-center rounded-lg border border-[#D5DDE8] bg-white text-[#18181B] transition-colors hover:bg-[#F8FAFC] disabled:cursor-not-allowed disabled:opacity-40 lg:min-h-[34px] lg:min-w-[34px]"
+            >
+              <ZoomIn className="h-4 w-4" />
+            </button>
+          </div>
 
           <div
             aria-hidden="true"
-            className="mx-0.5 hidden h-5 w-px bg-[#E4E3DD] sm:block"
+            className="mx-0.5 hidden h-5 w-px bg-[#D5DDE8] xl:block"
           />
 
-          <button
-            type="button"
-            onClick={() => handleRotate(-90)}
-            disabled={!activePhoto}
-            aria-label="Xoay trái 90 độ"
-            title="Xoay trái 90°"
-            className="inline-flex min-h-[44px] min-w-[44px] cursor-pointer items-center justify-center rounded-lg border border-[#E4E3DD] bg-white text-[#18181B] transition-colors hover:bg-[#F8F7F4] disabled:cursor-not-allowed disabled:opacity-40 lg:min-h-[36px] lg:min-w-[36px]"
-          >
-            <RotateCcw className="h-4 w-4" />
-          </button>
-
-          <button
-            type="button"
-            onClick={() => handleRotate(90)}
-            disabled={!activePhoto}
-            aria-label={`Xoay phải 90 độ (hiện tại ${normalizedDisplayAngle} độ)`}
-            title="Xoay phải 90° (R)"
-            className="inline-flex min-h-[44px] cursor-pointer items-center gap-1 rounded-lg border border-[#E4E3DD] bg-white px-2.5 text-xs font-medium text-[#18181B] transition-colors hover:bg-[#F8F7F4] disabled:cursor-not-allowed disabled:opacity-40 lg:min-h-[36px]"
-          >
-            <RotateCw className="h-3.5 w-3.5" />
-            <span className="tabular-nums font-mono hidden sm:inline">
-              {normalizedDisplayAngle}°
-            </span>
-          </button>
-
-          {activePhoto && (
-            <a
-              href={activePhoto.url}
-              target="_blank"
-              rel="noopener noreferrer"
-              aria-label="Mở ảnh gốc trong tab mới"
-              title="Mở ảnh gốc trong tab mới"
-              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg border border-[#E4E3DD] bg-white text-[#1D4ED8] transition-colors hover:bg-[#EFF6FF] lg:min-h-[36px] lg:min-w-[36px]"
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => handleRotate(-90)}
+              disabled={!activePhoto}
+              aria-label="Xoay trái 90 độ"
+              title="Xoay trái 90°"
+              className="inline-flex min-h-[44px] min-w-[44px] cursor-pointer items-center justify-center rounded-lg border border-[#D5DDE8] bg-white text-[#18181B] transition-colors hover:bg-[#F8FAFC] disabled:cursor-not-allowed disabled:opacity-40 lg:min-h-[34px] lg:min-w-[34px]"
             >
-              <ExternalLink className="h-4 w-4" />
-            </a>
-          )}
+              <RotateCcw className="h-4 w-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => handleRotate(90)}
+              disabled={!activePhoto}
+              aria-label={`Xoay phải 90 độ (hiện tại ${normalizedDisplayAngle} độ)`}
+              title="Xoay phải 90° (R)"
+              className="inline-flex min-h-[44px] min-w-[44px] cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-lg border border-[#D5DDE8] bg-white px-2 text-xs font-medium text-[#18181B] transition-colors hover:bg-[#F8FAFC] disabled:cursor-not-allowed disabled:opacity-40 lg:min-h-[34px] lg:min-w-[34px]"
+            >
+              <RotateCw className="h-3.5 w-3.5 shrink-0" />
+              <span className="font-sans tabular-nums hidden sm:inline">
+                {normalizedDisplayAngle}°
+              </span>
+            </button>
+
+            {activePhoto && (
+              <a
+                href={activePhoto.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label="Mở ảnh gốc trong tab mới"
+                title="Mở ảnh gốc trong tab mới"
+                className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg border border-[#D5DDE8] bg-white text-[#1D4ED8] transition-colors hover:bg-[#EFF6FF] lg:min-h-[34px] lg:min-w-[34px]"
+              >
+                <ExternalLink className="h-4 w-4" />
+              </a>
+            )}
+          </div>
         </div>
       </div>
 
-      {/* Pan & Zoom Viewport */}
-      <div className="relative flex-1 min-h-[240px] overflow-hidden bg-[#F8F7F4]">
+      {/* Pan & Zoom Viewport (Cool studio stage so scanned paper pops crisply) */}
+      <div className="relative min-h-[240px] flex-1 overflow-hidden bg-[#DCE3EE]">
         {loading ? (
           <div className="flex h-full min-h-[240px] flex-col items-center justify-center gap-2 px-6 text-center">
             <Loader2 className="h-6 w-6 animate-spin text-[#1D4ED8]" />
@@ -410,7 +416,7 @@ export function EssayImageCanvas({
               <button
                 type="button"
                 onClick={handleRetryImage}
-                className="inline-flex min-h-[44px] cursor-pointer items-center rounded-lg border border-[#E4E3DD] bg-white px-3.5 py-2 text-xs font-medium text-[#18181B] hover:bg-[#F2F0EA]"
+                className="inline-flex min-h-[44px] cursor-pointer items-center rounded-lg border border-[#D5DDE8] bg-white px-3.5 py-2 text-xs font-medium text-[#18181B] hover:bg-[#F1F5F9]"
               >
                 Thử tải lại ảnh
               </button>
@@ -467,7 +473,7 @@ export function EssayImageCanvas({
                 transform: `translate3d(${pan.x}px, ${pan.y}px, 0) scale(${zoom}) rotate(${activeRotation}deg)`,
                 transformOrigin: "center center",
               }}
-              className={`max-h-full max-w-full rounded border border-[#E4E3DD] bg-white object-contain shadow-sm ${
+              className={`max-h-full max-w-full rounded border border-[#D5DDE8] bg-white object-contain shadow-sm ${
                 isDragging ? "" : "transition-transform duration-150 ease-out"
               }`}
             />
@@ -477,11 +483,11 @@ export function EssayImageCanvas({
 
       {/* Filmstrip 1..N + Keyboard Hint */}
       {photos.length > 0 && (
-        <div className="border-t border-[#E4E3DD] bg-[#F2F0EA] px-3 py-2">
+        <div className="border-t border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2">
           <div
             role="list"
             aria-label="Danh sách trang ảnh bài làm"
-            className="flex items-center gap-2 overflow-x-auto pb-1"
+            className="flex flex-wrap items-center gap-2"
           >
             {photos.map((photo, index) => {
               const isCurrent = index === safeIndex;
@@ -496,7 +502,7 @@ export function EssayImageCanvas({
                   className={`relative h-12 w-12 shrink-0 cursor-pointer overflow-hidden rounded-lg border bg-white transition-colors ${
                     isCurrent
                       ? "border-[#1D4ED8] ring-2 ring-[#1D4ED8]/30"
-                      : "border-[#E4E3DD] hover:border-[#52525B]"
+                      : "border-[#D5DDE8] hover:border-[#52525B]"
                   }`}
                 >
                   {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -510,10 +516,10 @@ export function EssayImageCanvas({
                     className="h-full w-full object-cover"
                   />
                   <span
-                    className={`tabular-nums font-mono absolute bottom-0.5 right-0.5 rounded px-1 py-0.5 text-[10px] font-semibold leading-none ${
+                    className={`font-sans tabular-nums absolute bottom-0.5 right-0.5 rounded px-1 py-0.5 text-xs font-semibold leading-none ${
                       isCurrent
                         ? "bg-[#1D4ED8] text-white"
-                        : "bg-[#18181B]/80 text-white"
+                        : "bg-[#1E293B] text-white"
                     }`}
                   >
                     {index + 1}
@@ -523,8 +529,8 @@ export function EssayImageCanvas({
             })}
           </div>
 
-          <p className="mt-1 hidden text-[11px] text-[#52525B] sm:block">
-            Kéo ảnh để di chuyển · Phím tắt: ←/→ chuyển trang · R xoay 90° · +/- thu phóng · 0 vừa khung
+          <p className="mt-1 hidden text-xs text-[#52525B] sm:block">
+            Kéo ảnh để di chuyển · Phím tắt: ←/→ đổi trang · R xoay · +/- thu phóng · 0 vừa khung
           </p>
         </div>
       )}

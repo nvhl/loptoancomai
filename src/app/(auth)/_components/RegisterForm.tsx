@@ -75,14 +75,14 @@ export function RegisterForm({
   return (
     <form onSubmit={handleSubmit} className="space-y-4">
       {initialJoinCode ? (
-        <div className="flex items-start gap-2.5 rounded-xl border border-blue-200 bg-blue-50/70 px-3.5 py-2.5 text-xs text-slate-700">
+        <div className="flex items-start gap-2.5 rounded-xl border border-[#BFDBFE] bg-[#EFF6FF] px-3.5 py-2.5 text-xs text-[#18181B]">
           <KeyRound
-            className="mt-0.5 h-4 w-4 shrink-0 text-blue-600"
+            className="mt-0.5 h-4 w-4 shrink-0 text-[#1D4ED8]"
             aria-hidden="true"
           />
           <span>
             Mã lớp đã chọn:{" "}
-            <strong className="font-mono text-blue-800">
+            <strong className="font-mono text-[#1D4ED8]">
               {initialJoinCode}
             </strong>{" "}
             — Sẽ tự động điền sẵn sau khi tạo tài khoản.
@@ -93,7 +93,7 @@ export function RegisterForm({
       {error ? (
         <div
           role="alert"
-          className="flex items-start gap-2.5 rounded-xl border border-red-200 bg-red-50 px-3.5 py-3 text-sm text-red-700"
+          className="flex items-start gap-2.5 rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-3.5 py-3 text-sm text-[#B91C1C]"
         >
           <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
           <span>{error}</span>
@@ -103,12 +103,12 @@ export function RegisterForm({
       <div>
         <label
           htmlFor="register-fullname"
-          className="mb-1.5 block text-sm font-medium text-slate-700"
+          className="mb-1.5 block text-sm font-medium text-[#18181B]"
         >
-          Họ và tên <span className="text-red-500">*</span>
+          Họ và tên <span className="text-[#B91C1C]">*</span>
         </label>
         <div className="relative">
-          <User className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+          <User className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#52525B]" />
           <input
             id="register-fullname"
             name="fullName"
@@ -119,7 +119,7 @@ export function RegisterForm({
             value={fullName}
             onChange={(e) => setFullName(e.target.value)}
             placeholder="Nguyễn Văn An"
-            className="min-h-[44px] w-full rounded-xl border border-slate-300 bg-white py-2.5 pl-9 pr-3.5 text-sm text-slate-900 placeholder:text-slate-500 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+            className="min-h-[44px] w-full rounded-xl border border-[#C2CDD9] bg-white py-2.5 pl-9 pr-3.5 text-sm text-[#0F172A] placeholder:text-[#52525B]/80 hover:border-[#94A3B8] focus:border-[#1D4ED8] focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/15"
           />
         </div>
       </div>
@@ -127,13 +127,13 @@ export function RegisterForm({
       <div>
         <label
           htmlFor="register-phone"
-          className="mb-1.5 block text-sm font-medium text-slate-700"
+          className="mb-1.5 block text-sm font-medium text-[#18181B]"
         >
           Số điện thoại phụ huynh (đăng nhập &amp; Zalo){" "}
-          <span className="text-red-500">*</span>
+          <span className="text-[#B91C1C]">*</span>
         </label>
         <div className="relative">
-          <Phone className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+          <Phone className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#52525B]" />
           <input
             id="register-phone"
             name="phone"
@@ -143,10 +143,10 @@ export function RegisterForm({
             value={phone}
             onChange={(e) => setPhone(e.target.value)}
             placeholder="0912 345 678"
-            className="min-h-[44px] w-full rounded-xl border border-slate-300 bg-white py-2.5 pl-9 pr-3.5 text-sm text-slate-900 placeholder:text-slate-500 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+            className="min-h-[44px] w-full rounded-xl border border-[#C2CDD9] bg-white py-2.5 pl-9 pr-3.5 text-sm text-[#0F172A] tabular-nums placeholder:text-[#52525B]/80 hover:border-[#94A3B8] focus:border-[#1D4ED8] focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/15"
           />
         </div>
-        <p className="mt-1 text-xs text-slate-500">
+        <p className="mt-1 text-xs text-[#52525B]">
           Dùng chung SĐT phụ huynh nếu học sinh chưa có điện thoại riêng để nhận
           báo vắng và phiếu điểm Zalo.
         </p>
@@ -155,7 +155,7 @@ export function RegisterForm({
       <div>
         <label
           htmlFor="register-grade"
-          className="mb-1.5 block text-sm font-medium text-slate-700"
+          className="mb-1.5 block text-sm font-medium text-[#18181B]"
         >
           Lớp / Trường{" "}
           <span className="text-xs font-normal text-[#52525B]">
@@ -163,7 +163,7 @@ export function RegisterForm({
           </span>
         </label>
         <div className="relative">
-          <BookOpen className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+          <BookOpen className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#52525B]" />
           <input
             id="register-grade"
             name="schoolGrade"
@@ -171,7 +171,7 @@ export function RegisterForm({
             value={schoolGrade}
             onChange={(e) => setSchoolGrade(e.target.value)}
             placeholder="VD: 12A1 - THPT Chu Văn An"
-            className="min-h-[44px] w-full rounded-xl border border-slate-300 bg-white py-2.5 pl-9 pr-3.5 text-sm text-slate-900 placeholder:text-slate-500 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+            className="min-h-[44px] w-full rounded-xl border border-[#C2CDD9] bg-white py-2.5 pl-9 pr-3.5 text-sm text-[#0F172A] placeholder:text-[#52525B]/80 hover:border-[#94A3B8] focus:border-[#1D4ED8] focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/15"
           />
         </div>
       </div>
@@ -179,9 +179,9 @@ export function RegisterForm({
       <div>
         <label
           htmlFor="register-password"
-          className="mb-1.5 block text-sm font-medium text-slate-700"
+          className="mb-1.5 block text-sm font-medium text-[#18181B]"
         >
-          Mật khẩu <span className="text-red-500">*</span>
+          Mật khẩu <span className="text-[#B91C1C]">*</span>
         </label>
         <PasswordInput
           id="register-password"
@@ -199,7 +199,7 @@ export function RegisterForm({
       <button
         type="submit"
         disabled={loading}
-        className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
+        className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-[#1D4ED8] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#1E40AF] disabled:cursor-not-allowed disabled:opacity-60"
       >
         {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
         <span>{loading ? "Đang tạo tài khoản..." : "Đăng ký tài khoản"}</span>

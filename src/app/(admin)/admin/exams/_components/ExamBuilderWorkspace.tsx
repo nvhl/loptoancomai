@@ -24,6 +24,7 @@ import {
   Upload,
 } from "lucide-react";
 import { AnswerGridEditor } from "@/app/(admin)/admin/exams/_components/AnswerGridEditor";
+import { Select } from "@/components/ui/Select";
 import { ClassOverridesPanel } from "@/app/(admin)/admin/exams/_components/ClassOverridesPanel";
 import { RegexAnswerPasteModal } from "@/app/(admin)/admin/exams/_components/RegexAnswerPasteModal";
 import {
@@ -988,16 +989,16 @@ export function ExamBuilderWorkspace({
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2 text-sm text-[#52525B]">
+        <div className="flex min-w-0 items-center gap-2 text-sm text-[#52525B]">
           <Link
             href="/admin/exams"
-            className="inline-flex min-h-[44px] sm:min-h-[36px] items-center gap-1.5 font-medium text-[#1D4ED8] hover:text-[#1E40AF]"
+            className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 whitespace-nowrap font-medium text-[#1D4ED8] hover:text-[#1E40AF] sm:min-h-[36px]"
           >
-            <ArrowLeft className="h-4 w-4" />
+            <ArrowLeft className="h-4 w-4 shrink-0" />
             <span>Ngân hàng đề</span>
           </Link>
-          <span aria-hidden="true">/</span>
-          <span className="truncate font-medium text-[#18181B]">
+          <span aria-hidden="true" className="shrink-0">/</span>
+          <span className="min-w-0 truncate font-medium text-[#18181B]">
             {mode === "create"
               ? "Tạo đề thi mới"
               : savedExam?.title ?? "Chỉnh sửa đề thi"}
@@ -1011,7 +1012,7 @@ export function ExamBuilderWorkspace({
               className={`inline-flex min-h-[44px] sm:min-h-[36px] items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors duration-150 ${
                 savedExam.waitingEssayCount > 0
                   ? "border-[#BFDBFE] bg-[#EFF6FF] text-[#1D4ED8] hover:bg-[#DBEAFE]"
-                  : "border-[#E4E3DD] bg-white text-[#18181B] hover:bg-[#F2F0EA]"
+                  : "border-[#D5DDE8] bg-white text-[#18181B] hover:bg-[#F1F5F9]"
               }`}
             >
               <ClipboardCheck
@@ -1026,7 +1027,7 @@ export function ExamBuilderWorkspace({
               </span>
               {savedExam.waitingEssayCount > 0 && (
                 <span
-                  className={`tabular-nums rounded border px-1.5 py-0.5 text-[11px] font-semibold ${BADGE_CLASSES.pending}`}
+                  className={`font-sans tabular-nums rounded border px-1.5 py-0.5 text-xs font-semibold ${BADGE_CLASSES.pending}`}
                 >
                   {savedExam.waitingEssayCount} chờ
                 </span>
@@ -1099,31 +1100,32 @@ export function ExamBuilderWorkspace({
         </div>
       )}
 
-      <div className="grid gap-6 lg:grid-cols-[minmax(320px,5fr)_minmax(420px,7fr)]">
+      <div className="grid min-w-0 gap-6 xl:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
         {/* Left Column: Original Exam PDF/Image + Solution PDF + YouTube */}
-        <div className="space-y-4 lg:sticky lg:top-20 lg:self-start">
+        <div className="min-w-0 space-y-4 xl:sticky xl:top-20 xl:self-start">
           <section
             aria-label="Tệp đề thi gốc"
-            className="space-y-3 rounded-xl border border-[#E4E3DD] bg-white p-4"
+            className="wdh-card overflow-hidden"
           >
-            <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="wdh-panel-head flex flex-wrap items-center justify-between gap-2 px-4 py-3">
               <div>
-                <h2 className="text-sm font-semibold text-[#18181B]">
+                <h2 className="text-sm font-bold text-[#0F172A]">
                   1. Đề thi gốc (PDF hoặc ảnh){" "}
                   <span className="text-[#B91C1C]">*</span>
                 </h2>
-                <p className="text-xs text-[#52525B]">
+                <p className="mt-0.5 text-xs text-[#475569]">
                   Giữ nguyên công thức Toán/Lý/Hóa/Sinh; lưu riêng tư trên R2 (tối đa 25MB).
                 </p>
               </div>
               {examPdfKey && (
                 <span
-                  className={`rounded border px-2 py-0.5 text-[11px] font-medium ${BADGE_CLASSES.active}`}
+                  className={`rounded-md border px-2 py-0.5 text-xs font-semibold ${BADGE_CLASSES.active}`}
                 >
                   Đã sẵn sàng
                 </span>
               )}
             </div>
+            <div className="space-y-3 p-4">
 
             <div>
               <label
@@ -1186,7 +1188,7 @@ export function ExamBuilderWorkspace({
                   </a>
                 </div>
 
-                <div className="h-[460px] overflow-hidden rounded-lg border border-[#E4E3DD] bg-[#F2F0EA]/60 lg:h-[560px]">
+                <div className="h-[340px] overflow-hidden rounded-lg border border-[#D5DDE8] bg-[#F1F5F9]/60 lg:h-[420px]">
                   {examPreviewIsImage ? (
                     // eslint-disable-next-line @next/next/no-img-element
                     <img
@@ -1204,9 +1206,9 @@ export function ExamBuilderWorkspace({
                 </div>
               </div>
             ) : (
-              <div className="flex h-64 flex-col items-center justify-center rounded-lg border border-[#E4E3DD] bg-[#F8F7F4] px-4 text-center">
-                <FileText className="h-8 w-8 text-[#52525B]" />
-                <p className="mt-2.5 text-sm font-medium text-[#18181B]">
+              <div className="flex min-h-[168px] flex-col items-center justify-center rounded-lg border border-dashed border-[#D5DDE8] bg-[#F8FAFC] px-4 py-8 text-center">
+                <FileText className="h-7 w-7 text-[#52525B]" />
+                <p className="mt-2 text-sm font-medium text-[#18181B]">
                   {examPdfKey
                     ? "Đã gắn tệp đề trên R2 (không tạo được URL xem trước cục bộ)."
                     : "Chưa có đề thi gốc."}
@@ -1216,22 +1218,24 @@ export function ExamBuilderWorkspace({
                 </p>
               </div>
             )}
+            </div>
           </section>
 
           <section
             aria-label="Tài liệu và video lời giải"
-            className="space-y-3.5 rounded-xl border border-[#E4E3DD] bg-white p-4"
+            className="wdh-card overflow-hidden"
           >
-            <div>
-              <h2 className="text-sm font-semibold text-[#18181B]">
-                2. Lời giải chi tiết & Video chữa đề (tùy chọn)
+            <div className="wdh-panel-head px-4 py-3">
+              <h2 className="text-sm font-bold text-[#0F172A]">
+                2. Lời giải chi tiết &amp; Video chữa đề (tùy chọn)
               </h2>
-              <p className="text-xs text-[#52525B]">
+              <p className="mt-0.5 text-xs text-[#475569]">
                 Tự động khóa an toàn và chỉ mở cho học sinh đúng theo quy tắc công bố đáp án.
               </p>
             </div>
+            <div className="space-y-3.5 p-4">
 
-            <div className="space-y-2 border-t border-[#E4E3DD] pt-3">
+            <div className="space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <label
                   htmlFor="solution-pdf-file"
@@ -1253,7 +1257,7 @@ export function ExamBuilderWorkspace({
 
               <label
                 htmlFor="solution-pdf-file"
-                className="inline-flex min-h-[44px] w-full cursor-pointer items-center justify-center gap-2 rounded-lg border border-[#E4E3DD] bg-[#F8F7F4] px-3 py-2 text-xs font-medium text-[#18181B] transition-colors duration-150 hover:bg-[#F2F0EA]"
+                className="inline-flex min-h-[44px] w-full cursor-pointer items-center justify-center gap-2 rounded-lg border border-[#D5DDE8] bg-[#F8FAFC] px-3 py-2 text-xs font-medium text-[#18181B] transition-colors duration-150 hover:bg-[#F1F5F9]"
               >
                 {uploadingSolutionPdf ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin text-[#1D4ED8]" />
@@ -1294,7 +1298,7 @@ export function ExamBuilderWorkspace({
               )}
 
               {solutionPreviewSrc && (
-                <div className="space-y-2 rounded-lg border border-[#E4E3DD] bg-[#F8F7F4] p-2.5">
+                <div className="space-y-2 rounded-lg border border-[#D5DDE8] bg-[#F8FAFC] p-2.5">
                   <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                     <span className="truncate font-medium text-[#18181B]">
                       {localSolutionName ?? "Tài liệu lời giải đã gắn"}
@@ -1320,7 +1324,7 @@ export function ExamBuilderWorkspace({
                   </div>
 
                   {showSolutionPreview && (
-                    <div className="h-64 overflow-hidden rounded border border-[#E4E3DD] bg-white">
+                    <div className="h-64 overflow-hidden rounded border border-[#D5DDE8] bg-white">
                       {solutionPreviewIsImage ? (
                         // eslint-disable-next-line @next/next/no-img-element
                         <img
@@ -1341,7 +1345,7 @@ export function ExamBuilderWorkspace({
               )}
             </div>
 
-            <div className="space-y-2 border-t border-[#E4E3DD] pt-3">
+            <div className="space-y-2 border-t border-[#D5DDE8] pt-3">
               <label
                 htmlFor="solution-youtube-url"
                 className="flex items-center gap-1.5 text-xs font-medium text-[#18181B]"
@@ -1355,8 +1359,8 @@ export function ExamBuilderWorkspace({
                 type="url"
                 value={solutionYoutubeUrl}
                 onChange={(e) => setSolutionYoutubeUrl(e.target.value)}
-                placeholder="https://www.youtube.com/watch?v=... hoặc https://youtu.be/..."
-                className="w-full min-h-[44px] rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm text-[#18181B] placeholder:text-[#52525B]"
+                placeholder="VD: https://youtu.be/..."
+                className="w-full min-h-[44px] sm:min-h-[40px] rounded-lg border border-[#D5DDE8] bg-white px-3 py-2 text-sm text-[#18181B] placeholder:text-[#52525B]"
               />
               {solutionYoutubeUrl.trim() !== "" && !youtubeEmbedPreview && (
                 <p className="text-xs text-[#B45309]">
@@ -1364,7 +1368,7 @@ export function ExamBuilderWorkspace({
                 </p>
               )}
               {youtubeEmbedPreview && (
-                <div className="aspect-video overflow-hidden rounded-lg border border-[#E4E3DD] bg-black">
+                <div className="aspect-video overflow-hidden rounded-lg border border-[#D5DDE8] bg-black">
                   <iframe
                     src={youtubeEmbedPreview}
                     title="Xem trước video chữa đề YouTube"
@@ -1375,11 +1379,12 @@ export function ExamBuilderWorkspace({
                 </div>
               )}
             </div>
+            </div>
           </section>
         </div>
 
         {/* Right Column: Config, Rules, Answer Grid & Class Overrides */}
-        <div className="space-y-5">
+        <div className="min-w-0 space-y-5">
           <form
             id="exam-builder-form"
             noValidate
@@ -1389,11 +1394,14 @@ export function ExamBuilderWorkspace({
           {/* Basic Info & Curriculum Binding */}
           <section
             aria-label="Thông tin chung và gắn khóa học"
-            className="space-y-4 rounded-xl border border-[#E4E3DD] bg-white p-5"
+            className="wdh-card overflow-hidden"
           >
-            <h2 className="text-base font-semibold tracking-[-0.01em] text-[#18181B]">
-              Thông tin đề thi & Phạm vi học liệu
-            </h2>
+            <div className="wdh-panel-head">
+              <h2 className="text-base font-bold tracking-[-0.01em] text-[#0F172A]">
+                Thông tin đề thi &amp; Phạm vi học liệu
+              </h2>
+            </div>
+            <div className="space-y-4 p-5">
 
             <div>
               <label
@@ -1410,20 +1418,20 @@ export function ExamBuilderWorkspace({
                 maxLength={200}
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
-                placeholder="Ví dụ: Đề thi thử THPT QG 2026 - Lần 1 (Toán 12)"
-                className="mt-1.5 w-full min-h-[44px] rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm text-[#18181B] placeholder:text-[#52525B]"
+                placeholder="VD: Đề thi thử THPT QG 2026"
+                className="mt-1.5 w-full min-h-[44px] sm:min-h-[40px] rounded-lg border border-[#D5DDE8] bg-white px-3 py-2 text-sm text-[#18181B] placeholder:text-[#52525B]"
               />
             </div>
 
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div>
+            <div className="grid min-w-0 gap-4">
+              <div className="min-w-0">
                 <label
                   htmlFor="exam-course"
                   className="block text-sm font-medium text-[#18181B]"
                 >
                   Gắn vào Khóa học
                 </label>
-                <select
+                <Select
                   id="exam-course"
                   value={courseId}
                   onChange={(e) => {
@@ -1441,7 +1449,7 @@ export function ExamBuilderWorkspace({
                     setCourseId(nextCourseId);
                     setLessonId("");
                   }}
-                  className="mt-1.5 w-full min-h-[44px] rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm text-[#18181B]"
+                  className="mt-1.5 w-full min-h-[44px] sm:min-h-[40px] rounded-lg border border-[#D5DDE8] bg-white px-3 py-2 text-sm text-[#18181B]"
                 >
                   <option value="">Độc lập (không gắn khóa học)</option>
                   {coursePicker.map((course) => (
@@ -1449,7 +1457,7 @@ export function ExamBuilderWorkspace({
                       {course.title}
                     </option>
                   ))}
-                </select>
+                </Select>
                 {mode === "edit" &&
                   savedExam &&
                   savedExam.classOverrides.length > 0 &&
@@ -1461,19 +1469,19 @@ export function ExamBuilderWorkspace({
                   )}
               </div>
 
-              <div>
+              <div className="min-w-0">
                 <label
                   htmlFor="exam-lesson"
                   className="block text-sm font-medium text-[#18181B]"
                 >
                   Gắn vào Bài học (tùy chọn)
                 </label>
-                <select
+                <Select
                   id="exam-lesson"
                   value={lessonId}
                   disabled={!courseId}
                   onChange={(e) => setLessonId(e.target.value)}
-                  className="mt-1.5 w-full min-h-[44px] rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm text-[#18181B] disabled:bg-[#F8F7F4] disabled:text-[#52525B]"
+                  className="mt-1.5 w-full min-h-[44px] sm:min-h-[40px] rounded-lg border border-[#D5DDE8] bg-white px-3 py-2 text-sm text-[#18181B]"
                 >
                   <option value="">
                     {courseId
@@ -1485,7 +1493,7 @@ export function ExamBuilderWorkspace({
                       {item.groupLabel} — {item.label}
                     </option>
                   ))}
-                </select>
+                </Select>
               </div>
             </div>
 
@@ -1498,17 +1506,17 @@ export function ExamBuilderWorkspace({
               </div>
             )}
 
-            <div className="space-y-1 border-t border-[#E4E3DD] pt-3">
+            <div className="space-y-1.5 border-t border-[#E2E8F0] pt-3">
               <label
                 htmlFor="exam-public-trial"
-                className="flex min-h-[44px] cursor-pointer items-center gap-2.5 text-sm text-[#18181B]"
+                className="flex min-h-[44px] cursor-pointer items-start gap-2.5 py-1.5 text-sm text-[#0F172A] sm:min-h-[36px]"
               >
                 <input
                   id="exam-public-trial"
                   type="checkbox"
                   checked={isPublicTrial}
                   onChange={(e) => setIsPublicTrial(e.target.checked)}
-                  className="h-4 w-4 rounded border-[#E4E3DD] accent-[#1D4ED8]"
+                  className="mt-0.5 h-4 w-4 shrink-0 rounded border-[#CBD5E1] accent-[#1D4ED8]"
                 />
                 <span>
                   Đề thi thử Freemium công khai (học sinh chưa ghi danh khóa vẫn làm thử được)
@@ -1517,14 +1525,14 @@ export function ExamBuilderWorkspace({
 
               <label
                 htmlFor="exam-free-preview"
-                className="flex min-h-[44px] cursor-pointer items-center gap-2.5 text-sm text-[#18181B]"
+                className="flex min-h-[44px] cursor-pointer items-start gap-2.5 py-1.5 text-sm text-[#0F172A] sm:min-h-[36px]"
               >
                 <input
                   id="exam-free-preview"
                   type="checkbox"
                   checked={isFreePreview}
                   onChange={(e) => setIsFreePreview(e.target.checked)}
-                  className="h-4 w-4 rounded border-[#E4E3DD] accent-[#1D4ED8]"
+                  className="mt-0.5 h-4 w-4 shrink-0 rounded border-[#CBD5E1] accent-[#1D4ED8]"
                 />
                 <span>
                   Cho phép học thử miễn phí (bỏ qua khóa học phí trong khóa học)
@@ -1533,46 +1541,47 @@ export function ExamBuilderWorkspace({
 
               <label
                 htmlFor="exam-published"
-                className="flex min-h-[44px] cursor-pointer items-center gap-2.5 text-sm font-medium text-[#18181B]"
+                className="flex min-h-[44px] cursor-pointer items-start gap-2.5 py-1.5 text-sm font-medium text-[#0F172A] sm:min-h-[36px]"
               >
                 <input
                   id="exam-published"
                   type="checkbox"
                   checked={isPublished}
                   onChange={(e) => setIsPublished(e.target.checked)}
-                  className="h-4 w-4 rounded border-[#E4E3DD] accent-[#1D4ED8]"
+                  className="mt-0.5 h-4 w-4 shrink-0 rounded border-[#CBD5E1] accent-[#1D4ED8]"
                 />
                 <span>Phát hành đề thi (hiển thị cho học sinh)</span>
               </label>
+            </div>
             </div>
           </section>
 
           {/* Timing, Anti-Cheat, Scoring & Reveal Rules */}
           <section
             aria-label="Chế độ thi, thời gian và quy tắc mở lời giải"
-            className="space-y-4 rounded-xl border border-[#E4E3DD] bg-white p-5"
+            className="space-y-4 rounded-xl border border-[#D5DDE8] bg-white shadow-[0_1px_2px_rgba(15,23,42,0.05)] p-5"
           >
             <h2 className="text-base font-semibold tracking-[-0.01em] text-[#18181B]">
               Thời gian, Chống gian lận & Quy tắc mở lời giải
             </h2>
 
-            <div className="grid gap-4 sm:grid-cols-3">
-              <div>
+            <div className="grid min-w-0 items-end gap-4 sm:grid-cols-[minmax(165px,1.4fr)_1fr_1fr]">
+              <div className="min-w-0">
                 <label
                   htmlFor="exam-mode"
                   className="block text-sm font-medium text-[#18181B]"
                 >
                   Chế độ làm bài
                 </label>
-                <select
+                <Select
                   id="exam-mode"
                   value={examMode}
                   onChange={(e) => setExamMode(e.target.value as ExamMode)}
-                  className="mt-1.5 w-full min-h-[44px] rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm text-[#18181B]"
+                  className="mt-1.5 w-full min-h-[44px] sm:min-h-[40px] rounded-lg border border-[#D5DDE8] bg-white px-3 py-2 text-sm text-[#18181B]"
                 >
                   <option value="PRACTICE">Luyện tập</option>
                   <option value="TIMED_EXAM">Kiểm tra có giờ</option>
-                </select>
+                </Select>
               </div>
 
               <div>
@@ -1589,7 +1598,7 @@ export function ExamBuilderWorkspace({
                   max={600}
                   value={durationMinutes}
                   onChange={(e) => setDurationMinutes(e.target.value)}
-                  className="tabular-nums mt-1.5 w-full min-h-[44px] rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm text-[#18181B]"
+                  className="font-sans tabular-nums mt-1.5 w-full min-h-[44px] sm:min-h-[40px] rounded-lg border border-[#D5DDE8] bg-white px-3 py-2 text-sm text-[#18181B]"
                 />
               </div>
 
@@ -1607,12 +1616,12 @@ export function ExamBuilderWorkspace({
                   max={100}
                   value={maxAttempts}
                   onChange={(e) => setMaxAttempts(e.target.value)}
-                  className="tabular-nums mt-1.5 w-full min-h-[44px] rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm text-[#18181B]"
+                  className="font-sans tabular-nums mt-1.5 w-full min-h-[44px] sm:min-h-[40px] rounded-lg border border-[#D5DDE8] bg-white px-3 py-2 text-sm text-[#18181B]"
                 />
               </div>
             </div>
 
-            <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid items-end gap-4 sm:grid-cols-2">
               <div>
                 <label
                   htmlFor="exam-open-at"
@@ -1625,7 +1634,7 @@ export function ExamBuilderWorkspace({
                   type="datetime-local"
                   value={openAtLocal}
                   onChange={(e) => setOpenAtLocal(e.target.value)}
-                  className="tabular-nums mt-1.5 w-full min-h-[44px] rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm text-[#18181B]"
+                  className="font-sans tabular-nums mt-1.5 w-full min-h-[44px] sm:min-h-[40px] rounded-lg border border-[#D5DDE8] bg-white px-3 py-2 text-sm text-[#18181B]"
                 />
               </div>
 
@@ -1641,7 +1650,7 @@ export function ExamBuilderWorkspace({
                   type="datetime-local"
                   value={closeAtLocal}
                   onChange={(e) => setCloseAtLocal(e.target.value)}
-                  className="tabular-nums mt-1.5 w-full min-h-[44px] rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm text-[#18181B]"
+                  className="font-sans tabular-nums mt-1.5 w-full min-h-[44px] sm:min-h-[40px] rounded-lg border border-[#D5DDE8] bg-white px-3 py-2 text-sm text-[#18181B]"
                 />
               </div>
             </div>
@@ -1650,7 +1659,7 @@ export function ExamBuilderWorkspace({
               className={`rounded-lg border p-3.5 transition-colors duration-150 ${
                 hasPart4
                   ? "border-[#BFDBFE] bg-[#EFF6FF]/60"
-                  : "border-[#E4E3DD] bg-[#F8F7F4]/60"
+                  : "border-[#D5DDE8] bg-[#F8FAFC]/60"
               }`}
             >
               <div className="grid gap-4 sm:grid-cols-2">
@@ -1668,7 +1677,7 @@ export function ExamBuilderWorkspace({
                     max={60}
                     value={essayUploadGraceMinutes}
                     onChange={(e) => setEssayUploadGraceMinutes(e.target.value)}
-                    className="tabular-nums mt-1.5 w-full min-h-[44px] rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm text-[#18181B]"
+                    className="font-sans tabular-nums mt-1.5 w-full min-h-[44px] sm:min-h-[40px] rounded-lg border border-[#D5DDE8] bg-white px-3 py-2 text-sm text-[#18181B]"
                   />
                   <p className="mt-1 text-xs text-[#52525B]">
                     {hasPart4
@@ -1691,7 +1700,7 @@ export function ExamBuilderWorkspace({
                     max={100}
                     value={maxTabSwitches}
                     onChange={(e) => setMaxTabSwitches(e.target.value)}
-                    className="tabular-nums mt-1.5 w-full min-h-[44px] rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm text-[#18181B]"
+                    className="font-sans tabular-nums mt-1.5 w-full min-h-[44px] sm:min-h-[40px] rounded-lg border border-[#D5DDE8] bg-white px-3 py-2 text-sm text-[#18181B]"
                   />
                   <p className="mt-1 text-xs text-[#52525B]">
                     Tự động miễn trừ đếm rời tab khi học sinh mở camera chụp ảnh bài tự luận.
@@ -1709,7 +1718,7 @@ export function ExamBuilderWorkspace({
                     type="checkbox"
                     checked={hardCutoffAtClose}
                     onChange={(e) => setHardCutoffAtClose(e.target.checked)}
-                    className="h-4 w-4 rounded border-[#E4E3DD] accent-[#1D4ED8]"
+                    className="h-4 w-4 rounded border-[#D5DDE8] accent-[#1D4ED8]"
                   />
                   <span>Chặn nộp bài sau giờ đóng đề</span>
                 </label>
@@ -1723,22 +1732,22 @@ export function ExamBuilderWorkspace({
                     type="checkbox"
                     checked={autoSubmitOnMaxTab}
                     onChange={(e) => setAutoSubmitOnMaxTab(e.target.checked)}
-                    className="h-4 w-4 rounded border-[#E4E3DD] accent-[#1D4ED8]"
+                    className="h-4 w-4 rounded border-[#D5DDE8] accent-[#1D4ED8]"
                   />
                   <span>Tự thu bài nếu vượt quá số lần rời tab</span>
                 </label>
               </div>
             </div>
 
-            <div className="grid gap-4 border-t border-[#E4E3DD] pt-4 sm:grid-cols-2">
-              <div>
+            <div className="grid min-w-0 gap-4 border-t border-[#D5DDE8] pt-4">
+              <div className="min-w-0">
                 <label
                   htmlFor="exam-tf-mode"
                   className="block text-sm font-medium text-[#18181B]"
                 >
                   Cách chấm Phần II (Đúng/Sai 4 ý)
                 </label>
-                <select
+                <Select
                   id="exam-tf-mode"
                   value={trueFalseScoringMode}
                   onChange={(e) =>
@@ -1746,24 +1755,24 @@ export function ExamBuilderWorkspace({
                       e.target.value as TrueFalseScoringMode
                     )
                   }
-                  className="mt-1.5 w-full min-h-[44px] rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm text-[#18181B]"
+                  className="mt-1.5 w-full min-h-[44px] sm:min-h-[40px] min-w-0 rounded-lg border border-[#D5DDE8] bg-white px-3 py-2 text-sm text-[#18181B]"
                 >
                   {TF_SCORING_OPTIONS.map((opt) => (
                     <option key={opt.value} value={opt.value}>
                       {opt.label}
                     </option>
                   ))}
-                </select>
+                </Select>
               </div>
 
-              <div>
+              <div className="min-w-0">
                 <label
                   htmlFor="exam-reveal-rule"
                   className="block text-sm font-medium text-[#18181B]"
                 >
-                  Quy tắc mở đáp án & lời giải
+                  Quy tắc mở đáp án &amp; lời giải
                 </label>
-                <select
+                <Select
                   id="exam-reveal-rule"
                   value={solutionRevealRule}
                   onChange={(e) =>
@@ -1771,18 +1780,18 @@ export function ExamBuilderWorkspace({
                       e.target.value as SolutionRevealRule
                     )
                   }
-                  className="mt-1.5 w-full min-h-[44px] rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm text-[#18181B]"
+                  className="mt-1.5 w-full min-h-[44px] sm:min-h-[40px] min-w-0 rounded-lg border border-[#D5DDE8] bg-white px-3 py-2 text-sm text-[#18181B]"
                 >
                   {REVEAL_RULE_OPTIONS.map((opt) => (
                     <option key={opt.value} value={opt.value}>
                       {opt.label}
                     </option>
                   ))}
-                </select>
+                </Select>
               </div>
             </div>
 
-            <p className="rounded-lg border border-[#E4E3DD] bg-[#F8F7F4] px-3.5 py-2 text-xs text-[#52525B]">
+            <p className="rounded-lg border border-[#D5DDE8] bg-[#F8FAFC] px-3.5 py-2 text-xs text-[#52525B]">
               {activeRevealRuleOption.description}
             </p>
 
@@ -1810,7 +1819,7 @@ export function ExamBuilderWorkspace({
                           ? Math.max(0.5, Math.round(totalMaxScore * 8) / 10)
                           : 8
                       }`}
-                      className="tabular-nums mt-1.5 w-full min-h-[44px] rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm text-[#18181B]"
+                      className="font-sans tabular-nums mt-1.5 w-full min-h-[44px] sm:min-h-[40px] rounded-lg border border-[#D5DDE8] bg-white px-3 py-2 text-sm text-[#18181B]"
                     />
                   </div>
                   <p className="tabular-nums text-xs text-[#52525B]">
@@ -1853,7 +1862,7 @@ export function ExamBuilderWorkspace({
           />
 
           {/* Submit Action Bar */}
-          <div className="space-y-3 rounded-xl border border-[#E4E3DD] bg-white px-5 py-4">
+          <div className="space-y-3 rounded-xl border border-[#D5DDE8] bg-white shadow-[0_1px_2px_rgba(15,23,42,0.05)] px-5 py-4">
             {mode === "edit" &&
               savedExam &&
               savedExam.finishedAttemptCount > 0 && (
@@ -1862,7 +1871,7 @@ export function ExamBuilderWorkspace({
                   className={`flex min-h-[44px] cursor-pointer items-start gap-2.5 rounded-lg border px-3 py-2.5 text-xs ${
                     hasObjectiveScoringChanges
                       ? "border-[#FDE68A] bg-[#FFFBEB] text-[#B45309]"
-                      : "border-[#E4E3DD] bg-[#F8F7F4] text-[#18181B]"
+                      : "border-[#D5DDE8] bg-[#F8FAFC] text-[#18181B]"
                   }`}
                 >
                   <input
@@ -1872,7 +1881,7 @@ export function ExamBuilderWorkspace({
                     onChange={(e) =>
                       setRegradeExistingAttempts(e.target.checked)
                     }
-                    className="mt-0.5 h-4 w-4 rounded border-[#E4E3DD] accent-[#1D4ED8]"
+                    className="mt-0.5 h-4 w-4 rounded border-[#D5DDE8] accent-[#1D4ED8]"
                   />
                   <span>
                     <strong>
@@ -1909,7 +1918,7 @@ export function ExamBuilderWorkspace({
               <div className="flex flex-wrap items-center gap-2.5">
                 <Link
                   href="/admin/exams"
-                  className="inline-flex min-h-[44px] items-center rounded-lg border border-[#E4E3DD] bg-white px-4 py-2 text-sm font-medium text-[#18181B] transition-colors duration-150 hover:bg-[#F2F0EA]"
+                  className="inline-flex min-h-[44px] items-center rounded-lg border border-[#D5DDE8] bg-white px-4 py-2 text-sm font-medium text-[#18181B] transition-colors duration-150 hover:bg-[#F1F5F9]"
                 >
                   Quay lại
                 </Link>
@@ -1962,7 +1971,7 @@ export function ExamBuilderWorkspace({
               }}
             />
           ) : (
-            <section className="rounded-xl border border-[#E4E3DD] bg-[#F2F0EA]/60 px-5 py-4 text-xs text-[#52525B]">
+            <section className="rounded-xl border border-[#D5DDE8] bg-[#F1F5F9]/60 px-5 py-4 text-xs text-[#52525B]">
               <p className="font-semibold text-[#18181B]">
                 Lịch mở/đóng riêng theo từng Ca học
               </p>
@@ -1991,7 +2000,7 @@ export function ExamBuilderWorkspace({
 
       {pendingCourseId !== null && savedExam && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#18181B]/45 p-4"
+          className="wdh-modal-backdrop fixed inset-0 z-50 flex items-center justify-center p-4"
           onClick={() => setPendingCourseId(null)}
         >
           <div
@@ -1999,29 +2008,28 @@ export function ExamBuilderWorkspace({
             aria-modal="true"
             aria-labelledby="course-switch-dialog-title"
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md space-y-4 rounded-xl border border-[#E4E3DD] bg-white p-5 shadow-xl"
+            className="wdh-modal-shell w-full max-w-md overflow-hidden"
           >
-            <div className="flex items-start gap-3">
+            <div className="flex items-start gap-3 border-b border-[#E2E8F0] px-5 py-4">
               <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-[#B45309]" />
-              <div className="space-y-1">
-                <h2
-                  id="course-switch-dialog-title"
-                  className="text-base font-semibold text-[#18181B]"
-                >
-                  Xác nhận đổi khóa học
-                </h2>
-                <p className="text-sm text-[#52525B]">
-                  Đề thi này đang có{" "}
-                  <strong>{savedExam.classOverrides.length}</strong> lịch mở/đóng riêng theo ca học. Khi chuyển sang khóa học khác và lưu đề thi, toàn bộ lịch riêng cũ sẽ bị xóa.
-                </p>
-              </div>
+              <h2
+                id="course-switch-dialog-title"
+                className="text-base font-bold text-[#0F172A]"
+              >
+                Xác nhận đổi khóa học
+              </h2>
             </div>
-
-            <div className="flex flex-wrap justify-end gap-2">
+            <div className="px-5 py-4">
+              <p className="text-sm leading-relaxed text-[#475569]">
+                Đề thi này đang có{" "}
+                <strong className="font-semibold text-[#0F172A]">{savedExam.classOverrides.length}</strong> lịch mở/đóng riêng theo ca học. Khi chuyển sang khóa học khác và lưu đề thi, toàn bộ lịch riêng cũ sẽ bị xóa.
+              </p>
+            </div>
+            <div className="flex flex-wrap justify-end gap-2 border-t border-[#E2E8F0] bg-[#F8FAFC] px-5 py-3.5">
               <button
                 type="button"
                 onClick={() => setPendingCourseId(null)}
-                className="inline-flex min-h-[44px] cursor-pointer items-center rounded-lg border border-[#E4E3DD] bg-white px-4 py-2 text-sm font-medium text-[#18181B] hover:bg-[#F2F0EA]"
+                className="inline-flex min-h-[44px] cursor-pointer items-center rounded-lg border border-[#CBD5E1] bg-white px-4 py-2 text-sm font-semibold text-[#334155] hover:bg-[#F1F5F9] sm:min-h-[38px]"
               >
                 Hủy
               </button>
@@ -2032,7 +2040,7 @@ export function ExamBuilderWorkspace({
                   setLessonId("");
                   setPendingCourseId(null);
                 }}
-                className="inline-flex min-h-[44px] cursor-pointer items-center rounded-lg bg-[#B45309] px-4 py-2 text-sm font-medium text-white hover:bg-[#92400E]"
+                className="inline-flex min-h-[44px] cursor-pointer items-center rounded-lg bg-[#B45309] px-4 py-2 text-sm font-semibold text-white shadow-xs hover:bg-[#92400E] sm:min-h-[38px]"
               >
                 Xác nhận đổi khóa học
               </button>

@@ -21,6 +21,7 @@ import {
   createSessionCookieForUser,
   createStudentWithPassword,
   getQaRuntime,
+  loginSuperAdminViaUi,
   loginTenantUserViaUi,
   putObjectInR2Mock,
   readDownloadBuffer,
@@ -1399,6 +1400,278 @@ test.describe("Task 4A: Responsive Viewports, Mobile Tap Targets, Zalo WebView &
       );
     } finally {
       await teacherCtx.close();
+    }
+  });
+
+  test("3. UI Regression Guard: Desktop tuition legend single-row, no duplicate ✓, and Super-Admin mobile >=44px touch targets", async ({
+    browser,
+  }, testInfo) => {
+    test.setTimeout(90_000);
+    if (testInfo.project.name === "zalo-webview") {
+      return;
+    }
+
+    const runtime = getQaRuntime();
+    const tenantA = runtime.seed.tenantA;
+
+    if (testInfo.project.name === "desktop-chrome") {
+      const teacherCtx = await browser.newContext({
+        viewport: { width: 1440, height: 900 },
+      });
+      const teacherPage = await teacherCtx.newPage();
+      try {
+        await loginTenantUserViaUi(teacherPage, {
+          tenantSlug: tenantA.slug,
+          phone: tenantA.teacher.phone,
+          password: tenantA.teacher.password,
+          expectedUrl: /\/admin/,
+        });
+
+        await teacherPage.goto("/admin/tuition", { waitUntil: "networkidle" });
+        await assertNoPageOverflow(teacherPage, "1440x900 /admin/tuition");
+
+        const legendRow = teacherPage
+          .getByText("Chú thích màu thẻ:", { exact: true })
+          .locator("..");
+        await expect(legendRow).toBeVisible();
+
+        const legendTops = await legendRow.evaluate((container) => {
+          const items = Array.from(container.children).filter(
+            (el): el is HTMLElement => el instanceof HTMLElement
+          );
+          return items.map((el) => Math.round(el.getBoundingClientRect().top));
+        });
+        expect(legendTops.length).toBeGreaterThanOrEqual(4);
+        const minTop = Math.min(...legendTops);
+        const maxTop = Math.max(...legendTops);
+        expect(
+          maxTop - minTop,
+          `Tuition legend wrapped onto multiple rows: tops=${JSON.stringify(legendTops)}`
+        ).toBeLessThanOrEqual(4);
+
+        const approveButtons = teacherPage.getByRole("button", {
+          name: "Duyệt",
+          exact: true,
+        });
+        const approveCount = await approveButtons.count();
+        for (let i = 0; i < approveCount; i += 1) {
+          const text = await approveButtons.nth(i).innerText();
+          expect(text).not.toContain("✓");
+        }
+
+        await teacherPage
+          .getByRole("tab", { name: /Tài khoản ngân hàng/i })
+          .click();
+        const bankCard1 = teacherPage
+          .locator("article")
+          .filter({ hasText: "Ưu tiên #1" });
+        const bankCard2 = teacherPage
+          .locator("article")
+          .filter({ hasText: "Ưu tiên #2" });
+        await expect(bankCard1).toBeVisible();
+        await expect(bankCard2).toBeVisible();
+
+        const acct1 = bankCard1.locator("p", {
+          hasText: tenantA.bankAccounts[0].accountNumber,
+        });
+        const acct2 = bankCard2.locator("p", {
+          hasText: tenantA.bankAccounts[1].accountNumber,
+        });
+        await expect(acct1).toBeVisible();
+        await expect(acct2).toBeVisible();
+
+        const [cardBox1, cardBox2, acctBox1, acctBox2] = await Promise.all([
+          bankCard1.boundingBox(),
+          bankCard2.boundingBox(),
+          acct1.boundingBox(),
+          acct2.boundingBox(),
+        ]);
+        expect(cardBox1).not.toBeNull();
+        expect(cardBox2).not.toBeNull();
+        expect(acctBox1).not.toBeNull();
+        expect(acctBox2).not.toBeNull();
+        expect(
+          Math.abs(cardBox1!.y - cardBox2!.y),
+          `Desktop bank cards misaligned vertically: y1=${cardBox1!.y}, y2=${cardBox2!.y}`
+        ).toBeLessThanOrEqual(4);
+        expect(
+          Math.abs(acctBox1!.y - acctBox2!.y),
+          `Desktop bank account number <p> misaligned vertically (VCB vs VietinBank): top1=${acctBox1!.y}, top2=${acctBox2!.y}`
+        ).toBeLessThanOrEqual(4);
+      } finally {
+        await teacherCtx.close();
+      }
+    }
+
+    if (testInfo.project.name === "mobile-iphone") {
+      const mobileTeacherCtx = await browser.newContext({
+        viewport: { width: 375, height: 812 },
+      });
+      const mobileTeacherPage = await mobileTeacherCtx.newPage();
+      try {
+        await loginTenantUserViaUi(mobileTeacherPage, {
+          tenantSlug: tenantA.slug,
+          phone: tenantA.teacher.phone,
+          password: tenantA.teacher.password,
+          expectedUrl: /\/admin/,
+        });
+
+        const mobileAdminTabPaths = [
+          `/admin/courses/${tenantA.course.id}`,
+          "/admin/attendance",
+          "/admin/tuition",
+          "/admin/branding",
+          "/admin/reports",
+        ] as const;
+
+        for (const adminPath of mobileAdminTabPaths) {
+          await mobileTeacherPage.goto(adminPath, { waitUntil: "networkidle" });
+          await assertNoPageOverflow(
+            mobileTeacherPage,
+            `mobile-iphone 375x812 ${adminPath}`
+          );
+          await assertMobileTapTargets(
+            mobileTeacherPage,
+            `mobile-iphone 375x812 ${adminPath}`
+          );
+
+          const tabAudit = await mobileTeacherPage.evaluate(() => {
+            const containers = Array.from(
+              document.querySelectorAll<HTMLElement>(".wdh-tabs")
+            );
+            return containers.map((container) => {
+              const containerRect = container.getBoundingClientRect();
+              const children = Array.from(container.children).filter(
+                (el): el is HTMLElement => el instanceof HTMLElement
+              );
+              const clippedTabs = children
+                .map((tab) => {
+                  const rect = tab.getBoundingClientRect();
+                  return {
+                    label: (tab.innerText || "").trim(),
+                    left: Math.round(rect.left * 10) / 10,
+                    right: Math.round(rect.right * 10) / 10,
+                    height: Math.round(rect.height * 10) / 10,
+                  };
+                })
+                .filter(
+                  (t) =>
+                    t.left < -1 || t.right > window.innerWidth + 1 || t.height < 43.5
+                );
+              return {
+                scrollWidth: Math.ceil(container.scrollWidth),
+                clientWidth: Math.ceil(container.clientWidth),
+                containerRight: Math.round(containerRect.right * 10) / 10,
+                tabCount: children.length,
+                clippedTabs,
+              };
+            });
+          });
+
+          expect(
+            tabAudit.length,
+            `Expected at least one .wdh-tabs container on ${adminPath}`
+          ).toBeGreaterThanOrEqual(1);
+          for (const bar of tabAudit) {
+            expect(
+              bar.scrollWidth,
+              `Horizontal tab scrolling detected on ${adminPath}: ${JSON.stringify(bar)}`
+            ).toBeLessThanOrEqual(bar.clientWidth + 1);
+            expect(
+              bar.clippedTabs,
+              `Clipped or undersized tabs on ${adminPath}: ${JSON.stringify(bar)}`
+            ).toEqual([]);
+          }
+        }
+
+        // Verify mobile AdminSidebarNav switcher opens 7 visible in-viewport links with zero clipping
+        const navToggle = mobileTeacherPage.locator(
+          'button[aria-controls="admin-mobile-nav-panel"]'
+        );
+        await expect(navToggle).toBeVisible();
+        await navToggle.click();
+
+        const navPanel = mobileTeacherPage.locator("#admin-mobile-nav-panel");
+        await expect(navPanel).toBeVisible();
+        const navLinksAudit = await navPanel.evaluate((panel) => {
+          const links = Array.from(panel.querySelectorAll<HTMLAnchorElement>("a[href]"));
+          return links.map((link) => {
+            const rect = link.getBoundingClientRect();
+            return {
+              label: (link.innerText || "").trim(),
+              left: Math.round(rect.left * 10) / 10,
+              right: Math.round(rect.right * 10) / 10,
+              height: Math.round(rect.height * 10) / 10,
+            };
+          });
+        });
+
+        expect(navLinksAudit.length).toBe(7);
+        for (const item of navLinksAudit) {
+          expect(item.left).toBeGreaterThanOrEqual(-1);
+          expect(item.right).toBeLessThanOrEqual(376);
+          expect(item.height).toBeGreaterThanOrEqual(43.5);
+        }
+      } finally {
+        await mobileTeacherCtx.close();
+      }
+    }
+
+    const superCtx = await browser.newContext();
+    const superPage = await superCtx.newPage();
+    try {
+      await loginSuperAdminViaUi(
+        superPage,
+        runtime.seed.superAdmin.phone,
+        runtime.seed.superAdmin.password
+      );
+
+      for (const vp of [
+        { name: "390x844", width: 390, height: 844 },
+        { name: "360x780", width: 360, height: 780 },
+      ]) {
+        await superPage.setViewportSize({ width: vp.width, height: vp.height });
+        await assertNoPageOverflow(
+          superPage,
+          `${testInfo.project.name} ${vp.name} /super-admin`
+        );
+        await assertMobileTapTargets(
+          superPage,
+          `${testInfo.project.name} ${vp.name} /super-admin`
+        );
+
+        const inputViolations = await superPage.evaluate(() => {
+          const inputs = Array.from(
+            document.querySelectorAll<HTMLInputElement>(
+              "input:not([type='hidden']):not([type='checkbox']):not([type='radio'])"
+            )
+          );
+          return inputs
+            .map((el) => {
+              const style = window.getComputedStyle(el);
+              if (style.display === "none" || style.visibility === "hidden") {
+                return null;
+              }
+              const rect = el.getBoundingClientRect();
+              if (rect.width === 0 || rect.height === 0) return null;
+              if (rect.height < 43.5) {
+                return {
+                  id: el.id || el.getAttribute("aria-label") || el.placeholder,
+                  height: Math.round(rect.height * 10) / 10,
+                };
+              }
+              return null;
+            })
+            .filter((item): item is { id: string; height: number } => item !== null);
+        });
+
+        expect(
+          inputViolations,
+          `Super-Admin mobile input height < 44px at ${vp.name}: ${JSON.stringify(inputViolations)}`
+        ).toEqual([]);
+      }
+    } finally {
+      await superCtx.close();
     }
   });
 });

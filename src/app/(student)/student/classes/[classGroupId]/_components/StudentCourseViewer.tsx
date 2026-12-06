@@ -195,7 +195,7 @@ const AVAILABILITY_BADGE_UI: Record<
   },
   CLOSED: {
     label: "Đã đóng",
-    badgeClass: "border-[#E4E3DD] bg-[#F4F4F0] text-[#52525B]",
+    badgeClass: "border-[#D5DDE8] bg-[#F4F4F0] text-[#52525B]",
   },
 };
 
@@ -571,25 +571,25 @@ export function StudentCourseViewer({
           <span>Quay lại lớp học của tôi</span>
         </Link>
 
-        <div className="rounded-xl border border-[#E4E3DD] bg-white px-5 py-4">
-          <h1 className="text-xl font-semibold tracking-[-0.02em] text-[#18181B] sm:text-2xl">
+        <div className="wdh-card px-5 py-4">
+          <h1 className="text-xl font-bold tracking-[-0.025em] text-[#0F172A] sm:text-2xl">
             {curriculum.course.title}
           </h1>
-          <p className="tabular-nums mt-1 text-sm text-[#52525B]">
-            <span>{curriculum.classGroup.name}</span>
+          <p className="tabular-nums mt-1 text-sm text-[#475569]">
+            <span className="font-medium text-[#334155]">{curriculum.classGroup.name}</span>
             {curriculum.course.gradeLevel ? (
               <span> · {curriculum.course.gradeLevel}</span>
             ) : null}
             <span>
               {" · Mã lớp "}
-              <span className="font-mono text-xs text-[#18181B]">
+              <span className="font-mono text-xs font-semibold text-[#0F172A]">
                 {curriculum.classGroup.joinCode}
               </span>
             </span>
             <span> · {totalLessons} bài học</span>
           </p>
           {curriculum.course.description && (
-            <p className="mt-2 max-w-[70ch] text-sm leading-relaxed text-[#52525B]">
+            <p className="mt-2 max-w-[70ch] text-sm leading-relaxed text-[#475569]">
               {curriculum.course.description}
             </p>
           )}
@@ -599,22 +599,22 @@ export function StudentCourseViewer({
               curriculum.classGroup.scheduleText
             );
             return (
-              <div className="mt-4 flex flex-col gap-3 rounded-xl border border-[#E4E3DD] bg-[#F8F7F4] p-3.5 sm:flex-row sm:items-center sm:justify-between">
+              <div className="mt-4 flex flex-col gap-3 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-3.5 sm:flex-row sm:items-center sm:justify-between">
                 <div className="min-w-0 space-y-1.5">
-                  <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[#52525B]">
+                  <div className="flex items-center gap-1.5 text-xs font-semibold text-[#334155]">
                     <CalendarClock className="h-4 w-4 text-[#1D4ED8]" />
                     <span>Thời khóa biểu lớp học</span>
                   </div>
                   {slots.session1 ? (
                     <div className="flex flex-wrap items-center gap-2 text-xs">
-                      <span className="inline-flex items-center gap-1.5 rounded-lg border border-[#BFDBFE] bg-white px-2.5 py-1 font-medium text-[#18181B] tabular-nums">
+                      <span className="inline-flex items-center gap-1.5 rounded-lg border border-[#BFDBFE] bg-white px-2.5 py-1 font-medium text-[#0F172A] tabular-nums">
                         <span className="font-semibold text-[#1D4ED8]">
                           Buổi 1:
                         </span>
                         {slots.session1}
                       </span>
                       {slots.session2 && (
-                        <span className="inline-flex items-center gap-1.5 rounded-lg border border-[#BFDBFE] bg-white px-2.5 py-1 font-medium text-[#18181B] tabular-nums">
+                        <span className="inline-flex items-center gap-1.5 rounded-lg border border-[#BFDBFE] bg-white px-2.5 py-1 font-medium text-[#0F172A] tabular-nums">
                           <span className="font-semibold text-[#1D4ED8]">
                             Buổi 2:
                           </span>
@@ -624,14 +624,14 @@ export function StudentCourseViewer({
                       {slots.extra.map((extraSlot, idx) => (
                         <span
                           key={idx}
-                          className="inline-flex items-center rounded-lg border border-[#E4E3DD] bg-white px-2.5 py-1 font-medium text-[#52525B] tabular-nums"
+                          className="inline-flex items-center rounded-lg border border-[#CBD5E1] bg-white px-2.5 py-1 font-medium text-[#475569] tabular-nums"
                         >
                           {extraSlot}
                         </span>
                       ))}
                     </div>
                   ) : (
-                    <p className="text-xs text-[#52525B]">
+                    <p className="text-xs text-[#475569]">
                       {curriculum.classGroup.scheduleText ||
                         "Liên hệ giáo viên để xem lịch học tuần."}
                     </p>
@@ -644,7 +644,7 @@ export function StudentCourseViewer({
                       href={curriculum.classGroup.zaloGroupUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg bg-[#1D4ED8] px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#1E40AF] sm:min-h-[38px]"
+                      className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg bg-[#1D4ED8] px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#1E40AF] sm:min-h-[36px]"
                     >
                       <MessageCircle className="h-4 w-4" />
                       <span>Nhóm Zalo lớp</span>
@@ -652,9 +652,9 @@ export function StudentCourseViewer({
                   )}
                   <Link
                     href="/lich-hoc"
-                    className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-[#E4E3DD] bg-white px-3.5 py-2 text-xs font-semibold text-[#18181B] transition-colors hover:bg-[#F2F0EA] sm:min-h-[38px]"
+                    className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-[#CBD5E1] bg-white px-3.5 py-2 text-xs font-semibold text-[#0F172A] transition-colors hover:bg-[#F8FAFC] sm:min-h-[36px]"
                   >
-                    <CalendarClock className="h-4 w-4 text-[#52525B]" />
+                    <CalendarClock className="h-4 w-4 text-[#475569]" />
                     <span>Xem TKB tất cả lớp</span>
                   </Link>
                 </div>
@@ -707,7 +707,7 @@ export function StudentCourseViewer({
       </div>
 
       {curriculum.terms.length === 0 || totalLessons === 0 ? (
-        <section className="rounded-xl border border-[#E4E3DD] bg-white px-5 py-10 text-center">
+        <section className="rounded-xl border border-[#D5DDE8] bg-white px-5 py-10 text-center">
           <BookOpen className="mx-auto h-8 w-8 text-[#52525B]" />
           <p className="mt-3 text-sm font-medium text-[#18181B]">
             Khóa học này chưa có bài học nào được mở.
@@ -717,13 +717,13 @@ export function StudentCourseViewer({
           </p>
         </section>
       ) : (
-        <div className="space-y-4 lg:grid lg:grid-cols-[300px_1fr] lg:items-start lg:gap-6 lg:space-y-0">
+        <div className="space-y-4 lg:grid lg:grid-cols-[300px_minmax(0,1fr)] lg:items-start lg:gap-6 lg:space-y-0">
           <div className="lg:hidden">
             <button
               type="button"
               onClick={() => setSyllabusOpen((prev) => !prev)}
               aria-expanded={syllabusOpen}
-              className="flex min-h-[44px] w-full items-center justify-between gap-3 rounded-xl border border-[#E4E3DD] bg-white px-4 py-2.5 text-left text-sm font-medium text-[#18181B]"
+              className="flex min-h-[44px] w-full items-center justify-between gap-3 rounded-xl border border-[#D5DDE8] bg-white px-4 py-2.5 text-left text-sm font-medium text-[#18181B]"
             >
               <span className="min-w-0 truncate">
                 {syllabusOpen
@@ -742,12 +742,12 @@ export function StudentCourseViewer({
             aria-label="Cây học liệu khóa học"
             className={`${
               syllabusOpen ? "block" : "hidden"
-            } rounded-xl border border-[#E4E3DD] bg-[#F2F0EA] p-3 lg:sticky lg:top-20 lg:block`}
+            } wdh-card p-3.5 lg:sticky lg:top-20 lg:block`}
           >
             <div className="space-y-4">
               {curriculum.terms.map((term) => (
                 <div key={term.id} className="space-y-2">
-                  <p className="px-2 text-xs font-semibold text-[#52525B]">
+                  <p className="rounded-md bg-[#F1F5F9] px-2.5 py-1 text-[11px] font-bold uppercase tracking-[0.05em] text-[#475569]">
                     {term.title}
                   </p>
 
@@ -764,7 +764,7 @@ export function StudentCourseViewer({
                               <span>Chương đang khóa</span>
                             </span>
                           ) : chapter.isFreePreview && !curriculum.paywall.unlocked ? (
-                            <span className="inline-flex items-center rounded border border-[#A7F3D0] bg-[#ECFDF5] px-2 py-0.5 text-[11px] font-medium text-[#047857]">
+                            <span className="inline-flex items-center rounded border border-[#A7F3D0] bg-[#ECFDF5] px-2 py-0.5 text-xs font-medium text-[#047857]">
                               Học thử
                             </span>
                           ) : null}
@@ -790,16 +790,16 @@ export function StudentCourseViewer({
                                     ? "border border-[#BFDBFE] bg-[#EFF6FF] font-semibold text-[#1D4ED8]"
                                     : isDimmed
                                       ? "border border-transparent bg-white/60 text-[#52525B] hover:bg-white"
-                                      : "border border-transparent bg-white text-[#18181B] hover:border-[#E4E3DD]"
+                                      : "border border-transparent bg-white text-[#18181B] hover:border-[#D5DDE8]"
                                 }`}
                               >
-                                <span className="min-w-0 flex-1 truncate">
+                                <span className="min-w-0 flex-1 line-clamp-2 leading-snug">
                                   {lesson.title}
                                 </span>
                                 {chapter.isLocked || lesson.paywallLocked ? (
                                   <Lock className="h-3.5 w-3.5 shrink-0 text-[#B45309]" />
                                 ) : isLessonPreview ? (
-                                  <span className="shrink-0 rounded bg-[#ECFDF5] px-1.5 py-0.5 text-[10px] font-semibold text-[#047857]">
+                                  <span className="shrink-0 rounded bg-[#ECFDF5] px-1.5 py-0.5 text-xs font-semibold text-[#047857]">
                                     Học thử
                                   </span>
                                 ) : lesson.videos.length > 0 ? (
@@ -833,11 +833,11 @@ export function StudentCourseViewer({
 
           <section aria-live="polite" className="min-w-0 space-y-5">
             {!selectedEntry ? (
-              <div className="rounded-xl border border-[#E4E3DD] bg-white p-6 text-sm text-[#52525B]">
+              <div className="rounded-xl border border-[#D5DDE8] bg-white p-6 text-sm text-[#52525B]">
                 Chọn một bài học từ danh sách bên cạnh để xem nội dung.
               </div>
             ) : selectedEntry.chapter.isLocked ? (
-              <div className="rounded-xl border border-[#E4E3DD] bg-white p-6">
+              <div className="rounded-xl border border-[#D5DDE8] bg-white p-6">
                 <div className="flex items-start gap-3">
                   <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-[#FDE68A] bg-[#FFFBEB] text-[#B45309]">
                     <Lock className="h-5 w-5" />
@@ -859,7 +859,7 @@ export function StudentCourseViewer({
               </div>
             ) : (
               <>
-                <article className="rounded-xl border border-[#E4E3DD] bg-white p-5 sm:p-6">
+                <article className="rounded-xl border border-[#D5DDE8] bg-white p-5 sm:p-6">
                   <p className="text-xs font-medium text-[#52525B]">
                     {selectedEntry.termTitle} · {selectedEntry.chapter.title}
                   </p>
@@ -891,7 +891,7 @@ export function StudentCourseViewer({
                       </div>
                     </div>
                   ) : selectedEntry.lesson.contentNote ? (
-                    <div className="mt-4 border-t border-[#E4E3DD] pt-4">
+                    <div className="mt-4 border-t border-[#D5DDE8] pt-4">
                       <p className="max-w-[70ch] whitespace-pre-line text-sm leading-relaxed text-[#18181B]">
                         {selectedEntry.lesson.contentNote}
                       </p>
@@ -900,8 +900,8 @@ export function StudentCourseViewer({
                 </article>
 
                 {selectedEntry.lesson.videos.length > 0 && (
-                  <div className="overflow-hidden rounded-xl border border-[#E4E3DD] bg-white">
-                    <div className="flex items-center justify-between border-b border-[#E4E3DD] px-5 py-3.5">
+                  <div className="overflow-hidden rounded-xl border border-[#D5DDE8] bg-white">
+                    <div className="flex items-center justify-between border-b border-[#D5DDE8] px-5 py-3.5">
                       <h3 className="text-base font-semibold tracking-[-0.01em] text-[#18181B]">
                         Video bài giảng
                       </h3>
@@ -910,13 +910,13 @@ export function StudentCourseViewer({
                       </span>
                     </div>
 
-                    <div className="divide-y divide-[#E4E3DD]">
+                    <div className="divide-y divide-[#E2E8F0]">
                       {selectedEntry.lesson.videos.map((video) => (
                         <div key={video.id} className="space-y-3 p-5">
                           <p className="text-sm font-semibold text-[#18181B]">
                             {video.title}
                           </p>
-                          <div className="aspect-video w-full overflow-hidden rounded-lg border border-[#E4E3DD] bg-[#18181B]">
+                          <div className="aspect-video w-full overflow-hidden rounded-lg border border-[#D5DDE8] bg-[#18181B]">
                             <iframe
                               src={video.embedUrl}
                               title={video.title}
@@ -933,8 +933,8 @@ export function StudentCourseViewer({
                 )}
 
                 {selectedEntry.lesson.documents.length > 0 && (
-                  <div className="overflow-hidden rounded-xl border border-[#E4E3DD] bg-white">
-                    <div className="flex items-center justify-between border-b border-[#E4E3DD] px-5 py-3.5">
+                  <div className="overflow-hidden rounded-xl border border-[#D5DDE8] bg-white">
+                    <div className="flex items-center justify-between border-b border-[#D5DDE8] px-5 py-3.5">
                       <h3 className="text-base font-semibold tracking-[-0.01em] text-[#18181B]">
                         Tài liệu bài học
                       </h3>
@@ -943,7 +943,7 @@ export function StudentCourseViewer({
                       </span>
                     </div>
 
-                    <div className="divide-y divide-[#E4E3DD]">
+                    <div className="divide-y divide-[#E2E8F0]">
                       {selectedEntry.lesson.documents.map((doc) => {
                         const isLoading = loadingDocId === doc.id;
                         const isViewing = activeDocument?.id === doc.id;
@@ -956,7 +956,7 @@ export function StudentCourseViewer({
                             <div className="flex min-w-0 items-start gap-2.5">
                               <FileText className="mt-0.5 h-4 w-4 shrink-0 text-[#52525B]" />
                               <div className="min-w-0">
-                                <p className="truncate text-sm font-medium text-[#18181B]">
+                                <p className="line-clamp-2 text-sm font-medium text-[#18181B]">
                                   {doc.title}
                                 </p>
                                 <p className="text-xs text-[#52525B]">
@@ -974,7 +974,7 @@ export function StudentCourseViewer({
                               className={`inline-flex min-h-[44px] shrink-0 items-center justify-center gap-2 rounded-lg border px-3.5 py-2 text-sm font-medium transition-colors duration-150 disabled:opacity-60 sm:min-h-[36px] ${
                                 isViewing
                                   ? "border-[#BFDBFE] bg-[#EFF6FF] text-[#1D4ED8]"
-                                  : "border-[#E4E3DD] bg-white text-[#18181B] hover:bg-[#F2F0EA]"
+                                  : "border-[#D5DDE8] bg-white text-[#18181B] hover:bg-[#F1F5F9]"
                               }`}
                             >
                               {isLoading ? (
@@ -992,7 +992,7 @@ export function StudentCourseViewer({
                     </div>
 
                     {docError && (
-                      <div className="border-t border-[#E4E3DD] p-4">
+                      <div className="border-t border-[#D5DDE8] p-4">
                         <div
                           role="alert"
                           className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-3.5 py-2.5 text-sm text-[#B91C1C]"
@@ -1024,7 +1024,7 @@ export function StudentCourseViewer({
                     {activeDocument && (
                       <div
                         ref={docViewerRef}
-                        className="scroll-mt-20 border-t border-[#E4E3DD] bg-[#F8F7F4] p-4 sm:p-5"
+                        className="scroll-mt-20 border-t border-[#D5DDE8] bg-[#F8FAFC] p-4 sm:p-5"
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div className="min-w-0">
@@ -1059,7 +1059,7 @@ export function StudentCourseViewer({
                                 })
                               }
                               disabled={loadingDocId === activeDocument.id}
-                              className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm font-medium text-[#18181B] transition-colors duration-150 hover:bg-[#F2F0EA] disabled:opacity-60 sm:min-h-[36px]"
+                              className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-[#D5DDE8] bg-white px-3 py-2 text-sm font-medium text-[#18181B] transition-colors duration-150 hover:bg-[#F1F5F9] disabled:opacity-60 sm:min-h-[36px]"
                             >
                               <RefreshCw
                                 className={`h-4 w-4 ${
@@ -1077,7 +1077,7 @@ export function StudentCourseViewer({
                                 setActiveDocument(null);
                                 setDocZoomPct(100);
                               }}
-                              className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm font-medium text-[#18181B] transition-colors duration-150 hover:bg-[#F2F0EA] sm:min-h-[36px]"
+                              className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-[#D5DDE8] bg-white px-3 py-2 text-sm font-medium text-[#18181B] transition-colors duration-150 hover:bg-[#F1F5F9] sm:min-h-[36px]"
                             >
                               <X className="h-4 w-4" />
                               <span>Đóng trình xem</span>
@@ -1145,7 +1145,7 @@ export function StudentCourseViewer({
                         <div className="mt-3">
                           {activeDocumentIsImage ? (
                             <div className="space-y-2">
-                              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#E4E3DD] bg-white px-3 py-1.5">
+                              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#D5DDE8] bg-white px-3 py-1.5">
                                 <span className="text-xs font-medium text-[#52525B]">
                                   Thu phóng ảnh tài liệu
                                 </span>
@@ -1161,11 +1161,11 @@ export function StudentCourseViewer({
                                       )
                                     }
                                     aria-label="Thu nhỏ ảnh tài liệu"
-                                    className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-md border border-[#E4E3DD] bg-[#F8F7F4] text-[#18181B] transition-colors hover:bg-[#F2F0EA] disabled:cursor-not-allowed disabled:opacity-45 sm:min-h-[32px] sm:min-w-[32px]"
+                                    className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-md border border-[#D5DDE8] bg-[#F8FAFC] text-[#18181B] transition-colors hover:bg-[#F1F5F9] disabled:cursor-not-allowed disabled:opacity-45 sm:min-h-[32px] sm:min-w-[32px]"
                                   >
                                     <ZoomOut className="h-3.5 w-3.5" />
                                   </button>
-                                  <span className="tabular-nums min-w-[3rem] text-center font-mono text-xs font-semibold text-[#18181B]">
+                                  <span className="tabular-nums min-w-[3rem] text-center font-sans text-xs font-semibold text-[#18181B]">
                                     {docZoomPct}%
                                   </span>
                                   <button
@@ -1179,7 +1179,7 @@ export function StudentCourseViewer({
                                       )
                                     }
                                     aria-label="Phóng to ảnh tài liệu"
-                                    className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-md border border-[#E4E3DD] bg-[#F8F7F4] text-[#18181B] transition-colors hover:bg-[#F2F0EA] disabled:cursor-not-allowed disabled:opacity-45 sm:min-h-[32px] sm:min-w-[32px]"
+                                    className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-md border border-[#D5DDE8] bg-[#F8FAFC] text-[#18181B] transition-colors hover:bg-[#F1F5F9] disabled:cursor-not-allowed disabled:opacity-45 sm:min-h-[32px] sm:min-w-[32px]"
                                   >
                                     <ZoomIn className="h-3.5 w-3.5" />
                                   </button>
@@ -1188,7 +1188,7 @@ export function StudentCourseViewer({
                                       type="button"
                                       onClick={() => setDocZoomPct(100)}
                                       aria-label="Đặt lại tỷ lệ 100%"
-                                      className="inline-flex min-h-[44px] items-center gap-1 rounded-md border border-[#E4E3DD] bg-[#F8F7F4] px-2 text-xs font-medium text-[#52525B] transition-colors hover:bg-[#F2F0EA] sm:min-h-[32px]"
+                                      className="inline-flex min-h-[44px] items-center gap-1 rounded-md border border-[#D5DDE8] bg-[#F8FAFC] px-2 text-xs font-medium text-[#52525B] transition-colors hover:bg-[#F1F5F9] sm:min-h-[32px]"
                                     >
                                       <RotateCcw className="h-3 w-3" />
                                       <span>100%</span>
@@ -1197,7 +1197,7 @@ export function StudentCourseViewer({
                                 </div>
                               </div>
 
-                              <div className="max-h-[75vh] overflow-auto overscroll-contain rounded-lg border border-[#E4E3DD] bg-white p-2">
+                              <div className="max-h-[75vh] overflow-auto overscroll-contain rounded-lg border border-[#D5DDE8] bg-white p-2">
                                 {/* eslint-disable-next-line @next/next/no-img-element */}
                                 <img
                                   src={activeDocument.url}
@@ -1232,7 +1232,7 @@ export function StudentCourseViewer({
                             <iframe
                               src={iframeDocumentSrc}
                               title={activeDocument.title}
-                              className="h-[70vh] w-full rounded-lg border border-[#E4E3DD] bg-white"
+                              className="h-[70vh] w-full rounded-lg border border-[#D5DDE8] bg-white"
                             />
                           )}
                         </div>
@@ -1242,8 +1242,8 @@ export function StudentCourseViewer({
                 )}
 
                 {selectedEntry.lesson.exams.length > 0 && (
-                  <div className="overflow-hidden rounded-xl border border-[#E4E3DD] bg-white">
-                    <div className="flex items-center justify-between border-b border-[#E4E3DD] px-5 py-3.5">
+                  <div className="overflow-hidden rounded-xl border border-[#D5DDE8] bg-white">
+                    <div className="flex items-center justify-between border-b border-[#D5DDE8] px-5 py-3.5">
                       <h3 className="text-base font-semibold tracking-[-0.01em] text-[#18181B]">
                         Đề luyện tập &amp; Kiểm tra
                       </h3>
@@ -1252,7 +1252,7 @@ export function StudentCourseViewer({
                       </span>
                     </div>
 
-                    <div className="divide-y divide-[#E4E3DD]">
+                    <div className="divide-y divide-[#E2E8F0]">
                       {selectedEntry.lesson.exams.map((exam) => {
                         const availabilityUi =
                           AVAILABILITY_BADGE_UI[exam.availability];
@@ -1355,7 +1355,7 @@ export function StudentCourseViewer({
                               className={`inline-flex min-h-[44px] shrink-0 items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition-colors duration-150 sm:min-h-[36px] ${
                                 isPrimaryCta
                                   ? "bg-[#1D4ED8] text-white hover:bg-[#1E40AF]"
-                                  : "border border-[#E4E3DD] bg-white text-[#18181B] hover:bg-[#F2F0EA]"
+                                  : "border border-[#D5DDE8] bg-white text-[#18181B] hover:bg-[#F1F5F9]"
                               }`}
                             >
                               <span>{ctaLabel}</span>
@@ -1372,7 +1372,7 @@ export function StudentCourseViewer({
                   selectedEntry.lesson.documents.length === 0 &&
                   selectedEntry.lesson.exams.length === 0 &&
                   !selectedEntry.lesson.contentNote && (
-                    <div className="rounded-xl border border-[#E4E3DD] bg-white px-5 py-8 text-center text-sm text-[#52525B]">
+                    <div className="rounded-xl border border-[#D5DDE8] bg-white px-5 py-8 text-center text-sm text-[#52525B]">
                       Bài học này chưa có video, tài liệu hoặc đề thi đính kèm.
                     </div>
                   )}

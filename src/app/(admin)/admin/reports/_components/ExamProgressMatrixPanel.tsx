@@ -16,6 +16,7 @@ import {
   Phone,
   Table2,
 } from "lucide-react";
+import { Select } from "@/components/ui/Select";
 import { maskStudentName } from "@/modules/branding/sanitize";
 import type { ExamProgressMatrixDto } from "@/modules/reports/matrix";
 import {
@@ -280,7 +281,7 @@ export function ExamProgressMatrixPanel({
 
   if (catalog.courses.length === 0) {
     return (
-      <section className="rounded-2xl border border-[#E4E3DD] bg-white p-8 text-center">
+      <section className="wdh-card p-8 text-center">
         <Table2 className="mx-auto h-9 w-9 text-[#52525B]" />
         <p className="mt-2 text-sm font-medium text-[#18181B]">
           Chưa có khóa học nào trong không gian giáo viên.
@@ -299,16 +300,16 @@ export function ExamProgressMatrixPanel({
   return (
     <div className="space-y-4">
       {/* Filter Bar */}
-      <div className="rounded-2xl border border-[#E4E3DD] bg-white p-4">
-        <div className="grid gap-3 md:grid-cols-3">
-          <div className="min-w-0 space-y-1">
+      <div className="wdh-card p-4">
+        <div className="grid min-w-0 gap-3 lg:grid-cols-3">
+          <div className="min-w-0 space-y-1.5">
             <label
               htmlFor="matrix-course-select"
-              className="text-xs font-semibold text-[#52525B]"
+              className="text-xs font-semibold text-[#334155]"
             >
               Khóa học / Khối lớp
             </label>
-            <select
+            <Select
               id="matrix-course-select"
               value={courseId}
               onChange={(e) => {
@@ -323,24 +324,24 @@ export function ExamProgressMatrixPanel({
                   includeDraftExams,
                 });
               }}
-              className="min-h-[44px] w-full min-w-0 max-w-full rounded-xl border border-[#E4E3DD] bg-[#F8F7F4] px-3 text-sm font-medium text-[#18181B]"
+              className="wdh-input min-h-[44px] w-full min-w-0 max-w-full px-3 text-sm font-medium sm:min-h-[40px]"
             >
               {catalog.courses.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.title}
                 </option>
               ))}
-            </select>
+            </Select>
           </div>
 
-          <div className="min-w-0 space-y-1">
+          <div className="min-w-0 space-y-1.5">
             <label
               htmlFor="matrix-scope-select"
-              className="text-xs font-semibold text-[#52525B]"
+              className="text-xs font-semibold text-[#334155]"
             >
               Phạm vi đề (Học kỳ / Chương)
             </label>
-            <select
+            <Select
               id="matrix-scope-select"
               value={scopeValue}
               onChange={(e) => {
@@ -353,7 +354,7 @@ export function ExamProgressMatrixPanel({
                   includeDraftExams,
                 });
               }}
-              className="min-h-[44px] w-full min-w-0 max-w-full rounded-xl border border-[#E4E3DD] bg-[#F8F7F4] px-3 text-sm font-medium text-[#18181B]"
+              className="wdh-input min-h-[44px] w-full min-w-0 max-w-full px-3 text-sm font-medium sm:min-h-[40px]"
             >
               <option value="">Tất cả đề trong khóa</option>
               {courseTerms.length > 0 && (
@@ -374,17 +375,17 @@ export function ExamProgressMatrixPanel({
                   ))}
                 </optgroup>
               )}
-            </select>
+            </Select>
           </div>
 
-          <div className="min-w-0 space-y-1">
+          <div className="min-w-0 space-y-1.5">
             <label
               htmlFor="matrix-class-select"
-              className="text-xs font-semibold text-[#52525B]"
+              className="text-xs font-semibold text-[#334155]"
             >
               Lớp / Ca học
             </label>
-            <select
+            <Select
               id="matrix-class-select"
               value={classGroupId}
               onChange={(e) => {
@@ -397,7 +398,7 @@ export function ExamProgressMatrixPanel({
                   includeDraftExams,
                 });
               }}
-              className="min-h-[44px] w-full min-w-0 max-w-full rounded-xl border border-[#E4E3DD] bg-[#F8F7F4] px-3 text-sm font-medium text-[#18181B]"
+              className="wdh-input min-h-[44px] w-full min-w-0 max-w-full px-3 text-sm font-medium sm:min-h-[40px]"
             >
               <option value="">Tất cả các ca (gom nhóm)</option>
               {courseClasses.map((g) => (
@@ -405,29 +406,31 @@ export function ExamProgressMatrixPanel({
                   {g.name}
                 </option>
               ))}
-            </select>
+            </Select>
           </div>
         </div>
 
         {/* Display Mode & 1-click Export Actions */}
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-[#E4E3DD] pt-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="inline-flex flex-wrap rounded-xl border border-[#E4E3DD] bg-[#F8F7F4] p-1 text-xs">
+        <div className="mt-3.5 flex flex-wrap items-center justify-between gap-3 border-t border-[#E2E8F0] pt-3.5">
+          <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+            <div className="grid w-full grid-cols-2 gap-1 rounded-lg bg-[#E5EBF3] p-1 text-xs sm:inline-flex sm:w-auto sm:flex-wrap sm:items-center">
               {(
                 [
                   { id: "BEST_SCORE", label: "Điểm cao nhất" },
                   { id: "SCORE_AND_COUNT", label: "Điểm + Lượt (9,5 · ×2)" },
                   { id: "ATTEMPT_COUNT", label: "Số lượt làm" },
                 ] as const
-              ).map((opt) => (
+              ).map((opt, index) => (
                 <button
                   key={opt.id}
                   type="button"
                   onClick={() => setCellMode(opt.id)}
-                  className={`min-h-[44px] rounded-lg px-3 font-medium transition-colors sm:min-h-[36px] ${
+                  className={`min-h-[44px] cursor-pointer rounded-md px-2.5 py-1.5 text-center leading-tight font-semibold transition-colors sm:min-h-[32px] sm:whitespace-nowrap sm:px-3 ${
+                    index === 0 ? "col-span-2 sm:col-span-1" : ""
+                  } ${
                     cellMode === opt.id
-                      ? "bg-white text-[#18181B] shadow-xs"
-                      : "text-[#52525B] hover:text-[#18181B]"
+                      ? "bg-white text-[#1D4ED8] shadow-xs"
+                      : "text-[#475569] hover:text-[#0F172A]"
                   }`}
                 >
                   {opt.label}
@@ -438,10 +441,10 @@ export function ExamProgressMatrixPanel({
             <button
               type="button"
               onClick={() => setMaskNames((prev) => !prev)}
-              className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border px-3 text-xs font-medium transition-colors sm:min-h-[40px] ${
+              className={`inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold transition-colors sm:min-h-[36px] ${
                 maskNames
-                  ? "border-[#FDE68A] bg-[#FFFBEB] text-[#B45309]"
-                  : "border-[#E4E3DD] bg-white text-[#52525B] hover:bg-[#F8F7F4]"
+                  ? "border-[#FCD34D] bg-[#FFFBEB] text-[#B45309]"
+                  : "border-[#CBD5E1] bg-white text-[#334155] hover:bg-[#F8FAFC]"
               }`}
             >
               {maskNames ? (
@@ -452,7 +455,7 @@ export function ExamProgressMatrixPanel({
               <span>{maskNames ? "Đang che tên HS" : "Che tên khi đăng công khai"}</span>
             </button>
 
-            <label className="inline-flex min-h-[44px] cursor-pointer items-center gap-2 rounded-xl border border-[#E4E3DD] bg-white px-3 text-xs font-medium text-[#52525B] sm:min-h-[40px]">
+            <label className="inline-flex min-h-[44px] cursor-pointer items-center gap-2 rounded-lg border border-[#CBD5E1] bg-white px-3 text-xs font-semibold text-[#334155] hover:bg-[#F8FAFC] sm:min-h-[36px]">
               <input
                 type="checkbox"
                 checked={includeDraftExams}
@@ -477,13 +480,13 @@ export function ExamProgressMatrixPanel({
               type="button"
               disabled={!matrix || exportingPng || loading}
               onClick={() => void handleExportPng()}
-              className="inline-flex min-h-[44px] items-center gap-2 rounded-xl px-4 text-xs font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-50"
+              className="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-lg px-3.5 text-xs font-semibold text-white shadow-xs transition-opacity hover:opacity-90 disabled:opacity-50 sm:min-h-[36px]"
               style={{ backgroundColor: accentColor }}
             >
               {exportingPng ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
               ) : (
-                <ImageDown className="h-4 w-4" />
+                <ImageDown className="h-3.5 w-3.5" />
               )}
               <span>Tải ảnh PNG gửi Zalo</span>
             </button>
@@ -495,12 +498,12 @@ export function ExamProgressMatrixPanel({
                 e.preventDefault();
                 void handleExportExcel();
               }}
-              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] px-3.5 text-xs font-semibold text-[#047857] hover:bg-[#D1FAE5]"
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-[#A7F3D0] bg-[#ECFDF5] px-3 text-xs font-semibold text-[#047857] hover:bg-[#D1FAE5] sm:min-h-[36px]"
             >
               {exportingExcel ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
               ) : (
-                <FileSpreadsheet className="h-4 w-4" />
+                <FileSpreadsheet className="h-3.5 w-3.5" />
               )}
               <span>
                 {exportingExcel ? "Đang xuất Excel..." : "Xuất Excel (.xlsx)"}
@@ -511,16 +514,16 @@ export function ExamProgressMatrixPanel({
               type="button"
               disabled={!matrix || matrix.summary.zeroAttemptStudentCount === 0}
               onClick={() => void handleCopyReminder()}
-              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-[#E4E3DD] bg-white px-3.5 text-xs font-semibold text-[#18181B] hover:bg-[#F8F7F4] disabled:opacity-50"
+              className="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-lg border border-[#CBD5E1] bg-white px-3 text-xs font-semibold text-[#334155] hover:bg-[#F8FAFC] disabled:opacity-50 sm:min-h-[36px]"
             >
               {copiedReminder ? (
                 <>
-                  <Check className="h-4 w-4 text-[#047857]" />
+                  <Check className="h-3.5 w-3.5 text-[#047857]" />
                   <span>Đã chép nhắc Zalo</span>
                 </>
               ) : (
                 <>
-                  <Copy className="h-4 w-4 text-[#B91C1C]" />
+                  <Copy className="h-3.5 w-3.5 text-[#B91C1C]" />
                   <span>
                     Nhắc Zalo ({matrix?.summary.zeroAttemptStudentCount ?? 0} chưa làm)
                   </span>
@@ -541,7 +544,7 @@ export function ExamProgressMatrixPanel({
       )}
 
       {loading && (
-        <div className="flex items-center justify-center gap-2 rounded-2xl border border-[#E4E3DD] bg-white p-10 text-sm text-[#52525B]">
+        <div className="wdh-card flex items-center justify-center gap-2 p-10 text-sm text-[#475569]">
           <Loader2 className="h-5 w-5 animate-spin text-[#1D4ED8]" />
           <span>Đang tổng hợp bảng điểm và số lượt làm bài...</span>
         </div>
@@ -558,7 +561,7 @@ export function ExamProgressMatrixPanel({
           >
             <div
               ref={exportFrameRef}
-              className="w-max min-w-full bg-white text-[#18181B]"
+              className="w-fit min-w-full bg-white text-[#18181B]"
             >
               {/* Brand Top Accent Strip */}
               <div
@@ -568,7 +571,7 @@ export function ExamProgressMatrixPanel({
 
               {/* Branded Matrix Header */}
               <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#E2E8F0] bg-[#F8FAFC] px-5 py-4">
-                <div className="flex items-center gap-3.5">
+                <div className="flex min-w-0 items-center gap-3.5">
                   {matrix.brand.logoUrl && !logoLoadFailed ? (
                     /* eslint-disable-next-line @next/next/no-img-element */
                     <img
@@ -587,9 +590,9 @@ export function ExamProgressMatrixPanel({
                     </div>
                   )}
 
-                  <div>
+                  <div className="min-w-0">
                     <p
-                      className="text-[11px] font-bold uppercase tracking-wider"
+                      className="text-xs font-semibold"
                       style={{ color: accentColor }}
                     >
                       {matrix.brand.brandName}
@@ -650,7 +653,7 @@ export function ExamProgressMatrixPanel({
                         {matrix.exams.map((ex) => (
                           <th
                             key={ex.id}
-                            title={`${ex.title} (/${ex.totalMaxScore}đ)`}
+                            title={`${ex.title} (Thang ${ex.totalMaxScore}đ)`}
                             className="border border-[#CBD5E1] px-2 py-2 text-center min-w-[44px] font-bold"
                           >
                             {ex.shortLabel}
@@ -770,7 +773,7 @@ export function ExamProgressMatrixPanel({
 
           {/* Screen-only Exam Title Legend */}
           {examColCount > 0 && (
-            <div className="rounded-2xl border border-[#E4E3DD] bg-white p-4">
+            <div className="wdh-card p-4">
               <button
                 type="button"
                 onClick={() => setShowExamLegend((prev) => !prev)}
@@ -790,7 +793,7 @@ export function ExamProgressMatrixPanel({
                   {matrix.exams.map((ex) => (
                     <div
                       key={`legend-${ex.id}`}
-                      className="flex items-start gap-2 rounded-lg border border-[#E4E3DD] bg-[#F8F7F4] px-3 py-2 text-xs"
+                      className="flex items-start gap-2 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2 text-xs"
                     >
                       <span
                         className="shrink-0 rounded px-1.5 py-0.5 font-mono text-[11px] font-bold text-white"
@@ -800,7 +803,7 @@ export function ExamProgressMatrixPanel({
                       </span>
                       <div className="min-w-0">
                         <p className="font-medium text-[#18181B]">{ex.title}</p>
-                        <p className="text-[11px] text-[#52525B]">
+                        <p className="text-xs text-[#52525B]">
                           Thang {ex.totalMaxScore}đ ·{" "}
                           {matrix.completedCountByExam[ex.id] ?? 0} HS đã làm
                           {!ex.isPublished ? " · (Bản nháp)" : ""}

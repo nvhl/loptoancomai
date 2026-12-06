@@ -3,11 +3,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
-  Camera,
+  ArrowDown,
   Check,
   Copy,
   Loader2,
-  QrCode,
   Upload,
   X,
 } from "lucide-react";
@@ -47,6 +46,7 @@ export function VietQrPaymentModal({
   const [uploadError, setUploadError] = useState<string | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const step2SectionRef = useRef<HTMLElement | null>(null);
   const closeBtnRef = useRef<HTMLButtonElement | null>(null);
   const submittingRef = useRef(false);
 
@@ -281,23 +281,23 @@ export function VietQrPaymentModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="vietqr-modal-title"
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 sm:items-center sm:p-4"
+      className="wdh-modal-backdrop fixed inset-0 z-50 flex items-end justify-center sm:items-center sm:p-4"
       onClick={handleSafeClose}
     >
       <div
-        className="flex max-h-[94vh] w-full max-w-2xl flex-col overflow-hidden rounded-t-2xl border border-[#E4E3DD] bg-[#F8F7F4] shadow-2xl sm:rounded-2xl"
+        className="wdh-modal-shell flex max-h-[94vh] w-full max-w-2xl flex-col overflow-hidden rounded-b-none sm:rounded-b-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="flex items-center justify-between gap-3 border-b border-[#E4E3DD] bg-white px-4 py-3.5 sm:px-5">
+        <div className="flex items-center justify-between gap-3 border-b border-[#E2E8F0] bg-white px-4 py-3 sm:px-5 sm:py-3.5">
           <div className="min-w-0">
             <h2
               id="vietqr-modal-title"
-              className="truncate text-base font-bold text-[#18181B]"
+              className="text-sm font-bold leading-snug text-[#0F172A] sm:text-base"
             >
               Chuyển khoản VietQR &amp; Gửi minh chứng
             </h2>
-            <p className="truncate text-xs text-[#52525B]">
+            <p className="truncate text-xs text-[#475569]">
               {invoice.billingCycle?.title ??
                 `Học phí khóa: ${invoice.classGroup.courseTitle}`}{" "}
               · {invoice.classGroup.name}
@@ -310,19 +310,19 @@ export function VietQrPaymentModal({
             disabled={uploadStep !== null}
             onClick={handleSafeClose}
             aria-label="Đóng cửa sổ thanh toán"
-            className="inline-flex min-h-[44px] min-w-[44px] shrink-0 cursor-pointer items-center justify-center rounded-lg border border-[#E4E3DD] bg-white text-[#52525B] hover:bg-[#F2F0EA] disabled:cursor-not-allowed disabled:opacity-50"
+            className="inline-flex min-h-[44px] min-w-[44px] shrink-0 cursor-pointer items-center justify-center rounded-lg border border-[#CBD5E1] bg-white text-[#475569] hover:bg-[#F8FAFC] disabled:cursor-not-allowed disabled:opacity-50"
           >
             <X className="h-5 w-5" />
           </button>
         </div>
 
-        {/* Body */}
-        <div className="flex-1 space-y-4 overflow-y-auto p-4 sm:p-5">
+        {/* Flat hairline-divided 2-step body (zero nested cards) */}
+        <div className="flex-1 divide-y divide-[#E2E8F0] overflow-y-auto bg-white">
           {invoice.rejectReason && (
-            <div className="flex items-start gap-2.5 rounded-xl border border-[#FECACA] bg-[#FEF2F2] p-3.5 text-xs text-[#B91C1C]">
+            <div className="flex items-start gap-2.5 bg-[#FEF2F2] px-5 py-3.5 text-xs text-[#B91C1C]">
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
               <div>
-                <div className="font-semibold">
+                <div className="font-bold">
                   Minh chứng lần trước bị từ chối:
                 </div>
                 <p className="mt-0.5">{invoice.rejectReason}</p>
@@ -331,14 +331,18 @@ export function VietQrPaymentModal({
           )}
 
           {/* Step 1: VietQR & Bank Transfer Info */}
-          <section className="rounded-xl border border-[#E4E3DD] bg-white p-4">
-            <div className="mb-3 flex items-center gap-2 text-sm font-semibold text-[#18181B]">
-              <QrCode className="h-4 w-4 text-[#1D4ED8]" />
-              <span>Bước 1: Quét mã VietQR hoặc chuyển khoản đúng nội dung</span>
+          <section className="px-4 py-3 sm:px-5 sm:py-5">
+            <div className="mb-2.5 flex items-center gap-2.5 sm:mb-3.5">
+              <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#1D4ED8] text-xs font-bold text-white">
+                1
+              </span>
+              <h3 className="text-sm font-bold leading-snug text-[#0F172A]">
+                Bước 1: Quét mã VietQR hoặc chuyển khoản đúng nội dung
+              </h3>
             </div>
 
             {loadingQr ? (
-              <div className="flex flex-col items-center justify-center gap-2 py-10 text-sm text-[#52525B]">
+              <div className="flex flex-col items-center justify-center gap-2 py-10 text-sm text-[#475569]">
                 <Loader2 className="h-6 w-6 animate-spin text-[#1D4ED8]" />
                 <span>Đang sinh mã VietQR dành riêng cho bạn...</span>
               </div>
@@ -347,32 +351,32 @@ export function VietQrPaymentModal({
                 {qrError}
               </div>
             ) : qrData ? (
-              <div className="grid gap-4 sm:grid-cols-[210px_1fr] sm:items-center">
-                <div className="flex flex-col items-center rounded-xl border border-[#E4E3DD] bg-[#F8F7F4] p-3">
+              <div className="grid gap-3 sm:grid-cols-[200px_minmax(0,1fr)] sm:items-start sm:gap-5">
+                <div className="flex flex-col items-center rounded-xl border border-[#D5DDE8] bg-[#F8FAFC] p-2.5 sm:p-3">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
                     src={qrData.qrDataUrl}
                     alt={`Mã VietQR thanh toán ${qrData.invoice.transferCode}`}
-                    className="h-44 w-44 rounded-lg bg-white p-1.5 shadow-xs"
+                    className="h-32 w-32 rounded-lg bg-white p-1.5 shadow-xs sm:h-44 sm:w-44"
                   />
-                  <span className="mt-2 text-[11px] font-medium text-[#52525B]">
+                  <span className="mt-1.5 text-center text-[11px] font-medium text-[#475569] sm:mt-2">
                     Mở app Ngân hàng để quét mã
                   </span>
                 </div>
 
-                <div className="space-y-2.5 text-xs">
-                  <div className="rounded-lg bg-[#F8F7F4] px-3 py-2">
-                    <div className="text-[#52525B]">Ngân hàng &amp; Chủ TK</div>
-                    <div className="mt-0.5 font-semibold text-[#18181B]">
+                <div className="divide-y divide-[#E2E8F0] rounded-xl border border-[#E2E8F0] bg-white text-xs">
+                  <div className="px-3 py-2 sm:px-3.5 sm:py-2.5">
+                    <div className="text-[11px] font-medium text-[#475569]">Ngân hàng &amp; Chủ TK</div>
+                    <div className="mt-0.5 text-sm font-semibold text-[#0F172A]">
                       {qrData.bankAccount.bankShortName} —{" "}
                       {qrData.bankAccount.accountHolder}
                     </div>
                   </div>
 
-                  <div className="flex items-center justify-between gap-2 rounded-lg bg-[#F8F7F4] px-3 py-2">
+                  <div className="flex items-center justify-between gap-2 px-3 py-2 sm:px-3.5 sm:py-2.5">
                     <div className="min-w-0">
-                      <div className="text-[#52525B]">Số tài khoản</div>
-                      <div className="mt-0.5 truncate font-mono text-sm font-bold text-[#18181B] tabular-nums">
+                      <div className="text-[11px] font-medium text-[#475569]">Số tài khoản</div>
+                      <div className="mt-0.5 truncate font-mono text-sm font-bold text-[#0F172A] tabular-nums">
                         {qrData.bankAccount.accountNumber}
                       </div>
                     </div>
@@ -384,7 +388,7 @@ export function VietQrPaymentModal({
                           qrData.bankAccount.accountNumber
                         )
                       }
-                      className="inline-flex min-h-[44px] shrink-0 cursor-pointer items-center gap-1 rounded-md border border-[#E4E3DD] bg-white px-2.5 py-1.5 text-xs font-medium text-[#18181B] hover:bg-[#F2F0EA] sm:min-h-[40px]"
+                      className="inline-flex min-h-[44px] shrink-0 cursor-pointer items-center gap-1 rounded-lg border border-[#CBD5E1] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#334155] hover:bg-[#F8FAFC] sm:min-h-[34px]"
                     >
                       {copiedField === "accountNumber" ? (
                         <>
@@ -393,17 +397,17 @@ export function VietQrPaymentModal({
                         </>
                       ) : (
                         <>
-                          <Copy className="h-3.5 w-3.5 text-[#52525B]" />
+                          <Copy className="h-3.5 w-3.5 text-[#475569]" />
                           <span>Copy STK</span>
                         </>
                       )}
                     </button>
                   </div>
 
-                  <div className="flex items-center justify-between gap-2 rounded-lg bg-[#F8F7F4] px-3 py-2">
+                  <div className="flex items-center justify-between gap-2 px-3 py-2 sm:px-3.5 sm:py-2.5">
                     <div className="min-w-0">
-                      <div className="text-[#52525B]">Số tiền chính xác</div>
-                      <div className="mt-0.5 font-mono text-sm font-bold text-[#1D4ED8] tabular-nums">
+                      <div className="text-[11px] font-medium text-[#475569]">Số tiền chính xác</div>
+                      <div className="mt-0.5 font-sans text-base font-bold whitespace-nowrap text-[#1D4ED8] tabular-nums">
                         {formatVnd(qrData.invoice.amount)}
                       </div>
                     </div>
@@ -412,7 +416,7 @@ export function VietQrPaymentModal({
                       onClick={() =>
                         void handleCopy("amount", String(qrData.invoice.amount))
                       }
-                      className="inline-flex min-h-[44px] shrink-0 cursor-pointer items-center gap-1 rounded-md border border-[#E4E3DD] bg-white px-2.5 py-1.5 text-xs font-medium text-[#18181B] hover:bg-[#F2F0EA] sm:min-h-[40px]"
+                      className="inline-flex min-h-[44px] shrink-0 cursor-pointer items-center gap-1 rounded-lg border border-[#CBD5E1] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#334155] hover:bg-[#F8FAFC] sm:min-h-[34px]"
                     >
                       {copiedField === "amount" ? (
                         <>
@@ -421,16 +425,16 @@ export function VietQrPaymentModal({
                         </>
                       ) : (
                         <>
-                          <Copy className="h-3.5 w-3.5 text-[#52525B]" />
+                          <Copy className="h-3.5 w-3.5 text-[#475569]" />
                           <span>Copy tiền</span>
                         </>
                       )}
                     </button>
                   </div>
 
-                  <div className="flex items-center justify-between gap-2 rounded-lg border border-[#BFDBFE] bg-[#EFF6FF] px-3 py-2">
+                  <div className="flex items-center justify-between gap-2 bg-[#EFF6FF]/75 px-3 py-2 sm:px-3.5 sm:py-2.5">
                     <div className="min-w-0">
-                      <div className="text-[#1E40AF]">
+                      <div className="text-[11px] font-semibold text-[#1E40AF]">
                         Nội dung chuyển khoản (bắt buộc giữ nguyên)
                       </div>
                       <div className="mt-0.5 font-mono text-sm font-bold text-[#1D4ED8]">
@@ -445,7 +449,7 @@ export function VietQrPaymentModal({
                           qrData.invoice.transferCode
                         )
                       }
-                      className="inline-flex min-h-[44px] shrink-0 cursor-pointer items-center gap-1 rounded-md bg-[#1D4ED8] px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-[#1E40AF] sm:min-h-[40px]"
+                      className="inline-flex min-h-[44px] shrink-0 cursor-pointer items-center gap-1 rounded-lg bg-[#1D4ED8] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#1E40AF] sm:min-h-[34px]"
                     >
                       {copiedField === "transferCode" ? (
                         <>
@@ -462,9 +466,9 @@ export function VietQrPaymentModal({
                   </div>
 
                   {qrData.invoice.dueDate && (
-                    <p className="text-[11px] text-[#52525B] tabular-nums">
+                    <div className="px-3 py-1.5 text-[11px] font-medium text-[#475569] tabular-nums sm:px-3.5 sm:py-2">
                       Hạn thanh toán: {formatShortViDate(qrData.invoice.dueDate)}
-                    </p>
+                    </div>
                   )}
                 </div>
               </div>
@@ -472,12 +476,16 @@ export function VietQrPaymentModal({
           </section>
 
           {/* Step 2: Upload Receipt Photo */}
-          <section className="rounded-xl border border-[#E4E3DD] bg-white p-4">
-            <div className="mb-2 flex items-center gap-2 text-sm font-semibold text-[#18181B]">
-              <Camera className="h-4 w-4 text-[#047857]" />
-              <span>Bước 2: Tải ảnh chụp giao dịch thành công</span>
+          <section ref={step2SectionRef} className="px-4 py-4 sm:px-5 sm:py-5">
+            <div className="mb-1.5 flex items-center gap-2.5">
+              <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#047857] text-xs font-bold text-white">
+                2
+              </span>
+              <h3 className="text-sm font-bold leading-snug text-[#0F172A]">
+                Bước 2: Tải ảnh chụp giao dịch thành công
+              </h3>
             </div>
-            <p className="text-xs text-[#52525B]">
+            <p className="pl-8 text-xs text-[#475569]">
               Sau khi chuyển khoản thành công, chụp ảnh màn hình biên lai và tải lên đây. Hệ thống sẽ tự động nén nhẹ ảnh trước khi gửi giáo viên duyệt.
             </p>
 
@@ -491,14 +499,14 @@ export function VietQrPaymentModal({
               aria-label="Chọn ảnh chụp màn hình chuyển khoản"
             />
 
-            <div className="mt-3 space-y-3">
+            <div className="mt-3 space-y-3 pl-0 sm:pl-8">
               <button
                 type="button"
                 disabled={uploadStep !== null}
                 onClick={() => fileInputRef.current?.click()}
-                className="flex min-h-[52px] w-full cursor-pointer items-center justify-center gap-2 rounded-xl border-2 border-dashed border-[#D4D3CC] bg-[#F8F7F4] px-4 py-3 text-sm font-medium text-[#18181B] transition-colors hover:border-[#1D4ED8] hover:bg-[#EFF6FF]/50 disabled:opacity-60"
+                className="flex min-h-[52px] w-full cursor-pointer items-center justify-center gap-2 rounded-xl border-2 border-dashed border-[#94A3B8] bg-[#F8FAFC] px-4 py-3 text-sm font-semibold text-[#0F172A] transition-colors hover:border-[#1D4ED8] hover:bg-[#EFF6FF]/60 disabled:opacity-60"
               >
-                <Upload className="h-4 w-4 text-[#1D4ED8]" />
+                <Upload className="h-4 w-4 shrink-0 text-[#1D4ED8]" />
                 <span>
                   {selectedFile
                     ? `Đổi ảnh biên lai (${selectedFile.name})`
@@ -507,12 +515,12 @@ export function VietQrPaymentModal({
               </button>
 
               {previewUrl && (
-                <div className="overflow-hidden rounded-lg border border-[#E4E3DD] bg-[#F8F7F4] p-2 text-center">
+                <div className="overflow-hidden rounded-xl border border-[#D5DDE8] bg-[#DCE3EE] p-2 text-center">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
                     src={previewUrl}
                     alt="Xem trước ảnh minh chứng chuyển khoản"
-                    className="mx-auto max-h-56 rounded object-contain"
+                    className="mx-auto max-h-56 rounded-lg object-contain shadow-xs"
                   />
                 </div>
               )}
@@ -529,35 +537,52 @@ export function VietQrPaymentModal({
           </section>
         </div>
 
-        {/* Footer */}
-        <div className="flex flex-wrap items-center justify-end gap-2.5 border-t border-[#E4E3DD] bg-white px-4 py-3.5 sm:px-5">
-          <button
-            type="button"
-            disabled={uploadStep !== null}
-            onClick={handleSafeClose}
-            className="inline-flex min-h-[44px] cursor-pointer items-center rounded-lg border border-[#E4E3DD] bg-white px-4 py-2 text-sm font-medium text-[#18181B] hover:bg-[#F2F0EA] disabled:opacity-50"
-          >
-            Để sau
-          </button>
+        {/* Sticky Footer */}
+        <div className="space-y-2 border-t border-[#E2E8F0] bg-[#F8FAFC] px-4 py-3 sm:px-5 sm:py-3.5">
+          {!selectedFile && uploadStep === null && (
+            <button
+              type="button"
+              onClick={() =>
+                step2SectionRef.current?.scrollIntoView({
+                  behavior: "smooth",
+                  block: "start",
+                })
+              }
+              className="flex min-h-[44px] w-full cursor-pointer items-center justify-between gap-2 rounded-lg border border-[#A7F3D0] bg-[#ECFDF5] px-3 py-2 text-left text-xs font-semibold text-[#047857] transition-colors hover:bg-[#D1FAE5] sm:min-h-[34px]"
+            >
+              <span>Chuyển khoản xong? Tải ảnh biên lai ở Bước 2 để gửi duyệt</span>
+              <ArrowDown className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            </button>
+          )}
+          <div className="flex flex-wrap items-center justify-end gap-2.5">
+            <button
+              type="button"
+              disabled={uploadStep !== null}
+              onClick={handleSafeClose}
+              className="inline-flex min-h-[44px] cursor-pointer items-center rounded-lg border border-[#CBD5E1] bg-white px-4 py-2 text-sm font-semibold text-[#334155] hover:bg-[#F1F5F9] disabled:opacity-50 sm:min-h-[40px]"
+            >
+              Để sau
+            </button>
 
-          <button
-            type="button"
-            disabled={!selectedFile || uploadStep !== null}
-            onClick={() => void handleSubmitReceipt()}
-            className="inline-flex min-h-[44px] flex-1 cursor-pointer items-center justify-center gap-2 rounded-lg bg-[#047857] px-5 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#065F46] disabled:cursor-not-allowed disabled:opacity-50 sm:flex-none"
-          >
-            {uploadStep !== null ? (
-              <>
-                <Loader2 className="h-4 w-4 animate-spin" />
-                <span>{uploadStep}</span>
-              </>
-            ) : (
-              <>
-                <Check className="h-4 w-4" />
-                <span>Gửi xác nhận đã đóng</span>
-              </>
-            )}
-          </button>
+            <button
+              type="button"
+              disabled={!selectedFile || uploadStep !== null}
+              onClick={() => void handleSubmitReceipt()}
+              className="inline-flex min-h-[44px] flex-1 cursor-pointer items-center justify-center gap-2 rounded-lg bg-[#047857] px-5 py-2 text-sm font-semibold text-white shadow-xs transition-colors hover:bg-[#065F46] disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-[40px] sm:flex-none"
+            >
+              {uploadStep !== null ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  <span>{uploadStep}</span>
+                </>
+              ) : (
+                <>
+                  <Check className="h-4 w-4" />
+                  <span>Gửi xác nhận đã đóng</span>
+                </>
+              )}
+            </button>
+          </div>
         </div>
       </div>
     </div>

@@ -116,15 +116,15 @@ export function AnswerSheetPane({
   return (
     <section
       aria-label="Phiếu trả lời"
-      className="overflow-hidden rounded-xl border border-[#E4E3DD] bg-white"
+      className="wdh-card overflow-hidden"
     >
-      <div className="border-b border-[#E4E3DD] bg-[#F2F0EA] px-4 py-3">
+      <div className="wdh-panel-head space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-sm font-semibold text-[#18181B]">
+          <h2 className="text-sm font-bold text-[#0F172A]">
             Phiếu trả lời
           </h2>
           {isMcqLocked ? (
-            <span className="inline-flex items-center gap-1 rounded border border-[#FDE68A] bg-[#FFFBEB] px-2 py-0.5 text-xs font-medium text-[#B45309]">
+            <span className="inline-flex items-center gap-1 rounded-md border border-[#FCD34D] bg-[#FFFBEB] px-2 py-0.5 text-xs font-semibold text-[#B45309]">
               <Lock className="h-3 w-3" />
               <span>Đã khóa Phần I–III</span>
             </span>
@@ -134,10 +134,22 @@ export function AnswerSheetPane({
         <div
           role="tablist"
           aria-label="Lọc theo phần thi"
-          className="mt-2.5 flex flex-wrap gap-2"
+          className={`grid w-full gap-1 rounded-lg bg-[#E5EBF3] p-1 sm:inline-flex sm:w-auto sm:flex-wrap ${
+            availableTabs.length === 5
+              ? "grid-cols-6"
+              : availableTabs.length === 3
+                ? "grid-cols-3"
+                : "grid-cols-2"
+          }`}
         >
-          {availableTabs.map((tab) => {
+          {availableTabs.map((tab, index) => {
             const selected = activeTab === tab.key;
+            const spanClass =
+              availableTabs.length === 5
+                ? index < 3
+                  ? "col-span-2 sm:col-span-1"
+                  : "col-span-3 sm:col-span-1"
+                : "";
             return (
               <button
                 key={tab.key}
@@ -145,10 +157,10 @@ export function AnswerSheetPane({
                 role="tab"
                 aria-selected={selected}
                 onClick={() => setActiveTab(tab.key)}
-                className={`tabular-nums min-h-[44px] rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors duration-150 lg:min-h-[34px] ${
+                className={`tabular-nums min-h-[44px] cursor-pointer rounded-md px-2 py-1.5 text-center text-xs font-semibold transition-colors duration-150 sm:px-3 lg:min-h-[32px] ${spanClass} ${
                   selected
-                    ? "border-[#BFDBFE] bg-[#EFF6FF] font-semibold text-[#1D4ED8]"
-                    : "border-[#E4E3DD] bg-white text-[#52525B] hover:text-[#18181B]"
+                    ? "bg-white text-[#1D4ED8] shadow-xs"
+                    : "text-[#475569] hover:text-[#0F172A]"
                 }`}
               >
                 {tab.label}
@@ -166,7 +178,7 @@ export function AnswerSheetPane({
         </div>
       ) : null}
 
-      <div className="divide-y divide-[#E4E3DD] lg:max-h-[calc(100vh-19.5rem)] lg:overflow-y-auto">
+      <div className="divide-y divide-[#E2E8F0] lg:max-h-[calc(100vh-19.5rem)] lg:overflow-y-auto">
         {showPart1 && (
           <div className="space-y-3 p-4">
             <div className="flex items-center justify-between gap-2">
@@ -178,7 +190,7 @@ export function AnswerSheetPane({
               </span>
             </div>
 
-            <div className="divide-y divide-[#E4E3DD] border-t border-[#E4E3DD]">
+            <div className="divide-y divide-[#E2E8F0] border-t border-[#D5DDE8]">
               {questionsSchema.part1.map((question) => {
                 const key = String(question.questionNumber);
                 const selectedChoice = answers.part1?.[key] ?? null;
@@ -216,7 +228,7 @@ export function AnswerSheetPane({
                             className={`min-h-[44px] min-w-[44px] rounded-lg border px-3 text-sm font-semibold transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-55 lg:min-h-[38px] sm:w-11 sm:px-0 ${
                               isSelected
                                 ? "border-[#1D4ED8] bg-[#1D4ED8] text-white"
-                                : "border-[#E4E3DD] bg-white text-[#18181B] hover:border-[#BFDBFE] hover:bg-[#EFF6FF]"
+                                : "border-[#D5DDE8] bg-white text-[#18181B] hover:border-[#BFDBFE] hover:bg-[#EFF6FF]"
                             }`}
                           >
                             {choice}
@@ -242,7 +254,7 @@ export function AnswerSheetPane({
               </span>
             </div>
 
-            <div className="divide-y divide-[#E4E3DD] border-t border-[#E4E3DD]">
+            <div className="divide-y divide-[#E2E8F0] border-t border-[#D5DDE8]">
               {questionsSchema.part2.map((question) => {
                 const key = String(question.questionNumber);
                 const tuple = answers.part2?.[key] ?? [null, null, null, null];
@@ -266,9 +278,9 @@ export function AnswerSheetPane({
                         return (
                           <div
                             key={subLabel}
-                            className="flex items-center justify-between gap-2 rounded-lg bg-[#F8F7F4] px-3 py-1.5"
+                            className="flex items-center justify-between gap-2 rounded-lg bg-[#F8FAFC] px-3 py-1.5"
                           >
-                            <span className="font-mono text-sm font-semibold text-[#18181B]">
+                            <span className="font-sans text-sm font-semibold text-[#18181B]">
                               {subLabel})
                             </span>
                             <div className="flex items-center gap-2">
@@ -287,7 +299,7 @@ export function AnswerSheetPane({
                                 className={`min-h-[44px] min-w-[58px] rounded-md border px-2.5 text-xs font-semibold transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-55 lg:min-h-[36px] ${
                                   currentVal === true
                                     ? "border-[#1D4ED8] bg-[#1D4ED8] text-white"
-                                    : "border-[#E4E3DD] bg-white text-[#18181B] hover:border-[#BFDBFE] hover:bg-[#EFF6FF]"
+                                    : "border-[#D5DDE8] bg-white text-[#18181B] hover:border-[#BFDBFE] hover:bg-[#EFF6FF]"
                                 }`}
                               >
                                 Đúng
@@ -307,7 +319,7 @@ export function AnswerSheetPane({
                                 className={`min-h-[44px] min-w-[58px] rounded-md border px-2.5 text-xs font-semibold transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-55 lg:min-h-[36px] ${
                                   currentVal === false
                                     ? "border-[#18181B] bg-[#18181B] text-white"
-                                    : "border-[#E4E3DD] bg-white text-[#18181B] hover:border-[#BFDBFE] hover:bg-[#EFF6FF]"
+                                    : "border-[#D5DDE8] bg-white text-[#18181B] hover:border-[#BFDBFE] hover:bg-[#EFF6FF]"
                                 }`}
                               >
                                 Sai
@@ -340,7 +352,7 @@ export function AnswerSheetPane({
               </p>
             </div>
 
-            <div className="divide-y divide-[#E4E3DD] border-t border-[#E4E3DD]">
+            <div className="divide-y divide-[#E2E8F0] border-t border-[#D5DDE8]">
               {questionsSchema.part3.map((question) => {
                 const key = String(question.questionNumber);
                 const currentValue = answers.part3?.[key] ?? "";
@@ -372,7 +384,7 @@ export function AnswerSheetPane({
                             toggleShortAnswerSign(currentValue)
                           )
                         }
-                        className="min-h-[44px] min-w-[44px] shrink-0 rounded-lg border border-[#E4E3DD] bg-[#F2F0EA] font-mono text-base font-semibold text-[#18181B] transition-colors duration-150 hover:bg-[#E4E3DD] disabled:cursor-not-allowed disabled:opacity-50"
+                        className="min-h-[44px] min-w-[44px] shrink-0 rounded-lg border border-[#D5DDE8] bg-[#F1F5F9] font-sans text-base font-semibold text-[#18181B] transition-colors duration-150 hover:bg-[#D5DDE8] disabled:cursor-not-allowed disabled:opacity-50"
                       >
                         ±
                       </button>
@@ -391,7 +403,7 @@ export function AnswerSheetPane({
                           )
                         }
                         placeholder="Nhập đáp án..."
-                        className="min-h-[44px] w-full flex-1 rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 font-mono text-base text-[#18181B] placeholder:font-sans placeholder:text-sm placeholder:text-[#52525B] focus:border-[#1D4ED8] focus:outline-none disabled:cursor-not-allowed disabled:bg-[#F4F4F0] disabled:text-[#52525B]"
+                        className="min-h-[44px] min-w-0 w-full flex-1 rounded-lg border border-[#D5DDE8] bg-white px-3 py-2 font-sans tabular-nums text-base text-[#18181B] placeholder:font-sans placeholder:text-sm placeholder:text-[#52525B] focus:border-[#1D4ED8] focus:outline-none disabled:cursor-not-allowed disabled:bg-[#F4F4F0] disabled:text-[#52525B]"
                       />
                     </div>
                   </div>
@@ -412,7 +424,7 @@ export function AnswerSheetPane({
               </span>
             </div>
 
-            <div className="divide-y divide-[#E4E3DD] border-t border-[#E4E3DD]">
+            <div className="divide-y divide-[#E2E8F0] border-t border-[#D5DDE8]">
               {questionsSchema.part4.map((question) => (
                 <div
                   key={question.questionNumber}

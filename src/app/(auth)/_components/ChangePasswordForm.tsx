@@ -75,8 +75,8 @@ export function ChangePasswordForm({
   return (
     <form onSubmit={handleSubmit} className="space-y-4">
       {mustChangePassword ? (
-        <div className="flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-3 text-sm text-amber-800">
-          <Info className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+        <div className="flex items-start gap-2.5 rounded-xl border border-[#FDE68A] bg-[#FFFBEB] px-3.5 py-3 text-sm text-[#92400E]">
+          <Info className="mt-0.5 h-4 w-4 shrink-0 text-[#B45309]" />
           <span>
             Nếu đây là tài khoản vừa được tạo hoặc cấp lại mật khẩu, mật khẩu
             mặc định hiện tại thường là <strong>123456</strong>. Vui lòng đổi
@@ -88,7 +88,7 @@ export function ChangePasswordForm({
       {error ? (
         <div
           role="alert"
-          className="flex items-start gap-2.5 rounded-xl border border-red-200 bg-red-50 px-3.5 py-3 text-sm text-red-700"
+          className="flex items-start gap-2.5 rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-3.5 py-3 text-sm text-[#B91C1C]"
         >
           <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
           <span>{error}</span>
@@ -99,7 +99,7 @@ export function ChangePasswordForm({
         <div>
           <label
             htmlFor="current-password"
-            className="mb-1.5 block text-sm font-medium text-slate-700"
+            className="mb-1.5 block text-sm font-medium text-[#18181B]"
           >
             Mật khẩu hiện tại
           </label>
@@ -119,7 +119,7 @@ export function ChangePasswordForm({
       <div>
         <label
           htmlFor="new-password"
-          className="mb-1.5 block text-sm font-medium text-slate-700"
+          className="mb-1.5 block text-sm font-medium text-[#18181B]"
         >
           Mật khẩu mới
         </label>
@@ -139,7 +139,7 @@ export function ChangePasswordForm({
       <div>
         <label
           htmlFor="confirm-password"
-          className="mb-1.5 block text-sm font-medium text-slate-700"
+          className="mb-1.5 block text-sm font-medium text-[#18181B]"
         >
           Xác nhận mật khẩu mới
         </label>
@@ -159,7 +159,7 @@ export function ChangePasswordForm({
       <button
         type="submit"
         disabled={loading}
-        className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
+        className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-[#1D4ED8] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#1E40AF] disabled:cursor-not-allowed disabled:opacity-60"
       >
         {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
         <span>{loading ? "Đang cập nhật..." : "Cập nhật mật khẩu"}</span>

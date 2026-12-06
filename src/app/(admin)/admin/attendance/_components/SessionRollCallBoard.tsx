@@ -16,6 +16,7 @@ import {
   Trash2,
   Users,
 } from "lucide-react";
+import { Select } from "@/components/ui/Select";
 import { formatVnDisplayDate } from "@/modules/attendance/dates";
 import {
   MAX_ATTENDANCE_NOTE_LENGTH,
@@ -371,41 +372,59 @@ export function SessionRollCallBoard({
 
   return (
     <div className="space-y-4" aria-busy={isTransitioning}>
-      {/* Top sticky summary strip */}
-      <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
-        <div className="rounded-xl border border-[#E4E3DD] bg-white p-3">
-          <div className="text-[11px] font-medium text-[#52525B]">Sĩ số</div>
-          <div className="mt-0.5 font-mono text-lg font-bold text-[#18181B] tabular-nums">
+      {/* Unified 6-metric attendance ribbon */}
+      <div className="wdh-card grid grid-cols-3 divide-x divide-y divide-[#E2E8F0] overflow-hidden sm:grid-cols-6 sm:divide-y-0">
+        <div className="flex flex-col justify-between px-3.5 py-3">
+          <div className="flex items-center gap-1.5 text-xs font-medium text-[#475569]">
+            <span className="h-2 w-2 shrink-0 rounded-full bg-[#64748B]" aria-hidden="true" />
+            <span>Sĩ số</span>
+          </div>
+          <div className="mt-1 font-sans text-xl font-bold text-[#0F172A] tabular-nums">
             {liveCounts.totalSessions}
           </div>
         </div>
-        <div className="rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] p-3">
-          <div className="text-[11px] font-medium text-[#047857]">Có mặt</div>
-          <div className="mt-0.5 font-mono text-lg font-bold text-[#047857] tabular-nums">
+        <div className="flex flex-col justify-between px-3.5 py-3">
+          <div className="flex items-center gap-1.5 text-xs font-medium text-[#047857]">
+            <span className="h-2 w-2 shrink-0 rounded-full bg-[#059669]" aria-hidden="true" />
+            <span>Có mặt</span>
+          </div>
+          <div className="mt-1 font-sans text-xl font-bold text-[#047857] tabular-nums">
             {liveCounts.presentCount}
           </div>
         </div>
-        <div className="rounded-xl border border-[#FECACA] bg-[#FEF2F2] p-3">
-          <div className="text-[11px] font-medium text-[#B91C1C]">Vắng KP</div>
-          <div className="mt-0.5 font-mono text-lg font-bold text-[#B91C1C] tabular-nums">
+        <div className="flex flex-col justify-between px-3.5 py-3">
+          <div className="flex items-center gap-1.5 text-xs font-medium text-[#B91C1C]">
+            <span className="h-2 w-2 shrink-0 rounded-full bg-[#DC2626]" aria-hidden="true" />
+            <span>Vắng KP</span>
+          </div>
+          <div className="mt-1 font-sans text-xl font-bold text-[#B91C1C] tabular-nums">
             {liveCounts.absentCount}
           </div>
         </div>
-        <div className="rounded-xl border border-[#FDE68A] bg-[#FFFBEB] p-3">
-          <div className="text-[11px] font-medium text-[#B45309]">Vắng CP</div>
-          <div className="mt-0.5 font-mono text-lg font-bold text-[#B45309] tabular-nums">
+        <div className="flex flex-col justify-between px-3.5 py-3">
+          <div className="flex items-center gap-1.5 text-xs font-medium text-[#6D28D9]">
+            <span className="h-2 w-2 shrink-0 rounded-full bg-[#7C3AED]" aria-hidden="true" />
+            <span>Vắng CP</span>
+          </div>
+          <div className="mt-1 font-sans text-xl font-bold text-[#6D28D9] tabular-nums">
             {liveCounts.excusedCount}
           </div>
         </div>
-        <div className="rounded-xl border border-[#FDE68A] bg-[#FFFBEB] p-3">
-          <div className="text-[11px] font-medium text-[#B45309]">Đi muộn</div>
-          <div className="mt-0.5 font-mono text-lg font-bold text-[#B45309] tabular-nums">
+        <div className="flex flex-col justify-between px-3.5 py-3">
+          <div className="flex items-center gap-1.5 text-xs font-medium text-[#B45309]">
+            <span className="h-2 w-2 shrink-0 rounded-full bg-[#F59E0B]" aria-hidden="true" />
+            <span>Đi muộn</span>
+          </div>
+          <div className="mt-1 font-sans text-xl font-bold text-[#B45309] tabular-nums">
             {liveCounts.lateCount}
           </div>
         </div>
-        <div className="rounded-xl border border-[#BFDBFE] bg-[#EFF6FF] p-3">
-          <div className="text-[11px] font-medium text-[#1D4ED8]">Học bù</div>
-          <div className="mt-0.5 font-mono text-lg font-bold text-[#1D4ED8] tabular-nums">
+        <div className="flex flex-col justify-between px-3.5 py-3">
+          <div className="flex items-center gap-1.5 text-xs font-medium text-[#1D4ED8]">
+            <span className="h-2 w-2 shrink-0 rounded-full bg-[#2563EB]" aria-hidden="true" />
+            <span>Học bù</span>
+          </div>
+          <div className="mt-1 font-sans text-xl font-bold text-[#1D4ED8] tabular-nums">
             {liveCounts.makeupCount}
           </div>
         </div>
@@ -414,22 +433,22 @@ export function SessionRollCallBoard({
       {errorMessage && (
         <div
           role="alert"
-          className="rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-4 py-3 text-sm text-[#B91C1C]"
+          className="rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-4 py-3 text-sm font-medium text-[#B91C1C]"
         >
           {errorMessage}
         </div>
       )}
 
       {/* Session Meta Toolbar: Makeup Lesson + Copy Zalo + Search */}
-      <section className="rounded-xl border border-[#E4E3DD] bg-white p-4">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E4E3DD] pb-3">
+      <section className="wdh-card overflow-hidden">
+        <div className="wdh-panel-head flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="text-base font-semibold text-[#18181B]">
+            <h2 className="text-base font-bold text-[#0F172A]">
               Buổi học ngày {formatVnDisplayDate(session.sessionDate)} —{" "}
               {session.classGroupName}
             </h2>
             {session.scheduleText && (
-              <p className="mt-0.5 text-xs text-[#52525B]">
+              <p className="mt-0.5 text-xs text-[#475569]">
                 Lịch cố định: {session.scheduleText}
               </p>
             )}
@@ -441,26 +460,26 @@ export function SessionRollCallBoard({
                 href={session.zaloGroupUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-[#BFDBFE] bg-[#EFF6FF] px-3.5 py-2 text-sm font-semibold text-[#1D4ED8] transition-colors hover:bg-[#DBEAFE]"
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-[#CBD5E1] bg-white px-3 py-1.5 text-xs font-semibold text-[#334155] transition-colors hover:bg-[#F8FAFC] sm:min-h-[36px]"
               >
-                <Users className="h-4 w-4" />
+                <Users className="h-3.5 w-3.5 text-[#1D4ED8]" />
                 <span>Mở nhóm Zalo lớp</span>
-                <ExternalLink className="h-3.5 w-3.5" />
+                <ExternalLink className="h-3.5 w-3.5 text-[#475569]" />
               </a>
             )}
             <button
               type="button"
               onClick={() => void handleCopyZalo()}
-              className="inline-flex min-h-[44px] cursor-pointer items-center gap-2 rounded-lg bg-[#1D4ED8] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#1E40AF]"
+              className="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-lg border border-[#93C5FD] bg-[#EFF6FF] px-3.5 py-1.5 text-xs font-semibold text-[#1D4ED8] transition-colors hover:bg-[#DBEAFE] sm:min-h-[36px]"
             >
               {copiedZalo ? (
                 <>
-                  <Check className="h-4 w-4" />
+                  <Check className="h-3.5 w-3.5" />
                   <span>Đã copy báo vắng Zalo!</span>
                 </>
               ) : (
                 <>
-                  <Copy className="h-4 w-4" />
+                  <Copy className="h-3.5 w-3.5" />
                   <span>Copy báo vắng / đi muộn Zalo</span>
                 </>
               )}
@@ -472,258 +491,275 @@ export function SessionRollCallBoard({
                 setErrorMessage(null);
                 setConfirmDeleteOpen(true);
               }}
-              className="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-lg border border-[#FECACA] bg-white px-3.5 py-2 text-xs font-semibold text-[#B91C1C] transition-colors hover:bg-[#FEF2F2] disabled:opacity-50"
+              className="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-lg border border-[#FECACA] bg-white px-3 py-1.5 text-xs font-semibold text-[#B91C1C] transition-colors hover:bg-[#FEF2F2] disabled:opacity-50 sm:min-h-[36px]"
             >
-              <Trash2 className="h-4 w-4" />
+              <Trash2 className="h-3.5 w-3.5" />
               <span>Xóa buổi điểm danh</span>
             </button>
           </div>
         </div>
 
-        <div className="mt-3 grid min-w-0 gap-3 md:grid-cols-2">
-          <div className="min-w-0">
-            <label
-              htmlFor="makeup-lesson-select"
-              className="flex items-center gap-1.5 text-xs font-semibold text-[#18181B]"
-            >
-              <BookOpen className="h-3.5 w-3.5 text-[#1D4ED8]" />
-              <span>Gắn bài học bù cho học sinh vắng (tùy chọn)</span>
-              {(savingMeta || isTransitioning) && (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              )}
-            </label>
-            <select
-              id="makeup-lesson-select"
-              disabled={isTransitioning || savingMeta}
-              value={session.lesson?.id ?? ""}
-              onChange={(e) => void handleChangeMakeupLesson(e.target.value)}
-              className="mt-1.5 min-h-[44px] w-full min-w-0 max-w-full rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm text-[#18181B] disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              <option value="">-- Không gắn bài học bù --</option>
-              {session.availableLessons.map((lesson) => (
-                <option key={lesson.id} value={lesson.id}>
-                  {lesson.termTitle} › {lesson.chapterTitle} › {lesson.title}
-                  {!lesson.isPublished ? " (Chưa xuất bản)" : ""}
-                </option>
-              ))}
-            </select>
-          </div>
+        <div className="space-y-3.5 p-4">
+          <div className="grid min-w-0 gap-3 lg:grid-cols-2">
+            <div className="min-w-0">
+              <label
+                htmlFor="makeup-lesson-select"
+                className="flex items-center gap-1.5 text-xs font-semibold text-[#334155]"
+              >
+                <BookOpen className="h-3.5 w-3.5 shrink-0 text-[#1D4ED8]" />
+                <span>Gắn bài học bù cho học sinh vắng (tùy chọn)</span>
+                {(savingMeta || isTransitioning) && (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                )}
+              </label>
+              <Select
+                id="makeup-lesson-select"
+                disabled={isTransitioning || savingMeta}
+                value={session.lesson?.id ?? ""}
+                onChange={(e) => void handleChangeMakeupLesson(e.target.value)}
+                className="wdh-input mt-1.5 min-h-[44px] w-full min-w-0 max-w-full px-3 py-2 text-sm sm:min-h-[40px]"
+              >
+                <option value="">-- Không gắn bài học bù --</option>
+                {session.availableLessons.map((lesson) => (
+                  <option key={lesson.id} value={lesson.id}>
+                    {lesson.termTitle} › {lesson.chapterTitle} › {lesson.title}
+                    {!lesson.isPublished ? " (Chưa xuất bản)" : ""}
+                  </option>
+                ))}
+              </Select>
+            </div>
 
-          <div>
-            <label
-              htmlFor="rollcall-search-input"
-              className="block text-xs font-semibold text-[#18181B]"
-            >
-              Tìm nhanh học sinh trong buổi
-            </label>
-            <div className="relative mt-1.5 flex items-center">
-              <Search className="pointer-events-none absolute left-3 h-4 w-4 text-[#52525B]" />
-              <input
-                id="rollcall-search-input"
-                type="search"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Gõ tên hoặc SĐT học sinh..."
-                className="min-h-[44px] w-full rounded-lg border border-[#E4E3DD] bg-white pl-9 pr-3 py-2 text-sm text-[#18181B]"
-              />
+            <div className="min-w-0">
+              <label
+                htmlFor="rollcall-search-input"
+                className="block text-xs font-semibold text-[#334155]"
+              >
+                Tìm nhanh học sinh trong buổi
+              </label>
+              <div className="relative mt-1.5 flex items-center">
+                <Search className="pointer-events-none absolute left-3 h-4 w-4 text-[#475569]" />
+                <input
+                  id="rollcall-search-input"
+                  type="search"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Gõ tên hoặc SĐT học sinh..."
+                  className="wdh-input min-h-[44px] w-full py-2 pl-9 pr-3 text-sm sm:min-h-[40px]"
+                />
+              </div>
             </div>
           </div>
-        </div>
 
-        <div className="mt-3 border-t border-[#E4E3DD] pt-3">
-          <label
-            htmlFor="session-note-input"
-            className="flex items-center gap-1.5 text-xs font-semibold text-[#18181B]"
-          >
-            <FileText className="h-3.5 w-3.5 text-[#52525B]" />
-            <span>Ghi chú nội dung buổi dạy (hiển thị cho học sinh &amp; Zalo)</span>
-          </label>
-          <div className="mt-1.5 flex flex-col gap-2 sm:flex-row sm:items-center">
-            <input
-              id="session-note-input"
-              type="text"
-              maxLength={MAX_SESSION_NOTE_LENGTH}
-              disabled={isTransitioning || savingMeta}
-              value={sessionNoteDraft}
-              onChange={(e) => setSessionNoteDraft(e.target.value)}
-              placeholder="VD: Ôn tập Tích phân từng phần & Chữa đề kiểm tra số 3..."
-              className="min-h-[44px] flex-1 rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm text-[#18181B] disabled:cursor-not-allowed disabled:opacity-60"
-            />
-            <button
-              type="button"
-              disabled={
-                isTransitioning ||
-                savingMeta ||
-                sessionNoteDraft.trim() === (session.note ?? "").trim()
-              }
-              onClick={() => void handleSaveSessionNote()}
-              className="inline-flex min-h-[44px] shrink-0 cursor-pointer items-center justify-center rounded-lg border border-[#E4E3DD] bg-[#F8F7F4] px-4 py-2 text-xs font-semibold text-[#18181B] hover:bg-[#F2F0EA] disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-[38px]"
+          <div className="border-t border-[#E2E8F0] pt-3">
+            <label
+              htmlFor="session-note-input"
+              className="flex items-center gap-1.5 text-xs font-semibold text-[#334155]"
             >
-              Lưu nội dung buổi
-            </button>
+              <FileText className="h-3.5 w-3.5 shrink-0 text-[#475569]" />
+              <span>Ghi chú nội dung buổi dạy (hiển thị cho học sinh &amp; Zalo)</span>
+            </label>
+            <div className="mt-1.5 flex flex-col gap-2 sm:flex-row sm:items-center">
+              <input
+                id="session-note-input"
+                type="text"
+                maxLength={MAX_SESSION_NOTE_LENGTH}
+                disabled={isTransitioning || savingMeta}
+                value={sessionNoteDraft}
+                onChange={(e) => setSessionNoteDraft(e.target.value)}
+                placeholder="VD: Ôn tập cực trị & chữa đề số 3..."
+                className="wdh-input min-h-[44px] min-w-0 flex-1 px-3 py-2 text-sm disabled:cursor-not-allowed disabled:opacity-60 sm:min-h-[40px]"
+              />
+              <button
+                type="button"
+                disabled={
+                  isTransitioning ||
+                  savingMeta ||
+                  sessionNoteDraft.trim() === (session.note ?? "").trim()
+                }
+                onClick={() => void handleSaveSessionNote()}
+                className="inline-flex min-h-[44px] shrink-0 cursor-pointer items-center justify-center whitespace-nowrap rounded-lg border border-[#CBD5E1] bg-white px-4 py-2 text-xs font-semibold text-[#0F172A] transition-colors hover:bg-[#F8FAFC] disabled:cursor-not-allowed disabled:border-[#D5DDE8] disabled:bg-[#F8FAFC] disabled:text-[#475569] disabled:opacity-75 sm:min-h-[40px]"
+              >
+                Lưu nội dung buổi
+              </button>
+            </div>
           </div>
         </div>
       </section>
 
-      {/* One-handed mobile-first roll-call list */}
+      {/* Consolidated one-handed roll-call roster */}
       {filteredRecords.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-[#E4E3DD] bg-white px-6 py-10 text-center text-sm text-[#52525B]">
+        <div className="wdh-card border-dashed px-6 py-10 text-center text-sm text-[#475569]">
           Không có học sinh nào trong danh sách điểm danh của buổi này.
         </div>
       ) : (
-        <div className="space-y-2.5">
-          {filteredRecords.map((record, index) => {
-            const isSaving = pendingStudentIds.includes(record.studentId);
-            const isEditingNote = editingNoteStudentId === record.studentId;
-            const meta = ATTENDANCE_STATUS_META[record.status];
+        <section className="wdh-card overflow-hidden">
+          <div className="wdh-panel-head flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-sm font-bold text-[#0F172A]">
+              Danh sách điểm danh ({filteredRecords.length} học sinh)
+            </h3>
+            <span className="text-xs text-[#475569]">
+              Chạm trạng thái để lưu tự động
+            </span>
+          </div>
 
-            return (
-              <article
-                key={record.id}
-                className={`rounded-xl border bg-white p-3.5 transition-colors sm:p-4 ${
-                  record.hasConsecutiveAbsenceWarning
-                    ? "border-[#FECACA] bg-[#FEF2F2]/30"
-                    : "border-[#E4E3DD]"
-                }`}
-              >
-                <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-                  <div className="min-w-0 space-y-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-mono text-xs text-[#52525B] tabular-nums">
-                        {index + 1}.
-                      </span>
-                      <h3 className="text-sm font-semibold text-[#18181B]">
-                        {record.studentName}
-                      </h3>
-                      <span
-                        className={`inline-flex items-center rounded border px-2 py-0.5 text-[11px] font-semibold ${meta.badgeClass}`}
-                      >
-                        {meta.label}
-                      </span>
-                      {record.hasConsecutiveAbsenceWarning && (
-                        <span className="inline-flex items-center gap-1 rounded border border-[#FECACA] bg-[#FEF2F2] px-2 py-0.5 text-[11px] font-semibold text-[#B91C1C]">
-                          <AlertTriangle className="h-3 w-3" />
-                          <span>
-                            Vắng KP liên tiếp {record.consecutiveUnexcusedAbsences} buổi
-                          </span>
+          <div className="divide-y divide-[#E2E8F0]">
+            {filteredRecords.map((record, index) => {
+              const isSaving = pendingStudentIds.includes(record.studentId);
+              const isEditingNote = editingNoteStudentId === record.studentId;
+              const meta = ATTENDANCE_STATUS_META[record.status];
+
+              return (
+                <article
+                  key={record.id}
+                  className={`px-4 py-3.5 transition-colors ${
+                    record.hasConsecutiveAbsenceWarning
+                      ? "bg-[#FEF2F2]/45"
+                      : "hover:bg-[#F8FAFC]/80"
+                  }`}
+                >
+                  <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-sans text-xs font-semibold text-[#475569] tabular-nums">
+                          {index + 1}.
                         </span>
-                      )}
-                      {isSaving && (
-                        <Loader2 className="h-3.5 w-3.5 animate-spin text-[#1D4ED8]" />
+                        <h4 className="text-sm font-semibold text-[#0F172A]">
+                          {record.studentName}
+                        </h4>
+                        <span
+                          className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-semibold ${meta.badgeClass}`}
+                        >
+                          {meta.label}
+                        </span>
+                        {record.hasConsecutiveAbsenceWarning && (
+                          <span className="inline-flex items-center gap-1 rounded-md border border-[#FECACA] bg-[#FEF2F2] px-2 py-0.5 text-[11px] font-semibold text-[#B91C1C]">
+                            <AlertTriangle className="h-3 w-3 shrink-0" />
+                            <span>
+                              Vắng KP liên tiếp {record.consecutiveUnexcusedAbsences} buổi
+                            </span>
+                          </span>
+                        )}
+                        {isSaving && (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin text-[#1D4ED8]" />
+                        )}
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-[#475569]">
+                        <span className="font-sans tabular-nums">
+                          {record.studentPhone ?? "Chưa có SĐT"}
+                        </span>
+                        {record.schoolGrade && <span>· {record.schoolGrade}</span>}
+                      </div>
+                      {record.note && !isEditingNote && (
+                        <p className="inline-block max-w-full break-words rounded-md border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-1 text-xs text-[#334155]">
+                          Ghi chú: {record.note}
+                        </p>
                       )}
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-2 text-xs text-[#52525B]">
-                      <span className="font-mono tabular-nums">
-                        {record.studentPhone ?? "Chưa có SĐT"}
-                      </span>
-                      {record.schoolGrade && <span>· {record.schoolGrade}</span>}
-                      {record.note && !isEditingNote && (
-                        <span className="rounded bg-[#F8F7F4] px-2 py-0.5 text-[#18181B]">
-                          Ghi chú: {record.note}
-                        </span>
-                      )}
+                    {/* Grouped 5-state segmented status bar + separated Note trigger */}
+                    <div className="grid w-full grid-cols-3 gap-1.5 rounded-xl bg-[#E5EBF3] p-1.5 sm:flex sm:w-auto sm:flex-wrap sm:items-center sm:gap-2 sm:rounded-none sm:bg-transparent sm:p-0 lg:shrink-0 lg:flex-nowrap">
+                      <div className="contents sm:inline-flex sm:flex-wrap sm:items-center sm:gap-1 sm:rounded-lg sm:bg-[#E5EBF3] sm:p-1 lg:flex-nowrap">
+                        {ATTENDANCE_STATUS_ORDER.map((statusOption) => {
+                          const optMeta = ATTENDANCE_STATUS_META[statusOption];
+                          const selected = record.status === statusOption;
+                          return (
+                            <button
+                              key={statusOption}
+                              type="button"
+                              disabled={isTransitioning || isSaving}
+                              aria-pressed={selected}
+                              onClick={() =>
+                                void handleSelectStatus(record.studentId, statusOption)
+                              }
+                              className={`inline-flex min-h-[44px] shrink-0 cursor-pointer items-center justify-center whitespace-nowrap rounded-md border px-2 py-1 text-center text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-60 sm:min-h-[34px] sm:px-2.5 ${
+                                selected
+                                  ? `${optMeta.activeClass} shadow-xs`
+                                  : "border-transparent bg-transparent text-[#334155] hover:bg-white/80 hover:text-[#0F172A]"
+                              }`}
+                            >
+                              {optMeta.shortLabel}
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      <button
+                        type="button"
+                        disabled={isTransitioning}
+                        onClick={() => {
+                          if (isEditingNote) {
+                            setEditingNoteStudentId(null);
+                          } else {
+                            setNoteDraft(record.note ?? "");
+                            setEditingNoteStudentId(record.studentId);
+                          }
+                        }}
+                        aria-label={`Ghi chú cho ${record.studentName}`}
+                        className={`inline-flex min-h-[44px] shrink-0 cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-md border px-2 py-1.5 text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-60 sm:min-h-[36px] sm:rounded-lg sm:px-2.5 ${
+                          isEditingNote || record.note
+                            ? "border-[#93C5FD] bg-[#EFF6FF] text-[#1D4ED8]"
+                            : "border-[#CBD5E1] bg-white text-[#475569] hover:bg-[#F8FAFC] hover:text-[#0F172A]"
+                        }`}
+                      >
+                        <MessageSquare className="h-3.5 w-3.5 shrink-0" />
+                        <span>Ghi chú</span>
+                      </button>
                     </div>
                   </div>
 
-                  {/* Large 1-tap status pills (color + text label, min-h 44px) */}
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {ATTENDANCE_STATUS_ORDER.map((statusOption) => {
-                      const optMeta = ATTENDANCE_STATUS_META[statusOption];
-                      const selected = record.status === statusOption;
-                      return (
+                  {isEditingNote && (
+                    <div className="mt-3 flex flex-col gap-2 border-t border-[#E2E8F0] pt-3 sm:flex-row sm:items-center">
+                      <input
+                        type="text"
+                        maxLength={MAX_ATTENDANCE_NOTE_LENGTH}
+                        value={noteDraft}
+                        onChange={(e) => setNoteDraft(e.target.value)}
+                        placeholder="Nhập ghi chú ngắn (VD: Xin phép ốm, đến muộn 15p, học bù Ca B...)"
+                        className="wdh-input min-h-[44px] flex-1 px-3 py-2 text-sm sm:min-h-[38px]"
+                      />
+                      <div className="flex items-center gap-2">
                         <button
-                          key={statusOption}
                           type="button"
                           disabled={isTransitioning || isSaving}
-                          aria-pressed={selected}
                           onClick={() =>
-                            void handleSelectStatus(record.studentId, statusOption)
+                            void handleSaveNote(record.studentId, record.status)
                           }
-                          className={`min-h-[44px] cursor-pointer rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-60 sm:min-h-[38px] ${
-                            selected
-                              ? optMeta.activeClass
-                              : "border-[#E4E3DD] bg-[#F8F7F4] text-[#18181B] hover:bg-[#F2F0EA]"
-                          }`}
+                          className="min-h-[44px] cursor-pointer rounded-lg bg-[#1D4ED8] px-4 py-2 text-xs font-semibold text-white hover:bg-[#1E40AF] disabled:opacity-60 sm:min-h-[38px]"
                         >
-                          {optMeta.shortLabel}
+                          Lưu ghi chú
                         </button>
-                      );
-                    })}
-
-                    <button
-                      type="button"
-                      disabled={isTransitioning}
-                      onClick={() => {
-                        if (isEditingNote) {
-                          setEditingNoteStudentId(null);
-                        } else {
-                          setNoteDraft(record.note ?? "");
-                          setEditingNoteStudentId(record.studentId);
-                        }
-                      }}
-                      aria-label={`Ghi chú cho ${record.studentName}`}
-                      className="inline-flex min-h-[44px] cursor-pointer items-center gap-1 rounded-lg border border-[#E4E3DD] bg-white px-2.5 py-1.5 text-xs font-medium text-[#52525B] hover:bg-[#F2F0EA] disabled:cursor-not-allowed disabled:opacity-60 sm:min-h-[38px]"
-                    >
-                      <MessageSquare className="h-3.5 w-3.5" />
-                      <span>Ghi chú</span>
-                    </button>
-                  </div>
-                </div>
-
-                {isEditingNote && (
-                  <div className="mt-3 flex flex-col gap-2 border-t border-[#E4E3DD] pt-3 sm:flex-row sm:items-center">
-                    <input
-                      type="text"
-                      maxLength={MAX_ATTENDANCE_NOTE_LENGTH}
-                      value={noteDraft}
-                      onChange={(e) => setNoteDraft(e.target.value)}
-                      placeholder="Nhập ghi chú ngắn (VD: Xin phép ốm, đến muộn 15p, học bù Ca B...)"
-                      className="min-h-[44px] flex-1 rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm text-[#18181B]"
-                    />
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        disabled={isTransitioning || isSaving}
-                        onClick={() =>
-                          void handleSaveNote(record.studentId, record.status)
-                        }
-                        className="min-h-[44px] cursor-pointer rounded-lg bg-[#1D4ED8] px-4 py-2 text-xs font-semibold text-white hover:bg-[#1E40AF] disabled:opacity-60 sm:min-h-[38px]"
-                      >
-                        Lưu ghi chú
-                      </button>
-                      <button
-                        type="button"
-                        disabled={isTransitioning || isSaving}
-                        onClick={() => setEditingNoteStudentId(null)}
-                        className="min-h-[44px] cursor-pointer rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-xs font-medium text-[#52525B] disabled:opacity-60 sm:min-h-[38px]"
-                      >
-                        Hủy
-                      </button>
+                        <button
+                          type="button"
+                          disabled={isTransitioning || isSaving}
+                          onClick={() => setEditingNoteStudentId(null)}
+                          className="min-h-[44px] cursor-pointer rounded-lg border border-[#CBD5E1] bg-white px-3 py-2 text-xs font-semibold text-[#475569] hover:bg-[#F8FAFC] disabled:opacity-60 sm:min-h-[38px]"
+                        >
+                          Hủy
+                        </button>
+                      </div>
                     </div>
-                  </div>
-                )}
-              </article>
-            );
-          })}
-        </div>
+                  )}
+                </article>
+              );
+            })}
+          </div>
+        </section>
       )}
 
       {/* Personalized Parent Zalo Messaging Panel */}
       {absentOrLateRecords.length > 0 && (
-        <section className="overflow-hidden rounded-xl border border-[#FDE68A] bg-[#FFFBEB]/40 p-4 sm:p-5">
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h3 className="text-sm font-semibold text-[#18181B]">
-                Nhắn Zalo riêng từng phụ huynh ({absentOrLateRecords.length} em vắng / đi muộn)
-              </h3>
-              <p className="mt-0.5 text-xs text-[#52525B]">
-                Hệ thống tự lấy SĐT phụ huynh (hoặc SĐT đăng ký của tài khoản) và soạn sẵn lời nhắn cá nhân hóa.
-              </p>
-            </div>
+        <section className="wdh-card overflow-hidden">
+          <div className="border-b border-[#FDE68A] bg-[#FFFBEB] px-4 py-3 sm:px-5">
+            <h3 className="text-sm font-bold text-[#92400E]">
+              Nhắn Zalo riêng từng phụ huynh ({absentOrLateRecords.length} em vắng / đi muộn)
+            </h3>
+            <p className="mt-0.5 text-xs text-[#78350F]">
+              Hệ thống tự lấy SĐT phụ huynh (hoặc SĐT đăng ký của tài khoản) và soạn sẵn lời nhắn cá nhân hóa.
+            </p>
           </div>
 
-          <div className="space-y-3">
+          <div className="divide-y divide-[#E2E8F0]">
             {absentOrLateRecords.map((record) => {
               const targetPhone = resolveParentZaloPhone(
                 record.studentPhone,
@@ -745,11 +781,11 @@ export function SessionRollCallBoard({
               return (
                 <div
                   key={`zalo-${record.studentId}`}
-                  className="rounded-lg border border-[#E4E3DD] bg-white p-3.5"
+                  className="bg-white p-4"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-sm font-semibold text-[#18181B]">
+                      <span className="text-sm font-semibold text-[#0F172A]">
                         {record.studentName}
                       </span>
                       <span
@@ -758,12 +794,12 @@ export function SessionRollCallBoard({
                         {meta.label}
                       </span>
                       {targetPhone ? (
-                        <span className="inline-flex items-center gap-1 font-mono text-xs text-[#52525B]">
+                        <span className="inline-flex items-center gap-1 font-sans text-xs tabular-nums text-[#475569]">
                           <Phone className="h-3 w-3" />
                           {targetPhone}
                         </span>
                       ) : (
-                        <span className="text-xs text-[#B45309]">
+                        <span className="text-xs font-medium text-[#B45309]">
                           Chưa có SĐT phụ huynh
                         </span>
                       )}
@@ -778,7 +814,7 @@ export function SessionRollCallBoard({
                             message
                           )
                         }
-                        className="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-lg border border-[#E4E3DD] bg-[#F8F7F4] px-3 py-1.5 text-xs font-semibold text-[#18181B] hover:bg-[#F2F0EA] sm:min-h-[36px]"
+                        className="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-lg border border-[#CBD5E1] bg-white px-3 py-1.5 text-xs font-semibold text-[#334155] hover:bg-[#F8FAFC] sm:min-h-[34px]"
                       >
                         {copiedParentStudentId === record.studentId ? (
                           <>
@@ -787,7 +823,7 @@ export function SessionRollCallBoard({
                           </>
                         ) : (
                           <>
-                            <Copy className="h-3.5 w-3.5 text-[#52525B]" />
+                            <Copy className="h-3.5 w-3.5 text-[#475569]" />
                             <span>Copy tin nhắn</span>
                           </>
                         )}
@@ -798,7 +834,7 @@ export function SessionRollCallBoard({
                           href={zaloHref}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg bg-[#1D4ED8] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#1E40AF] sm:min-h-[36px]"
+                          className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-[#93C5FD] bg-[#EFF6FF] px-3 py-1.5 text-xs font-semibold text-[#1D4ED8] hover:bg-[#DBEAFE] sm:min-h-[34px]"
                         >
                           <span>Mở Zalo phụ huynh</span>
                           <ExternalLink className="h-3.5 w-3.5" />
@@ -807,7 +843,7 @@ export function SessionRollCallBoard({
                     </div>
                   </div>
 
-                  <p className="mt-2 whitespace-pre-line rounded-md bg-[#F8F7F4] px-3 py-2 text-xs leading-relaxed text-[#52525B]">
+                  <p className="mt-2.5 whitespace-pre-line rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2 text-xs leading-relaxed text-[#334155]">
                     {message}
                   </p>
                 </div>
@@ -822,38 +858,42 @@ export function SessionRollCallBoard({
           role="dialog"
           aria-modal="true"
           aria-labelledby="delete-session-confirm-title"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          className="wdh-modal-backdrop fixed inset-0 z-50 flex items-center justify-center p-4"
           onClick={() => {
             if (!deletingSession) setConfirmDeleteOpen(false);
           }}
         >
           <div
-            className="w-full max-w-md rounded-2xl border border-[#E4E3DD] bg-white p-5 shadow-2xl"
+            className="wdh-modal-shell w-full max-w-md overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
-            <h3
-              id="delete-session-confirm-title"
-              className="text-base font-bold text-[#18181B]"
-            >
-              Xác nhận xóa buổi điểm danh?
-            </h3>
-            <p className="mt-2 text-sm text-[#52525B]">
-              Buổi học ngày{" "}
-              <strong className="text-[#18181B]">
-                {formatVnDisplayDate(session.sessionDate)}
-              </strong>{" "}
-              ({session.classGroupName}) cùng toàn bộ{" "}
-              <strong className="text-[#18181B]">
-                {session.records.length} bản ghi điểm danh
-              </strong>{" "}
-              sẽ bị xóa vĩnh viễn và không thể khôi phục.
-            </p>
-            <div className="mt-5 flex justify-end gap-2">
+            <div className="border-b border-[#E2E8F0] px-5 py-4">
+              <h3
+                id="delete-session-confirm-title"
+                className="text-base font-bold text-[#0F172A]"
+              >
+                Xác nhận xóa buổi điểm danh?
+              </h3>
+            </div>
+            <div className="px-5 py-4">
+              <p className="text-sm leading-relaxed text-[#475569]">
+                Buổi học ngày{" "}
+                <strong className="text-[#0F172A]">
+                  {formatVnDisplayDate(session.sessionDate)}
+                </strong>{" "}
+                ({session.classGroupName}) cùng toàn bộ{" "}
+                <strong className="text-[#0F172A]">
+                  {session.records.length} bản ghi điểm danh
+                </strong>{" "}
+                sẽ bị xóa vĩnh viễn và không thể khôi phục.
+              </p>
+            </div>
+            <div className="flex justify-end gap-2 border-t border-[#E2E8F0] bg-[#F8FAFC] px-5 py-3">
               <button
                 type="button"
                 disabled={deletingSession}
                 onClick={() => setConfirmDeleteOpen(false)}
-                className="min-h-[44px] cursor-pointer rounded-lg border border-[#E4E3DD] bg-white px-4 py-2 text-xs font-semibold text-[#18181B] hover:bg-[#F2F0EA] disabled:opacity-50 sm:min-h-[38px]"
+                className="min-h-[44px] cursor-pointer rounded-lg border border-[#CBD5E1] bg-white px-4 py-2 text-xs font-semibold text-[#334155] hover:bg-[#F8FAFC] disabled:opacity-50 sm:min-h-[36px]"
               >
                 Hủy
               </button>
@@ -861,7 +901,7 @@ export function SessionRollCallBoard({
                 type="button"
                 disabled={deletingSession}
                 onClick={() => void handleConfirmDeleteSession()}
-                className="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-lg bg-[#B91C1C] px-4 py-2 text-xs font-semibold text-white hover:bg-[#991B1B] disabled:opacity-50 sm:min-h-[38px]"
+                className="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-lg bg-[#B91C1C] px-4 py-2 text-xs font-semibold text-white hover:bg-[#991B1B] disabled:opacity-50 sm:min-h-[36px]"
               >
                 {deletingSession && (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />

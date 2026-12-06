@@ -45,8 +45,8 @@ export function CancelGoogleOnboardingButton({
       disabled={loading}
       className={
         variant === "inline"
-          ? "inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50 disabled:opacity-60"
-          : "inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50 hover:text-slate-900 disabled:opacity-60"
+          ? "inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl border border-[#D5DDE8] bg-white px-4 py-2 text-sm font-medium text-[#18181B] transition hover:border-[#94A3B8] hover:bg-[#F1F5F9] disabled:opacity-60"
+          : "inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-[#D5DDE8] bg-white px-3 py-1.5 text-xs font-medium text-[#52525B] transition hover:border-[#94A3B8] hover:bg-[#F1F5F9] hover:text-[#18181B] disabled:opacity-60 sm:min-h-[36px]"
       }
     >
       {loading ? (

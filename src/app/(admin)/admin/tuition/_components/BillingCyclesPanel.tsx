@@ -2,7 +2,8 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { BillingMode } from "@prisma/client";
-import { ArrowRight, CalendarPlus, Loader2, Pencil, Trash2 } from "lucide-react";
+import { ArrowRight, CalendarPlus, Loader2, Pencil, Trash2, X } from "lucide-react";
+import { Select } from "@/components/ui/Select";
 import {
   type BillingCycleDto,
   type TuitionClassOptionDto,
@@ -305,52 +306,53 @@ export function BillingCyclesPanel({
         </div>
       )}
 
-      <section className="rounded-xl border border-[#E4E3DD] bg-white p-5">
-        <div className="mb-4">
-          <h2 className="text-base font-semibold tracking-[-0.01em] text-[#18181B]">
+      <section className="wdh-card overflow-hidden">
+        <div className="wdh-panel-head px-5 py-3.5">
+          <h2 className="text-sm font-bold text-[#0F172A]">
             Phát hành đợt thu học phí theo tháng
           </h2>
-          <p className="mt-1 text-xs text-[#52525B]">
-            Mỗi kỳ thu tạo bộ hóa đơn độc lập (trạng thái ban đầu màu trắng) cho toàn bộ học sinh đang học mà không ghi đè hay xóa lịch sử các tháng trước.
+          <p className="mt-0.5 text-xs text-[#475569]">
+            Mỗi kỳ thu tạo bộ hóa đơn độc lập cho toàn bộ học sinh đang học mà không ghi đè lịch sử các tháng trước.
           </p>
         </div>
 
+        <div className="p-5">
         {monthlyClasses.length === 0 ? (
           <div className="rounded-lg border border-[#FDE68A] bg-[#FFFBEB] px-4 py-3 text-sm text-[#B45309]">
-            Chưa có lớp nào đang cấu hình chế độ <strong>Thu theo tháng (MONTHLY)</strong>. Vào mục <strong>Khóa &amp; Lớp học → Sửa ca học</strong> để bật thu phí theo tháng trước khi phát hành đợt thu.
+            Chưa có lớp nào đang cấu hình chế độ <strong>Thu theo tháng</strong>. Vào mục <strong>Khóa &amp; Lớp học → Sửa ca học</strong> để bật thu phí theo tháng trước khi phát hành đợt thu.
           </div>
         ) : (
           <form
             onSubmit={handleCreateCycle}
-            className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3"
+            className="grid min-w-0 gap-4 sm:grid-cols-2 lg:grid-cols-3"
           >
-            <div>
+            <div className="min-w-0 sm:col-span-2 lg:col-span-3">
               <label
                 htmlFor="cycle-class-group"
                 className="block text-xs font-semibold text-[#18181B]"
               >
                 Lớp học (chế độ Theo tháng)
               </label>
-              <select
+              <Select
                 id="cycle-class-group"
                 value={classGroupId}
                 onChange={(e) => handleClassChange(e.target.value)}
-                className="mt-1.5 w-full min-h-[44px] rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm text-[#18181B]"
+                className="wdh-input mt-1.5 min-h-[44px] w-full min-w-0 px-3 py-2 text-sm sm:min-h-[40px]"
               >
                 {monthlyClasses.map((group) => (
                   <option key={group.id} value={group.id}>
                     {group.courseTitle} — {group.name} ({group.activeCount} HS)
                   </option>
                 ))}
-              </select>
+              </Select>
             </div>
 
             <div>
               <label
                 htmlFor="cycle-period-month"
-                className="block text-xs font-semibold text-[#18181B]"
+                className="block text-xs font-semibold text-[#334155]"
               >
-                Kỳ tháng (YYYY-MM)
+                Kỳ tháng
               </label>
               <input
                 id="cycle-period-month"
@@ -358,14 +360,14 @@ export function BillingCyclesPanel({
                 required
                 value={periodMonth}
                 onChange={(e) => handlePeriodChange(e.target.value)}
-                className="mt-1.5 w-full min-h-[44px] rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 font-mono text-sm text-[#18181B]"
+                className="wdh-input mt-1.5 min-h-[44px] w-full px-3 py-2 font-sans text-sm tabular-nums sm:min-h-[40px]"
               />
             </div>
 
             <div>
               <label
                 htmlFor="cycle-title"
-                className="block text-xs font-semibold text-[#18181B]"
+                className="block text-xs font-semibold text-[#334155]"
               >
                 Tên khoản thu
               </label>
@@ -382,15 +384,15 @@ export function BillingCyclesPanel({
                       nextVal !== buildDefaultTitle(periodMonth)
                   );
                 }}
-                placeholder="VD: Học phí Tháng 12/2026"
-                className="mt-1.5 w-full min-h-[44px] rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm text-[#18181B]"
+                placeholder="VD: Tháng 12/2026"
+                className="wdh-input mt-1.5 min-h-[44px] w-full px-3 py-2 text-sm sm:min-h-[40px]"
               />
             </div>
 
             <div>
               <label
                 htmlFor="cycle-amount"
-                className="block text-xs font-semibold text-[#18181B]"
+                className="block text-xs font-semibold text-[#334155]"
               >
                 Số tiền cần đóng (VND)
               </label>
@@ -403,14 +405,14 @@ export function BillingCyclesPanel({
                 value={amount}
                 onChange={(e) => setAmount(e.target.value)}
                 placeholder="VD: 600000"
-                className="mt-1.5 w-full min-h-[44px] rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 font-mono tabular-nums text-sm text-[#18181B]"
+                className="wdh-input mt-1.5 min-h-[44px] w-full px-3 py-2 font-sans text-sm tabular-nums sm:min-h-[40px]"
               />
             </div>
 
             <div>
               <label
                 htmlFor="cycle-due-date"
-                className="block text-xs font-semibold text-[#18181B]"
+                className="block text-xs font-semibold text-[#334155]"
               >
                 Hạn thanh toán
               </label>
@@ -420,14 +422,14 @@ export function BillingCyclesPanel({
                 required
                 value={dueDate}
                 onChange={(e) => setDueDate(e.target.value)}
-                className="mt-1.5 w-full min-h-[44px] rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm text-[#18181B]"
+                className="wdh-input mt-1.5 min-h-[44px] w-full px-3 py-2 font-sans text-sm tabular-nums sm:min-h-[40px]"
               />
             </div>
 
             <div>
               <label
                 htmlFor="cycle-grace-days"
-                className="block text-xs font-semibold text-[#18181B]"
+                className="block text-xs font-semibold text-[#334155]"
               >
                 Số ngày ân hạn (từ tháng thứ 2)
               </label>
@@ -438,7 +440,7 @@ export function BillingCyclesPanel({
                 max={60}
                 value={graceDays}
                 onChange={(e) => setGraceDays(e.target.value)}
-                className="mt-1.5 w-full min-h-[44px] rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 font-mono tabular-nums text-sm text-[#18181B]"
+                className="wdh-input mt-1.5 min-h-[44px] w-full px-3 py-2 font-sans text-sm tabular-nums sm:min-h-[40px]"
               />
             </div>
 
@@ -446,7 +448,7 @@ export function BillingCyclesPanel({
               <button
                 type="submit"
                 disabled={submitting}
-                className="inline-flex min-h-[44px] cursor-pointer items-center gap-2 rounded-lg bg-[#1D4ED8] px-5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-[#1E40AF] disabled:opacity-60"
+                className="inline-flex min-h-[44px] w-full cursor-pointer items-center justify-center gap-2 rounded-lg bg-[#1D4ED8] px-5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-[#1E40AF] disabled:opacity-60 sm:w-auto sm:whitespace-nowrap"
               >
                 {submitting ? (
                   <Loader2 className="h-4 w-4 animate-spin" />
@@ -458,19 +460,20 @@ export function BillingCyclesPanel({
             </div>
           </form>
         )}
+        </div>
       </section>
 
       <section className="space-y-3">
-        <h3 className="text-sm font-semibold text-[#18181B]">
+        <h3 className="text-sm font-bold text-[#0F172A]">
           Lịch sử các đợt thu đã phát hành ({billingCycles.length})
         </h3>
 
         {billingCycles.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-[#E4E3DD] bg-white px-6 py-10 text-center text-sm text-[#52525B]">
+          <div className="rounded-xl border border-dashed border-[#CBD5E1] bg-white px-6 py-10 text-center text-sm text-[#475569]">
             Chưa có đợt thu theo tháng nào được phát hành.
           </div>
         ) : (
-          <div className="grid gap-3 md:grid-cols-2">
+          <div className="space-y-3">
             {billingCycles.map((cycle) => {
               const progress =
                 cycle.stats.total > 0
@@ -480,81 +483,92 @@ export function BillingCyclesPanel({
               return (
                 <article
                   key={cycle.id}
-                  className="rounded-xl border border-[#E4E3DD] bg-white p-4"
+                  className="wdh-card min-w-0 p-4 sm:p-5"
                 >
-                  <div className="flex items-start justify-between gap-3">
-                    <div>
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="rounded border border-[#E4E3DD] bg-[#F8F7F4] px-2 py-0.5 font-mono text-xs font-semibold text-[#18181B]">
-                          {cycle.periodMonth}
-                        </span>
-                        <span className="text-xs font-medium text-[#52525B]">
-                          {cycle.courseTitle} · {cycle.classGroupName}
-                        </span>
+                  <div className="space-y-2.5">
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="rounded-md bg-[#F1F5F9] px-2 py-0.5 font-mono text-xs font-semibold text-[#0F172A] tabular-nums ring-1 ring-inset ring-[#CBD5E1]">
+                            {cycle.periodMonth}
+                          </span>
+                          <span className="text-xs font-medium text-[#475569]">
+                            {cycle.courseTitle} · {cycle.classGroupName}
+                          </span>
+                        </div>
+                        <h4 className="mt-1.5 text-base font-bold text-[#0F172A]">
+                          {cycle.title}
+                        </h4>
                       </div>
-                      <h4 className="mt-1.5 text-sm font-semibold text-[#18181B]">
-                        {cycle.title}
-                      </h4>
-                      <p className="mt-0.5 text-xs text-[#52525B] tabular-nums">
-                        Mức thu:{" "}
-                        <strong className="font-mono text-[#18181B]">
-                          {formatVnd(cycle.amount)}
-                        </strong>{" "}
-                        · Hạn {formatShortViDate(cycle.dueDate)} (+{cycle.graceDays} ngày ân hạn)
-                      </p>
+
+                      <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          disabled={busyCycleId === cycle.id}
+                          onClick={() =>
+                            editingCycleId === cycle.id
+                              ? setEditingCycleId(null)
+                              : startEditingCycle(cycle)
+                          }
+                          className="inline-flex min-h-[44px] cursor-pointer items-center gap-1 rounded-lg border border-[#CBD5E1] bg-white px-2.5 py-1.5 text-xs font-medium text-[#0F172A] hover:bg-[#F8FAFC] disabled:opacity-50 sm:min-h-[36px]"
+                        >
+                          {editingCycleId === cycle.id ? (
+                            <X className="h-3.5 w-3.5 text-[#475569]" />
+                          ) : (
+                            <Pencil className="h-3.5 w-3.5 text-[#475569]" />
+                          )}
+                          <span>{editingCycleId === cycle.id ? "Đóng" : "Sửa"}</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busyCycleId === cycle.id}
+                          onClick={() => {
+                            setErrorMessage(null);
+                            setFeedbackMessage(null);
+                            setConfirmDeleteCycle(cycle);
+                          }}
+                          aria-label={`Xóa đợt thu ${cycle.title}`}
+                          className="inline-flex min-h-[44px] cursor-pointer items-center gap-1 rounded-lg border border-[#FECACA] bg-white px-2.5 py-1.5 text-xs font-medium text-[#B91C1C] hover:bg-[#FEF2F2] disabled:opacity-50 sm:min-h-[36px]"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          <span>Xóa</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onSelectCycleToReview(cycle.classGroupId, cycle.id)
+                          }
+                          className="inline-flex min-h-[44px] shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-lg border border-[#BFDBFE] bg-[#EFF6FF] px-3 py-1.5 text-xs font-semibold text-[#1D4ED8] hover:bg-[#DBEAFE] sm:min-h-[36px]"
+                        >
+                          <span>Xem hóa đơn</span>
+                          <ArrowRight className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
                     </div>
 
-                    <div className="flex shrink-0 flex-wrap items-center gap-1.5">
-                      <button
-                        type="button"
-                        disabled={busyCycleId === cycle.id}
-                        onClick={() =>
-                          editingCycleId === cycle.id
-                            ? setEditingCycleId(null)
-                            : startEditingCycle(cycle)
-                        }
-                        className="inline-flex min-h-[44px] sm:min-h-[36px] cursor-pointer items-center gap-1 rounded-lg border border-[#E4E3DD] bg-white px-2.5 py-1.5 text-xs font-medium text-[#18181B] hover:bg-[#F2F0EA] disabled:opacity-50"
-                      >
-                        <Pencil className="h-3.5 w-3.5 text-[#52525B]" />
-                        <span>{editingCycleId === cycle.id ? "Đóng" : "Sửa"}</span>
-                      </button>
-                      <button
-                        type="button"
-                        disabled={busyCycleId === cycle.id}
-                        onClick={() => {
-                          setErrorMessage(null);
-                          setFeedbackMessage(null);
-                          setConfirmDeleteCycle(cycle);
-                        }}
-                        aria-label={`Xóa đợt thu ${cycle.title}`}
-                        className="inline-flex min-h-[44px] sm:min-h-[36px] cursor-pointer items-center gap-1 rounded-lg border border-[#E4E3DD] bg-white px-2.5 py-1.5 text-xs font-medium text-[#B91C1C] hover:bg-[#FEF2F2] disabled:opacity-50"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                        <span>Xóa</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          onSelectCycleToReview(cycle.classGroupId, cycle.id)
-                        }
-                        className="inline-flex min-h-[44px] sm:min-h-[36px] shrink-0 cursor-pointer items-center gap-1 rounded-lg border border-[#E4E3DD] bg-white px-3 py-1.5 text-xs font-medium text-[#1D4ED8] hover:bg-[#EFF6FF]"
-                      >
-                        <span>Xem hóa đơn</span>
-                        <ArrowRight className="h-3.5 w-3.5" />
-                      </button>
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-sans text-xs text-[#52525B] tabular-nums">
+                      <span>
+                        Mức thu:{" "}
+                        <strong className="whitespace-nowrap font-semibold text-[#18181B]">
+                          {formatVnd(cycle.amount)}
+                        </strong>
+                      </span>
+                      <span className="whitespace-nowrap">
+                        Hạn {formatShortViDate(cycle.dueDate)} (+{cycle.graceDays} ngày ân hạn)
+                      </span>
                     </div>
                   </div>
 
                   {editingCycleId === cycle.id && (
                     <form
                       onSubmit={(e) => void handleSaveEditCycle(e, cycle)}
-                      className="mt-3 space-y-3 rounded-xl border border-[#BFDBFE] bg-[#F8F7F4] p-3.5"
+                      className="mt-3 space-y-3 rounded-xl border border-[#BFDBFE] bg-[#F8FAFC] p-3.5"
                     >
                       <div className="grid gap-3 sm:grid-cols-2">
                         <div className="sm:col-span-2">
                           <label
                             htmlFor={`edit-cycle-title-${cycle.id}`}
-                            className="block text-xs font-semibold text-[#18181B]"
+                            className="block text-xs font-semibold text-[#334155]"
                           >
                             Tên khoản thu
                           </label>
@@ -564,14 +578,14 @@ export function BillingCyclesPanel({
                             required
                             value={editTitle}
                             onChange={(e) => setEditTitle(e.target.value)}
-                            className="mt-1 min-h-[44px] sm:min-h-[40px] w-full rounded-lg border border-[#E4E3DD] bg-white px-2.5 py-1.5 text-xs text-[#18181B]"
+                            className="wdh-input mt-1 min-h-[44px] w-full px-2.5 py-1.5 text-xs sm:min-h-[40px]"
                           />
                         </div>
 
                         <div>
                           <label
                             htmlFor={`edit-cycle-amount-${cycle.id}`}
-                            className="block text-xs font-semibold text-[#18181B]"
+                            className="block text-xs font-semibold text-[#334155]"
                           >
                             Số tiền cần đóng (VND)
                           </label>
@@ -583,14 +597,14 @@ export function BillingCyclesPanel({
                             step={1000}
                             value={editAmount}
                             onChange={(e) => setEditAmount(e.target.value)}
-                            className="mt-1 min-h-[44px] sm:min-h-[40px] w-full rounded-lg border border-[#E4E3DD] bg-white px-2.5 py-1.5 font-mono text-xs text-[#18181B] tabular-nums"
+                            className="wdh-input mt-1 min-h-[44px] w-full px-2.5 py-1.5 font-sans text-xs tabular-nums sm:min-h-[40px]"
                           />
                         </div>
 
                         <div>
                           <label
                             htmlFor={`edit-cycle-due-${cycle.id}`}
-                            className="block text-xs font-semibold text-[#18181B]"
+                            className="block text-xs font-semibold text-[#334155]"
                           >
                             Hạn thanh toán
                           </label>
@@ -600,14 +614,14 @@ export function BillingCyclesPanel({
                             required
                             value={editDueDate}
                             onChange={(e) => setEditDueDate(e.target.value)}
-                            className="mt-1 min-h-[44px] sm:min-h-[40px] w-full rounded-lg border border-[#E4E3DD] bg-white px-2.5 py-1.5 text-xs text-[#18181B]"
+                            className="wdh-input mt-1 min-h-[44px] w-full px-2.5 py-1.5 text-xs sm:min-h-[40px]"
                           />
                         </div>
 
                         <div>
                           <label
                             htmlFor={`edit-cycle-grace-${cycle.id}`}
-                            className="block text-xs font-semibold text-[#18181B]"
+                            className="block text-xs font-semibold text-[#334155]"
                           >
                             Số ngày ân hạn
                           </label>
@@ -618,7 +632,7 @@ export function BillingCyclesPanel({
                             max={60}
                             value={editGraceDays}
                             onChange={(e) => setEditGraceDays(e.target.value)}
-                            className="mt-1 min-h-[44px] sm:min-h-[40px] w-full rounded-lg border border-[#E4E3DD] bg-white px-2.5 py-1.5 font-mono text-xs text-[#18181B] tabular-nums"
+                            className="wdh-input mt-1 min-h-[44px] w-full px-2.5 py-1.5 font-sans text-xs tabular-nums sm:min-h-[40px]"
                           />
                         </div>
                       </div>
@@ -628,14 +642,14 @@ export function BillingCyclesPanel({
                           type="button"
                           disabled={busyCycleId === cycle.id}
                           onClick={() => setEditingCycleId(null)}
-                          className="min-h-[44px] sm:min-h-[40px] cursor-pointer rounded-lg border border-[#E4E3DD] bg-white px-3 py-1.5 text-xs font-medium text-[#52525B] hover:bg-[#F2F0EA]"
+                          className="min-h-[44px] cursor-pointer rounded-lg border border-[#CBD5E1] bg-white px-3 py-1.5 text-xs font-medium text-[#334155] hover:bg-[#F1F5F9] sm:min-h-[38px]"
                         >
                           Hủy
                         </button>
                         <button
                           type="submit"
                           disabled={busyCycleId === cycle.id}
-                          className="inline-flex min-h-[44px] sm:min-h-[40px] cursor-pointer items-center gap-1.5 rounded-lg bg-[#1D4ED8] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#1E40AF] disabled:opacity-60"
+                          className="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-lg bg-[#1D4ED8] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#1E40AF] disabled:opacity-60 sm:min-h-[38px]"
                         >
                           {busyCycleId === cycle.id && (
                             <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -646,22 +660,22 @@ export function BillingCyclesPanel({
                     </form>
                   )}
 
-                  <div className="mt-3 space-y-2 border-t border-[#E4E3DD] pt-3">
+                  <div className="mt-3 space-y-2 border-t border-[#E2E8F0] pt-3">
                     <div className="flex items-center justify-between text-xs tabular-nums">
-                      <span className="text-[#52525B]">
+                      <span className="text-[#475569]">
                         Tiến độ xác nhận ({cycle.stats.approved}/{cycle.stats.total} HS)
                       </span>
                       <span className="font-semibold text-[#047857]">
                         {progress}%
                       </span>
                     </div>
-                    <div className="h-2 w-full overflow-hidden rounded-full bg-[#F2F0EA]">
+                    <div className="h-2 w-full overflow-hidden rounded-full bg-[#E2E8F0]">
                       <div
                         className="h-full rounded-full bg-[#047857]"
                         style={{ width: `${progress}%` }}
                       />
                     </div>
-                    <div className="flex flex-wrap gap-3 text-[11px] tabular-nums text-[#52525B]">
+                    <div className="flex flex-wrap gap-3 text-xs tabular-nums text-[#475569]">
                       <span>Chưa đóng: {cycle.stats.unpaid}</span>
                       <span className="font-medium text-[#B45309]">
                         Chờ duyệt: {cycle.stats.pendingReview}
@@ -688,34 +702,38 @@ export function BillingCyclesPanel({
           role="dialog"
           aria-modal="true"
           aria-labelledby="delete-cycle-confirm-title"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          className="wdh-modal-backdrop fixed inset-0 z-50 flex items-center justify-center p-4"
           onClick={() => {
             if (busyCycleId === null) setConfirmDeleteCycle(null);
           }}
         >
           <div
-            className="w-full max-w-md rounded-2xl border border-[#E4E3DD] bg-white p-5 shadow-2xl"
+            className="wdh-modal-shell w-full max-w-md overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
-            <h3
-              id="delete-cycle-confirm-title"
-              className="text-base font-bold text-[#18181B]"
-            >
-              Xác nhận xóa đợt thu học phí?
-            </h3>
-            <p className="mt-2 text-sm text-[#52525B]">
-              Đợt thu{" "}
-              <strong className="text-[#18181B]">
-                {confirmDeleteCycle.title}
-              </strong>{" "}
-              ({confirmDeleteCycle.periodMonth}) và các hóa đơn chưa thanh toán thuộc đợt thu này sẽ bị xóa vĩnh viễn. Nếu đã có học sinh gửi minh chứng hoặc đã xác nhận thanh toán, hệ thống sẽ giữ lại để bảo toàn dữ liệu.
-            </p>
-            <div className="mt-5 flex justify-end gap-2">
+            <div className="border-b border-[#E2E8F0] px-5 py-4">
+              <h3
+                id="delete-cycle-confirm-title"
+                className="text-base font-bold text-[#0F172A]"
+              >
+                Xác nhận xóa đợt thu học phí?
+              </h3>
+            </div>
+            <div className="px-5 py-4">
+              <p className="text-sm leading-relaxed text-[#475569]">
+                Đợt thu{" "}
+                <strong className="font-semibold text-[#0F172A]">
+                  {confirmDeleteCycle.title}
+                </strong>{" "}
+                ({confirmDeleteCycle.periodMonth}) và các hóa đơn chưa thanh toán thuộc đợt thu này sẽ bị xóa vĩnh viễn. Nếu đã có học sinh gửi minh chứng hoặc đã xác nhận thanh toán, hệ thống sẽ giữ lại để bảo toàn dữ liệu.
+              </p>
+            </div>
+            <div className="flex justify-end gap-2 border-t border-[#E2E8F0] bg-[#F8FAFC] px-5 py-3.5">
               <button
                 type="button"
                 disabled={busyCycleId !== null}
                 onClick={() => setConfirmDeleteCycle(null)}
-                className="min-h-[44px] cursor-pointer rounded-lg border border-[#E4E3DD] bg-white px-4 py-2 text-xs font-semibold text-[#18181B] hover:bg-[#F2F0EA] disabled:opacity-50 sm:min-h-[38px]"
+                className="min-h-[44px] cursor-pointer rounded-lg border border-[#CBD5E1] bg-white px-4 py-2 text-xs font-semibold text-[#334155] hover:bg-[#F1F5F9] disabled:opacity-50 sm:min-h-[38px]"
               >
                 Hủy
               </button>
@@ -723,7 +741,7 @@ export function BillingCyclesPanel({
                 type="button"
                 disabled={busyCycleId !== null}
                 onClick={() => void handleDeleteCycle(confirmDeleteCycle)}
-                className="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-lg bg-[#B91C1C] px-4 py-2 text-xs font-semibold text-white hover:bg-[#991B1B] disabled:opacity-50 sm:min-h-[38px]"
+                className="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-lg bg-[#B91C1C] px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-[#991B1B] disabled:opacity-50 sm:min-h-[38px]"
               >
                 {busyCycleId === confirmDeleteCycle.id && (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />

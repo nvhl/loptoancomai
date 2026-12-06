@@ -23,6 +23,7 @@ import {
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
+import { Select } from "@/components/ui/Select";
 import {
   type AdminTuitionInvoiceDto,
   type AdminTuitionSummaryDto,
@@ -60,9 +61,12 @@ interface TuitionReviewTableProps {
 }
 
 const CARD_SURFACE_CLASS: Record<AdminTuitionInvoiceDto["cardColor"], string> = {
-  WHITE: "border-[#E4E3DD] bg-white hover:border-[#C7C5BC]",
-  YELLOW: "border-[#F59E0B] bg-[#FFFBEB] hover:border-[#D97706]",
-  GREEN: "border-[#34D399] bg-[#ECFDF5] hover:border-[#10B981]",
+  WHITE:
+    "border-[#D5DDE8] bg-white shadow-[0_1px_2px_rgba(15,23,42,0.05)] hover:border-[#94A3B8]",
+  YELLOW:
+    "border-[#F59E0B] bg-[#FFFDF5] shadow-[0_1px_3px_rgba(217,119,6,0.12)] hover:border-[#D97706]",
+  GREEN:
+    "border-[#6EE7B7] bg-[#F6FEF9] shadow-[0_1px_2px_rgba(5,150,105,0.08)] hover:border-[#10B981]",
 };
 
 function isApprovable(status: InvoiceStatus): boolean {
@@ -384,99 +388,99 @@ export function TuitionReviewTable({
   }
 
   return (
-    <div className="space-y-5">
-      {/* Summary KPI strip */}
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-        <div className="rounded-xl border border-[#E4E3DD] bg-white p-3.5">
-          <div className="text-xs font-medium text-[#52525B]">Tổng khoản thu</div>
-          <div className="mt-1 font-mono text-xl font-bold text-[#18181B] tabular-nums">
-            {summary.total}
-          </div>
-          <div className="mt-0.5 text-[11px] text-[#52525B] tabular-nums">
-            Dự kiến {formatVnd(summary.totalAmountExpected)}
-          </div>
-        </div>
-
-        <div className="rounded-xl border border-[#E4E3DD] bg-white p-3.5">
-          <div className="text-xs font-medium text-[#52525B]">Chưa thanh toán</div>
-          <div className="mt-1 font-mono text-xl font-bold text-[#18181B] tabular-nums">
-            {summary.unpaid}
-          </div>
-          <div className="mt-0.5 text-[11px] text-[#52525B]">
-            Thẻ màu trắng
-          </div>
-        </div>
-
-        <div
-          className={`rounded-xl border p-3.5 ${
-            summary.pendingReview > 0
-              ? "border-[#FDE68A] bg-[#FFFBEB]"
-              : "border-[#E4E3DD] bg-white"
-          }`}
-        >
-          <div className="text-xs font-medium text-[#B45309]">Chờ duyệt minh chứng</div>
-          <div className="mt-1 font-mono text-xl font-bold text-[#B45309] tabular-nums">
-            {summary.pendingReview}
-          </div>
-          <div className="mt-0.5 text-[11px] text-[#92400E]">
-            Thẻ màu vàng · Cần kiểm tra
-          </div>
-        </div>
-
-        <div className="rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] p-3.5">
-          <div className="text-xs font-medium text-[#047857]">Đã xác nhận</div>
-          <div className="mt-1 font-mono text-xl font-bold text-[#047857] tabular-nums">
-            {summary.approved}
-          </div>
-          <div className="mt-0.5 text-[11px] text-[#065F46] tabular-nums">
-            Đã thu {formatVnd(summary.totalAmountConfirmed)}
-          </div>
-        </div>
-
-        <div
-          className={`col-span-2 rounded-xl border p-3.5 sm:col-span-1 ${
-            summary.rejected > 0
-              ? "border-[#FECACA] bg-[#FEF2F2]"
-              : "border-[#E4E3DD] bg-white"
-          }`}
-        >
-          <div className="text-xs font-medium text-[#B91C1C]">Minh chứng bị từ chối</div>
-          <div className="mt-1 font-mono text-xl font-bold text-[#B91C1C] tabular-nums">
-            {summary.rejected}
-          </div>
-          <div className="mt-0.5 text-[11px] text-[#991B1B]">
-            Chờ học sinh gửi lại
-          </div>
-        </div>
-      </div>
-
-      {/* Color legend bar */}
-      <div className="flex flex-wrap items-center gap-x-5 gap-y-2 rounded-xl border border-[#E4E3DD] bg-white px-4 py-2.5 text-xs text-[#52525B]">
-        <span className="font-semibold text-[#18181B]">Chú thích màu thẻ:</span>
-        <span className="inline-flex items-center gap-2">
-          <span className="h-3.5 w-3.5 rounded border border-[#C7C5BC] bg-white" />
-          <span>
-            <strong className="text-[#18181B]">Trắng:</strong> Chưa thanh toán / Minh chứng bị từ chối
-          </span>
-        </span>
-        <span className="inline-flex items-center gap-2">
-          <span className="h-3.5 w-3.5 rounded border border-[#F59E0B] bg-[#FFFBEB]" />
-          <span>
-            <strong className="text-[#B45309]">Vàng:</strong> Đã gửi minh chứng – Chờ giáo viên duyệt
-          </span>
-        </span>
-        <span className="inline-flex items-center gap-2">
-          <span className="h-3.5 w-3.5 rounded border border-[#10B981] bg-[#ECFDF5]" />
-          <span>
-            <strong className="text-[#047857]">Xanh:</strong> Đã xác nhận thanh toán
-          </span>
-        </span>
+    <div className="space-y-4">
+      {/* Unified interactive 5-metric KPI ribbon (click any metric to filter immediately) */}
+      <div className="wdh-card grid grid-cols-2 divide-y divide-[#E2E8F0] overflow-hidden sm:grid-cols-3 sm:divide-x xl:grid-cols-5 xl:divide-y-0">
+        {(
+          [
+            {
+              key: "ALL",
+              label: "Tổng khoản thu",
+              value: summary.total,
+              sub: `Dự kiến ${formatVnd(summary.totalAmountExpected)}`,
+              dot: "bg-[#64748B]",
+              valueClass: "text-[#0F172A]",
+              activeBg: "bg-[#F8FAFC] ring-2 ring-inset ring-[#1D4ED8]/30",
+            },
+            {
+              key: InvoiceStatus.UNPAID,
+              label: "Chưa thanh toán",
+              value: summary.unpaid,
+              sub: "Thẻ trắng · Chưa nộp",
+              dot: "bg-[#94A3B8]",
+              valueClass: "text-[#0F172A]",
+              activeBg: "bg-[#F8FAFC] ring-2 ring-inset ring-[#1D4ED8]/30",
+            },
+            {
+              key: InvoiceStatus.PENDING_REVIEW,
+              label: "Chờ duyệt bill",
+              value: summary.pendingReview,
+              sub: "Thẻ vàng · Cần kiểm tra",
+              dot: "bg-[#F59E0B]",
+              valueClass: "text-[#B45309]",
+              activeBg: "bg-[#FFFBEB] ring-2 ring-inset ring-[#F59E0B]/60",
+            },
+            {
+              key: "SETTLED",
+              label: "Đã xác nhận",
+              value: summary.approved,
+              sub: `Đã thu ${formatVnd(summary.totalAmountConfirmed)}`,
+              dot: "bg-[#10B981]",
+              valueClass: "text-[#047857]",
+              activeBg: "bg-[#ECFDF5] ring-2 ring-inset ring-[#10B981]/50",
+            },
+            {
+              key: InvoiceStatus.REJECTED,
+              label: "Bị từ chối",
+              value: summary.rejected,
+              sub: "Chờ học sinh gửi lại",
+              dot: "bg-[#EF4444]",
+              valueClass: "text-[#B91C1C]",
+              activeBg: "bg-[#FEF2F2] ring-2 ring-inset ring-[#EF4444]/50",
+            },
+          ] as const
+        ).map((item, idx) => {
+          const isActive = filters.status === item.key;
+          return (
+            <button
+              key={item.key}
+              type="button"
+              onClick={() =>
+                onFiltersChange({
+                  ...filters,
+                  status: item.key,
+                  search: searchDraft.trim(),
+                })
+              }
+              className={`flex min-h-[84px] cursor-pointer flex-col justify-between p-3.5 text-left transition-colors ${
+                idx === 4 ? "col-span-2 sm:col-span-1" : ""
+              } ${
+                isActive
+                  ? item.activeBg
+                  : "bg-white hover:bg-[#F8FAFC]"
+              }`}
+            >
+              <div className="flex items-center gap-1.5 text-xs font-medium text-[#475569]">
+                <span className={`h-2 w-2 shrink-0 rounded-full ${item.dot}`} />
+                <span className="truncate">{item.label}</span>
+              </div>
+              <div
+                className={`mt-1.5 font-sans text-2xl font-bold leading-none tabular-nums ${item.valueClass}`}
+              >
+                {item.value}
+              </div>
+              <div className="mt-1.5 truncate text-[11px] font-medium text-[#475569] tabular-nums">
+                {item.sub}
+              </div>
+            </button>
+          );
+        })}
       </div>
 
       {errorMessage && (
         <div
           role="alert"
-          className="rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-4 py-3 text-sm text-[#B91C1C]"
+          className="rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-4 py-3 text-sm font-medium text-[#B91C1C]"
         >
           {errorMessage}
         </div>
@@ -485,23 +489,23 @@ export function TuitionReviewTable({
       {feedbackMessage && (
         <div
           role="status"
-          className="rounded-lg border border-[#A7F3D0] bg-[#ECFDF5] px-4 py-3 text-sm text-[#047857]"
+          className="rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] px-4 py-3 text-sm font-medium text-[#047857]"
         >
           {feedbackMessage}
         </div>
       )}
 
-      {/* Filter & search bar */}
-      <section className="rounded-xl border border-[#E4E3DD] bg-white p-4">
-        <div className="grid min-w-0 gap-3 md:grid-cols-2 lg:grid-cols-5">
+      {/* Filter & search toolbar */}
+      <section className="wdh-card overflow-hidden">
+        <div className="grid min-w-0 gap-3 p-3.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-[minmax(190px,1.15fr)_minmax(0,0.95fr)_minmax(0,1.05fr)_minmax(240px,1.3fr)]">
           <form
             onSubmit={(e) => {
               e.preventDefault();
               onFiltersChange({ ...filters, search: searchDraft.trim() });
             }}
-            className="relative flex min-w-0 items-center lg:col-span-2"
+            className="relative flex min-w-0 items-center sm:col-span-2 lg:col-span-3 xl:col-span-1"
           >
-            <Search className="pointer-events-none absolute left-3 h-4 w-4 text-[#52525B]" />
+            <Search className="pointer-events-none absolute left-3 h-4 w-4 text-[#475569]" />
             <label htmlFor="tuition-search" className="sr-only">
               Tìm học sinh hoặc mã thanh toán
             </label>
@@ -516,8 +520,8 @@ export function TuitionReviewTable({
                   onFiltersChange({ ...filters, search: "" });
                 }
               }}
-              placeholder="Tìm tên học sinh, SĐT hoặc mã CK (VD: HP ...)"
-              className="min-h-[44px] w-full min-w-0 rounded-lg border border-[#E4E3DD] bg-white pl-9 pr-3 py-2 text-sm text-[#18181B] placeholder:text-[#52525B]"
+              placeholder="Tìm tên, SĐT, mã CK..."
+              className="wdh-input min-h-[44px] w-full min-w-0 rounded-lg pl-9 pr-3 py-2 text-sm placeholder:text-[#64748B] sm:min-h-[38px]"
             />
           </form>
 
@@ -525,7 +529,7 @@ export function TuitionReviewTable({
             <label htmlFor="tuition-class-filter" className="sr-only">
               Lọc theo lớp học
             </label>
-            <select
+            <Select
               id="tuition-class-filter"
               value={filters.classGroupId}
               onChange={(e) =>
@@ -536,7 +540,7 @@ export function TuitionReviewTable({
                   search: searchDraft.trim(),
                 })
               }
-              className="min-h-[44px] w-full min-w-0 max-w-full rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm text-[#18181B]"
+              className="min-h-[44px] w-full min-w-0 max-w-full rounded-lg border border-[#C2CDD9] bg-white px-3 py-2 text-sm text-[#0F172A] sm:min-h-[38px]"
             >
               <option value="">Tất cả lớp học</option>
               {classGroups.map((group) => (
@@ -545,14 +549,14 @@ export function TuitionReviewTable({
                   {group.billingMode === BillingMode.FREE ? " (Miễn phí)" : ""}
                 </option>
               ))}
-            </select>
+            </Select>
           </div>
 
           <div className="min-w-0">
             <label htmlFor="tuition-cycle-filter" className="sr-only">
               Lọc theo đợt thu tháng
             </label>
-            <select
+            <Select
               id="tuition-cycle-filter"
               value={filters.billingCycleId}
               onChange={(e) =>
@@ -562,7 +566,7 @@ export function TuitionReviewTable({
                   search: searchDraft.trim(),
                 })
               }
-              className="min-h-[44px] w-full min-w-0 max-w-full rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm text-[#18181B]"
+              className="min-h-[44px] w-full min-w-0 max-w-full rounded-lg border border-[#C2CDD9] bg-white px-3 py-2 text-sm text-[#0F172A] sm:min-h-[38px]"
             >
               <option value="">Tất cả đợt thu / khóa</option>
               {visibleCycles.map((cycle) => (
@@ -570,14 +574,14 @@ export function TuitionReviewTable({
                   [{cycle.periodMonth}] {cycle.title}
                 </option>
               ))}
-            </select>
+            </Select>
           </div>
 
           <div className="min-w-0">
             <label htmlFor="tuition-status-filter" className="sr-only">
               Lọc theo trạng thái
             </label>
-            <select
+            <Select
               id="tuition-status-filter"
               value={filters.status}
               onChange={(e) =>
@@ -587,7 +591,7 @@ export function TuitionReviewTable({
                   search: searchDraft.trim(),
                 })
               }
-              className="min-h-[44px] w-full min-w-0 max-w-full rounded-lg border border-[#E4E3DD] bg-white px-3 py-2 text-sm text-[#18181B]"
+              className="min-h-[44px] w-full min-w-0 max-w-full rounded-lg border border-[#C2CDD9] bg-white px-3 py-2 text-sm text-[#0F172A] sm:min-h-[38px]"
             >
               <option value={InvoiceStatus.PENDING_REVIEW}>
                 Chờ duyệt minh chứng (Vàng)
@@ -604,46 +608,48 @@ export function TuitionReviewTable({
                 Thu tiền mặt / ngoài
               </option>
               <option value={InvoiceStatus.WAIVED}>Miễn học phí</option>
-            </select>
+            </Select>
           </div>
         </div>
 
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-[#E4E3DD] pt-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs font-medium text-[#52525B]">Hình thức:</span>
-            {(
-              [
-                { value: "", label: "Tất cả" },
-                { value: BillingMode.MONTHLY, label: "Theo tháng" },
-                { value: BillingMode.ONE_TIME, label: "Theo khóa học" },
-              ] as const
-            ).map((opt) => (
-              <button
-                key={opt.label}
-                type="button"
-                onClick={() =>
-                  onFiltersChange({
-                    ...filters,
-                    billingMode: opt.value,
-                    billingCycleId:
-                      opt.value === BillingMode.ONE_TIME
-                        ? ""
-                        : filters.billingCycleId,
-                    search: searchDraft.trim(),
-                  })
-                }
-                className={`min-h-[44px] cursor-pointer rounded-md px-2.5 py-1 text-xs font-medium transition-colors sm:min-h-[36px] ${
-                  filters.billingMode === opt.value
-                    ? "bg-[#EFF6FF] text-[#1D4ED8] ring-1 ring-[#BFDBFE]"
-                    : "bg-[#F8F7F4] text-[#52525B] hover:bg-[#F2F0EA]"
-                }`}
-              >
-                {opt.label}
-              </button>
-            ))}
+        <div className="flex flex-col gap-3 border-t border-[#E2E8F0] bg-[#F8FAFC] px-3.5 py-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+          <div className="flex flex-col items-stretch gap-1.5 sm:flex-row sm:items-center sm:gap-2.5">
+            <span className="text-xs font-semibold text-[#475569]">Hình thức:</span>
+            <div className="grid w-full grid-cols-3 gap-1 rounded-lg bg-[#E5EBF3] p-1 sm:inline-flex sm:w-auto">
+              {(
+                [
+                  { value: "", label: "Tất cả" },
+                  { value: BillingMode.MONTHLY, label: "Theo tháng" },
+                  { value: BillingMode.ONE_TIME, label: "Theo khóa học" },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.label}
+                  type="button"
+                  onClick={() =>
+                    onFiltersChange({
+                      ...filters,
+                      billingMode: opt.value,
+                      billingCycleId:
+                        opt.value === BillingMode.ONE_TIME
+                          ? ""
+                          : filters.billingCycleId,
+                      search: searchDraft.trim(),
+                    })
+                  }
+                  className={`min-h-[44px] cursor-pointer whitespace-nowrap rounded-md px-2 py-1 text-center text-xs transition-all sm:min-h-[32px] sm:px-3 ${
+                    filters.billingMode === opt.value
+                      ? "bg-white font-semibold text-[#0F172A] shadow-xs"
+                      : "font-medium text-[#475569] hover:text-[#0F172A]"
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-col items-stretch gap-2 sm:flex-row sm:flex-wrap sm:items-center">
             {validSelectedIds.length > 0 && (
               <button
                 type="button"
@@ -652,7 +658,7 @@ export function TuitionReviewTable({
                   setErrorMessage(null);
                   setConfirmBulkApprove(true);
                 }}
-                className="inline-flex min-h-[44px] sm:min-h-[36px] cursor-pointer items-center gap-1.5 rounded-lg bg-[#047857] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#065F46] disabled:opacity-60"
+                className="inline-flex min-h-[44px] cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-[#047857] px-3.5 py-1.5 text-xs font-semibold text-white shadow-xs hover:bg-[#065F46] disabled:opacity-60 sm:min-h-[34px]"
               >
                 {busyKey === "bulk-approve" ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -663,14 +669,14 @@ export function TuitionReviewTable({
               </button>
             )}
 
-            <div className="inline-flex rounded-lg border border-[#E4E3DD] bg-[#F8F7F4] p-0.5">
+            <div className="grid w-full grid-cols-2 gap-1 rounded-lg bg-[#E5EBF3] p-1 sm:inline-flex sm:w-auto">
               <button
                 type="button"
                 onClick={() => setViewMode("cards")}
-                className={`inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium sm:min-h-[36px] ${
+                className={`inline-flex min-h-[44px] cursor-pointer items-center justify-center gap-1.5 rounded-md px-2.5 py-1 text-xs transition-all sm:min-h-[32px] ${
                   viewMode === "cards"
-                    ? "bg-white text-[#18181B] shadow-xs"
-                    : "text-[#52525B] hover:text-[#18181B]"
+                    ? "bg-white font-semibold text-[#0F172A] shadow-xs"
+                    : "font-medium text-[#475569] hover:text-[#0F172A]"
                 }`}
               >
                 <LayoutGrid className="h-3.5 w-3.5" />
@@ -679,10 +685,10 @@ export function TuitionReviewTable({
               <button
                 type="button"
                 onClick={() => setViewMode("table")}
-                className={`inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium sm:min-h-[36px] ${
+                className={`inline-flex min-h-[44px] cursor-pointer items-center justify-center gap-1.5 rounded-md px-2.5 py-1 text-xs transition-all sm:min-h-[32px] ${
                   viewMode === "table"
-                    ? "bg-white text-[#18181B] shadow-xs"
-                    : "text-[#52525B] hover:text-[#18181B]"
+                    ? "bg-white font-semibold text-[#0F172A] shadow-xs"
+                    : "font-medium text-[#475569] hover:text-[#0F172A]"
                 }`}
               >
                 <Table2 className="h-3.5 w-3.5" />
@@ -691,22 +697,43 @@ export function TuitionReviewTable({
             </div>
           </div>
         </div>
+
+        {/* Compact single-row card color legend (only in card mode; satisfies UI clarity & E2E guard) */}
+        {viewMode === "cards" && (
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-[#E2E8F0] bg-white px-4 py-2 text-xs text-[#475569]">
+            <span className="shrink-0 whitespace-nowrap font-semibold text-[#334155]">
+              Chú thích màu thẻ:
+            </span>
+            <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap">
+              <span className="h-2.5 w-2.5 shrink-0 rounded-sm border border-[#94A3B8] bg-white" aria-hidden="true" />
+              <span><strong className="font-semibold text-[#0F172A]">Trắng:</strong> Chưa nộp / Từ chối</span>
+            </span>
+            <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap">
+              <span className="h-2.5 w-2.5 shrink-0 rounded-sm border border-[#F59E0B] bg-[#FEF3C7]" aria-hidden="true" />
+              <span><strong className="font-semibold text-[#B45309]">Vàng:</strong> Chờ duyệt</span>
+            </span>
+            <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap">
+              <span className="h-2.5 w-2.5 shrink-0 rounded-sm border border-[#10B981] bg-[#ECFDF5]" aria-hidden="true" />
+              <span><strong className="font-semibold text-[#047857]">Xanh:</strong> Đã xác nhận</span>
+            </span>
+          </div>
+        )}
       </section>
 
       {/* Results list */}
       {loading ? (
-        <div className="flex items-center justify-center gap-2 rounded-xl border border-[#E4E3DD] bg-white py-14 text-sm text-[#52525B]">
+        <div className="wdh-card flex items-center justify-center gap-2 py-14 text-sm text-[#475569]">
           <Loader2 className="h-4 w-4 animate-spin" />
           <span>Đang tải danh sách học phí...</span>
         </div>
       ) : invoices.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-[#E4E3DD] bg-white px-6 py-12 text-center">
-          <p className="text-sm font-medium text-[#18181B]">
+        <div className="wdh-card border-dashed px-6 py-12 text-center">
+          <p className="text-sm font-semibold text-[#0F172A]">
             {filters.status === InvoiceStatus.PENDING_REVIEW && summary.total > 0
               ? "Hiện không có minh chứng nào đang chờ duyệt."
               : "Không có khoản học phí nào khớp bộ lọc hiện tại."}
           </p>
-          <p className="mt-1 text-xs text-[#52525B]">
+          <p className="mt-1 text-xs text-[#475569]">
             Thử đổi bộ lọc trạng thái sang &ldquo;Tất cả trạng thái&rdquo; hoặc phát hành đợt thu tháng mới.
           </p>
           {filters.status === InvoiceStatus.PENDING_REVIEW && summary.total > 0 && (
@@ -720,7 +747,7 @@ export function TuitionReviewTable({
                     search: searchDraft.trim(),
                   })
                 }
-                className="inline-flex min-h-[44px] cursor-pointer items-center justify-center rounded-lg border border-[#E4E3DD] bg-white px-4 py-2 text-xs font-semibold text-[#1D4ED8] hover:bg-[#EFF6FF] sm:min-h-[36px]"
+                className="inline-flex min-h-[44px] cursor-pointer items-center justify-center rounded-lg border border-[#CBD5E1] bg-white px-4 py-2 text-xs font-semibold text-[#1D4ED8] hover:bg-[#EFF6FF] sm:min-h-[36px]"
               >
                 Xem tất cả hóa đơn ({summary.total})
               </button>
@@ -728,7 +755,7 @@ export function TuitionReviewTable({
           )}
         </div>
       ) : viewMode === "cards" ? (
-        <div className="grid gap-3.5 sm:grid-cols-2 xl:grid-cols-3">
+        <div className="grid min-w-0 gap-3.5 sm:grid-cols-2 2xl:grid-cols-3">
           {paginatedInvoices.items.map((inv) => {
             const approvable = isApprovable(inv.status);
             const checked = validSelectedIds.includes(inv.id);
@@ -738,13 +765,14 @@ export function TuitionReviewTable({
               <article
                 key={inv.id}
                 onClick={() => openDetailModal(inv)}
-                className={`group relative flex cursor-pointer flex-col justify-between rounded-xl border-2 p-4 transition-all ${
+                className={`group relative flex min-w-0 cursor-pointer flex-col justify-between rounded-xl border p-4 transition-colors ${
                   CARD_SURFACE_CLASS[inv.cardColor]
                 }`}
               >
-                <div>
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
+                <div className="space-y-3">
+                  {/* Tier 1: Identity & Amount Header */}
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2">
                         {approvable && (
                           <input
@@ -754,70 +782,73 @@ export function TuitionReviewTable({
                             disabled={busyKey !== null}
                             onClick={(e) => e.stopPropagation()}
                             onChange={() => toggleSelect(inv.id)}
-                            className="h-4 w-4 rounded border-[#E4E3DD] accent-[#1D4ED8] disabled:opacity-50"
+                            className="h-4 w-4 shrink-0 rounded border-[#CBD5E1] accent-[#1D4ED8] disabled:opacity-50"
                           />
                         )}
-                        <h3 className="truncate text-sm font-semibold text-[#18181B]">
+                        <h3 className="truncate text-sm font-semibold text-[#0F172A]">
                           {inv.student.fullName}
                         </h3>
                       </div>
-                      <p className="mt-0.5 font-mono text-xs text-[#52525B] tabular-nums">
-                        {inv.student.phone ?? "Chưa có SĐT"} ·{" "}
-                        <span className="font-semibold text-[#18181B]">
+                      <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
+                        <span className="font-sans text-xs text-[#475569] tabular-nums">
+                          {inv.student.phone ?? "Chưa có SĐT"}
+                        </span>
+                        <span className="inline-flex items-center rounded border border-[#CBD5E1] bg-[#F8FAFC] px-1.5 py-0.5 font-mono text-[11px] font-semibold text-[#0F172A]">
                           {inv.transferCode}
                         </span>
-                      </p>
+                      </div>
                     </div>
 
-                    <div className="text-right">
-                      <div className="font-mono text-sm font-bold text-[#18181B] tabular-nums">
+                    <div className="shrink-0 text-right">
+                      <div className="whitespace-nowrap font-sans text-base font-bold text-[#18181B] tabular-nums">
                         {formatVnd(inv.amount)}
                       </div>
-                      <div className="text-[11px] text-[#52525B]">
+                      <div className="whitespace-nowrap text-xs text-[#52525B]">
                         {BILLING_MODE_LABELS[inv.classGroup.billingMode]}
                       </div>
                     </div>
                   </div>
 
-                  <div className="mt-2.5 text-xs text-[#52525B]">
-                    <div className="truncate font-medium text-[#18181B]">
+                  {/* Tier 2: Billing & Class Details */}
+                  <div className="space-y-0.5 text-xs text-[#52525B]">
+                    <div className="font-medium text-[#18181B]">
                       {inv.billingCycle?.title ??
                         `Học phí khóa: ${inv.classGroup.courseTitle}`}
                     </div>
-                    <div className="truncate">
+                    <div className="line-clamp-2">
                       {inv.classGroup.courseTitle} · {inv.classGroup.name}
                     </div>
                     {inv.billingCycle?.dueDate && (
-                      <div className="mt-0.5 text-[11px] tabular-nums">
+                      <div className="font-sans text-xs text-[#52525B] tabular-nums">
                         Hạn nộp: {formatShortViDate(inv.billingCycle.dueDate)}
                       </div>
                     )}
                   </div>
 
-                  {/* Distinct status indicators */}
-                  <div className="mt-3 space-y-1.5">
+                  {/* Tier 3: Clean Semantic Status Pill */}
+                  <div>
                     {inv.reviewStatus === "PENDING_REVIEW" && (
-                      <div className="flex items-center gap-1.5 rounded-md border border-[#F59E0B]/50 bg-white px-2.5 py-1.5 text-xs font-semibold text-[#B45309]">
-                        <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-                        <span>! Chưa duyệt minh chứng — Chờ xác nhận</span>
-                      </div>
+                      <span className="inline-flex items-center gap-1.5 rounded-md border border-[#FDE68A] bg-[#FFFBEB] px-2.5 py-1 text-xs font-semibold text-[#B45309]">
+                        <Clock className="h-3.5 w-3.5 shrink-0" />
+                        <span>Chờ xác nhận minh chứng</span>
+                      </span>
                     )}
 
                     {inv.reviewStatus === "NOT_SUBMITTED" && (
-                      <div className="flex items-center gap-1.5 rounded-md border border-[#E4E3DD] bg-[#F8F7F4] px-2.5 py-1.5 text-xs font-medium text-[#52525B]">
+                      <span className="inline-flex items-center gap-1.5 rounded-md border border-[#CBD5E1] bg-[#F8FAFC] px-2.5 py-1 text-xs font-medium text-[#475569]">
                         <Clock className="h-3.5 w-3.5 shrink-0" />
                         <span>Chưa thanh toán</span>
-                      </div>
+                      </span>
                     )}
 
                     {inv.reviewStatus === "REJECTED" && (
-                      <div className="space-y-1 rounded-md border border-[#FECACA] bg-[#FEF2F2] px-2.5 py-1.5 text-xs text-[#B91C1C]">
-                        <div className="flex items-center gap-1.5 font-semibold">
+                      <div className="space-y-1">
+                        <span className="inline-flex items-center gap-1.5 rounded-md border border-[#FECACA] bg-[#FEF2F2] px-2.5 py-1 text-xs font-semibold text-[#B91C1C]">
                           <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
                           <span>Minh chứng bị từ chối</span>
-                        </div>
+                        </span>
                         {inv.rejectReason && (
-                          <p className="line-clamp-2 text-[11px] font-normal">
+                          <p className="line-clamp-2 text-xs text-[#B91C1C]">
                             Lý do: {inv.rejectReason}
                           </p>
                         )}
@@ -825,21 +856,21 @@ export function TuitionReviewTable({
                     )}
 
                     {inv.reviewStatus === "APPROVED" && (
-                      <div className="flex items-center gap-1.5 rounded-md border border-[#A7F3D0] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#047857]">
+                      <span className="inline-flex items-center gap-1.5 rounded-md border border-[#A7F3D0] bg-[#ECFDF5] px-2.5 py-1 text-xs font-semibold text-[#047857]">
                         <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
                         <span>{INVOICE_STATUS_LABELS[inv.status]}</span>
-                      </div>
+                      </span>
                     )}
                   </div>
                 </div>
 
                 {/* Card footer with quick 1-click approve */}
-                <div className="mt-3.5 flex items-center justify-between gap-2 border-t border-black/5 pt-2.5">
-                  <div className="flex items-center gap-1.5 text-[11px] text-[#52525B]">
+                <div className="mt-3.5 flex items-center justify-between gap-2 border-t border-[#E2E8F0] pt-2.5">
+                  <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-xs text-[#52525B]">
                     {inv.receiptImageUrl ? (
                       <span className="inline-flex items-center gap-1 font-medium text-[#1D4ED8]">
-                        <ImageIcon className="h-3.5 w-3.5" />
-                        Có ảnh bill
+                        <ImageIcon className="h-3.5 w-3.5 shrink-0" />
+                        <span>Có ảnh bill</span>
                       </span>
                     ) : (
                       <span>Chưa có ảnh bill</span>
@@ -850,7 +881,7 @@ export function TuitionReviewTable({
                   </div>
 
                   <div
-                    className="flex items-center gap-1.5"
+                    className="flex shrink-0 items-center gap-1.5"
                     onClick={(e) => e.stopPropagation()}
                   >
                     {inv.reviewStatus === "PENDING_REVIEW" && (
@@ -861,21 +892,21 @@ export function TuitionReviewTable({
                           void handleInvoiceAction(inv.id, { action: "APPROVE" })
                         }
                         title="Xác nhận thanh toán nhanh"
-                        className="inline-flex min-h-[44px] cursor-pointer items-center gap-1 rounded-md bg-[#047857] px-2.5 py-1 text-xs font-semibold text-white hover:bg-[#065F46] disabled:opacity-60 sm:min-h-[36px]"
+                        className="inline-flex min-h-[44px] shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-md bg-[#047857] px-2.5 py-1 text-xs font-semibold text-white hover:bg-[#065F46] disabled:opacity-60 sm:min-h-[36px]"
                       >
                         {rowBusy ? (
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
                         ) : (
-                          <Check className="h-3.5 w-3.5" />
+                          <Check className="h-3.5 w-3.5 shrink-0" />
                         )}
-                        <span>Duyệt ✓</span>
+                        <span>Duyệt</span>
                       </button>
                     )}
 
                     <button
                       type="button"
                       onClick={() => openDetailModal(inv)}
-                      className="inline-flex min-h-[44px] cursor-pointer items-center rounded-md border border-[#E4E3DD] bg-white px-2.5 py-1 text-xs font-medium text-[#18181B] hover:bg-[#F2F0EA] sm:min-h-[36px]"
+                      className="inline-flex min-h-[44px] shrink-0 cursor-pointer items-center whitespace-nowrap rounded-md border border-[#CBD5E1] bg-white px-2.5 py-1 text-xs font-medium text-[#0F172A] hover:bg-[#F8FAFC] sm:min-h-[36px]"
                     >
                       Chi tiết
                     </button>
@@ -886,9 +917,9 @@ export function TuitionReviewTable({
           })}
         </div>
       ) : (
-        <div className="overflow-x-auto rounded-xl border border-[#E4E3DD] bg-white">
-          <table className="w-full min-w-[820px] text-left text-sm">
-            <thead className="border-b border-[#E4E3DD] bg-[#F8F7F4] text-xs font-semibold text-[#52525B]">
+        <div className="wdh-card overflow-x-auto">
+          <table className="w-full min-w-[920px] text-left text-sm">
+            <thead className="border-b border-[#E2E8F0] bg-[#F8FAFC] text-[11px] font-semibold uppercase tracking-[0.04em] text-[#475569]">
               <tr>
                 <th className="w-10 px-3 py-3">
                   <input
@@ -897,18 +928,20 @@ export function TuitionReviewTable({
                     checked={allPageSelected}
                     disabled={busyKey !== null}
                     onChange={toggleSelectAll}
-                    className="h-4 w-4 rounded border-[#E4E3DD] accent-[#1D4ED8] disabled:opacity-50"
+                    className="h-4 w-4 rounded border-[#CBD5E1] accent-[#1D4ED8] disabled:opacity-50"
                   />
                 </th>
-                <th className="px-3 py-3">Học sinh &amp; Lớp</th>
-                <th className="px-3 py-3">Khoản thu &amp; Mã CK</th>
-                <th className="px-3 py-3 text-right">Số tiền</th>
-                <th className="px-3 py-3">Thanh toán / Duyệt minh chứng</th>
-                <th className="px-3 py-3">STK ghim</th>
-                <th className="px-3 py-3 text-right">Thao tác</th>
+                <th className="whitespace-nowrap px-3 py-3">Học sinh &amp; Lớp</th>
+                <th className="min-w-[180px] whitespace-nowrap px-3 py-3">
+                  Khoản thu &amp; Mã CK
+                </th>
+                <th className="whitespace-nowrap px-3 py-3 text-right">Số tiền</th>
+                <th className="whitespace-nowrap px-3 py-3">Trạng thái duyệt</th>
+                <th className="whitespace-nowrap px-3 py-3">STK ghim</th>
+                <th className="whitespace-nowrap px-3 py-3 text-right">Thao tác</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[#E4E3DD]">
+            <tbody className="divide-y divide-[#E2E8F0]">
               {paginatedInvoices.items.map((inv) => {
                 const approvable = isApprovable(inv.status);
                 const checked = validSelectedIds.includes(inv.id);
@@ -922,7 +955,7 @@ export function TuitionReviewTable({
                         ? "bg-[#FFFBEB]/60 hover:bg-[#FFFBEB]"
                         : inv.cardColor === "GREEN"
                           ? "bg-[#ECFDF5]/40 hover:bg-[#ECFDF5]/80"
-                          : "hover:bg-[#F8F7F4]/60"
+                          : "hover:bg-[#F8FAFC]"
                     }
                   >
                     <td className="px-3 py-3">
@@ -933,7 +966,7 @@ export function TuitionReviewTable({
                           checked={checked}
                           disabled={busyKey !== null}
                           onChange={() => toggleSelect(inv.id)}
-                          className="h-4 w-4 rounded border-[#E4E3DD] accent-[#1D4ED8] disabled:opacity-50"
+                          className="h-4 w-4 rounded border-[#CBD5E1] accent-[#1D4ED8] disabled:opacity-50"
                         />
                       )}
                     </td>
@@ -941,12 +974,12 @@ export function TuitionReviewTable({
                       <div className="font-medium text-[#18181B]">
                         {inv.student.fullName}
                       </div>
-                      <div className="font-mono text-xs text-[#52525B] tabular-nums">
+                      <div className="font-sans text-xs text-[#52525B] tabular-nums">
                         {inv.student.phone ?? "—"} · {inv.classGroup.name}
                       </div>
                     </td>
-                    <td className="px-3 py-3">
-                      <div className="text-xs font-medium text-[#18181B]">
+                    <td className="min-w-[180px] px-3 py-3">
+                      <div className="whitespace-nowrap text-xs font-medium text-[#18181B]">
                         {inv.billingCycle?.title ??
                           `Trọn gói: ${inv.classGroup.courseTitle}`}
                       </div>
@@ -954,26 +987,28 @@ export function TuitionReviewTable({
                         {inv.transferCode}
                       </div>
                     </td>
-                    <td className="px-3 py-3 text-right font-mono font-semibold text-[#18181B] tabular-nums">
+                    <td className="whitespace-nowrap px-3 py-3 text-right font-sans font-semibold text-[#18181B] tabular-nums">
                       {formatVnd(inv.amount)}
                     </td>
                     <td className="px-3 py-3">
                       <div className="flex flex-col items-start gap-1">
-                        <span className="text-[11px] font-medium text-[#52525B]">
-                          TT: {PAYMENT_STATUS_LABELS[inv.paymentStatus]}
-                        </span>
                         <span
-                          className={`inline-flex items-center rounded border px-2 py-0.5 text-[11px] font-semibold ${
+                          className={`inline-flex items-center whitespace-nowrap rounded border px-2 py-0.5 text-xs font-semibold ${
                             inv.reviewStatus === "APPROVED"
                               ? "border-[#A7F3D0] bg-[#ECFDF5] text-[#047857]"
                               : inv.reviewStatus === "PENDING_REVIEW"
                                 ? "border-[#FDE68A] bg-[#FFFBEB] text-[#B45309]"
                                 : inv.reviewStatus === "REJECTED"
                                   ? "border-[#FECACA] bg-[#FEF2F2] text-[#B91C1C]"
-                                  : "border-[#E4E3DD] bg-[#F8F7F4] text-[#52525B]"
+                                  : "border-[#CBD5E1] bg-[#F8FAFC] text-[#475569]"
                           }`}
                         >
                           {REVIEW_STATUS_LABELS[inv.reviewStatus]}
+                        </span>
+                        <span className="whitespace-nowrap text-xs text-[#475569]">
+                          {inv.status === InvoiceStatus.PENDING_REVIEW
+                            ? "Đã chuyển · Chờ đối soát"
+                            : PAYMENT_STATUS_LABELS[inv.paymentStatus]}
                         </span>
                       </div>
                     </td>
@@ -992,7 +1027,7 @@ export function TuitionReviewTable({
                       )}
                     </td>
                     <td className="px-3 py-3">
-                      <div className="flex items-center justify-end gap-1.5">
+                      <div className="flex flex-nowrap items-center justify-end gap-1.5">
                         {approvable && (
                           <button
                             type="button"
@@ -1002,12 +1037,12 @@ export function TuitionReviewTable({
                                 action: "APPROVE",
                               })
                             }
-                            className="inline-flex min-h-[44px] cursor-pointer items-center gap-1 rounded-md bg-[#047857] px-2.5 py-1 text-xs font-semibold text-white hover:bg-[#065F46] disabled:opacity-60 sm:min-h-[36px]"
+                            className="inline-flex min-h-[44px] shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-md bg-[#047857] px-2.5 py-1 text-xs font-semibold text-white hover:bg-[#065F46] disabled:opacity-60 sm:min-h-[36px]"
                           >
                             {rowBusy ? (
-                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
                             ) : (
-                              <Check className="h-3.5 w-3.5" />
+                              <Check className="h-3.5 w-3.5 shrink-0" />
                             )}
                             <span>Duyệt</span>
                           </button>
@@ -1015,7 +1050,7 @@ export function TuitionReviewTable({
                         <button
                           type="button"
                           onClick={() => openDetailModal(inv)}
-                          className="inline-flex min-h-[44px] cursor-pointer items-center rounded-md border border-[#E4E3DD] bg-white px-2.5 py-1 text-xs font-medium text-[#18181B] hover:bg-[#F2F0EA] sm:min-h-[36px]"
+                          className="inline-flex min-h-[44px] shrink-0 cursor-pointer items-center whitespace-nowrap rounded-md border border-[#CBD5E1] bg-white px-2.5 py-1 text-xs font-medium text-[#0F172A] hover:bg-[#F8FAFC] sm:min-h-[36px]"
                         >
                           {inv.receiptImageUrl ? "Xem bill" : "Chi tiết"}
                         </button>
@@ -1030,10 +1065,10 @@ export function TuitionReviewTable({
       )}
 
       {!loading && paginatedInvoices.totalPages > 1 && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E4E3DD] bg-white px-4 py-3 text-xs text-[#52525B]">
+        <div className="wdh-card flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-xs text-[#475569]">
           <span className="tabular-nums">
             Hiển thị{" "}
-            <strong className="text-[#18181B]">
+            <strong className="text-[#0F172A]">
               {paginatedInvoices.startIndex + 1}–{paginatedInvoices.endIndex}
             </strong>{" "}
             / {paginatedInvoices.totalItems} hóa đơn
@@ -1045,11 +1080,11 @@ export function TuitionReviewTable({
               onClick={() =>
                 setCurrentPage(Math.max(1, paginatedInvoices.currentPage - 1))
               }
-              className="inline-flex min-h-[44px] cursor-pointer items-center rounded-lg border border-[#E4E3DD] bg-white px-3 py-1.5 text-xs font-semibold text-[#18181B] hover:bg-[#F2F0EA] disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-[36px]"
+              className="inline-flex min-h-[44px] cursor-pointer items-center rounded-lg border border-[#CBD5E1] bg-white px-3 py-1.5 text-xs font-semibold text-[#0F172A] hover:bg-[#F8FAFC] disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-[36px]"
             >
               Trang trước
             </button>
-            <span className="font-mono font-semibold text-[#18181B] tabular-nums">
+            <span className="font-sans font-semibold text-[#0F172A] tabular-nums">
               Trang {paginatedInvoices.currentPage} / {paginatedInvoices.totalPages}
             </span>
             <button
@@ -1063,7 +1098,7 @@ export function TuitionReviewTable({
                   )
                 )
               }
-              className="inline-flex min-h-[44px] cursor-pointer items-center rounded-lg border border-[#E4E3DD] bg-white px-3 py-1.5 text-xs font-semibold text-[#18181B] hover:bg-[#F2F0EA] disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-[36px]"
+              className="inline-flex min-h-[44px] cursor-pointer items-center rounded-lg border border-[#CBD5E1] bg-white px-3 py-1.5 text-xs font-semibold text-[#0F172A] hover:bg-[#F8FAFC] disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-[36px]"
             >
               Trang sau
             </button>
@@ -1071,50 +1106,51 @@ export function TuitionReviewTable({
         </div>
       )}
 
-      {/* Detail & Receipt Verification Modal (Section 7) */}
+      {/* Detail & Receipt Verification Modal (Structured 2-Column Inspector — Zero Nested Boxes) */}
       {activeInvoice && (
         <div
           role="dialog"
           aria-modal="true"
           aria-labelledby="invoice-detail-title"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3 sm:p-6"
+          className="wdh-modal-backdrop fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6"
           onClick={closeDetailModal}
         >
           <div
-            className="flex max-h-[92vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-[#E4E3DD] bg-[#F8F7F4] shadow-2xl"
+            className="wdh-modal-shell flex max-h-[94vh] w-full max-w-5xl flex-col overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
             {/* Modal Header */}
-            <div className="flex items-center justify-between gap-3 border-b border-[#E4E3DD] bg-white px-5 py-4">
-              <div>
-                <h2
-                  id="invoice-detail-title"
-                  className="text-base font-bold text-[#18181B]"
-                >
-                  Chi tiết học phí — {activeInvoice.student.fullName}
-                </h2>
-                <p className="mt-0.5 text-xs text-[#52525B]">
-                  {activeInvoice.classGroup.courseTitle} ·{" "}
-                  {activeInvoice.classGroup.name} · Mã thanh toán:{" "}
-                  <strong className="font-mono text-[#1D4ED8]">
+            <div className="flex items-center justify-between gap-3 border-b border-[#E2E8F0] bg-white px-5 py-2.5">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2
+                    id="invoice-detail-title"
+                    className="truncate text-base font-bold text-[#0F172A]"
+                  >
+                    Chi tiết học phí — {activeInvoice.student.fullName}
+                  </h2>
+                  <span className="inline-flex items-center rounded-md bg-[#EFF6FF] px-2 py-0.5 font-mono text-xs font-semibold text-[#1D4ED8] ring-1 ring-inset ring-[#BFDBFE]">
                     {activeInvoice.transferCode}
-                  </strong>
+                  </span>
+                </div>
+                <p className="mt-0.5 truncate text-xs text-[#475569]">
+                  {activeInvoice.classGroup.courseTitle} · {activeInvoice.classGroup.name}
                 </p>
               </div>
               <button
                 type="button"
                 onClick={closeDetailModal}
                 aria-label="Đóng cửa sổ chi tiết"
-                className="inline-flex min-h-[44px] min-w-[44px] cursor-pointer items-center justify-center rounded-lg border border-[#E4E3DD] bg-white text-[#52525B] hover:bg-[#F2F0EA] hover:text-[#18181B]"
+                className="inline-flex min-h-[44px] min-w-[44px] shrink-0 cursor-pointer items-center justify-center rounded-lg border border-[#CBD5E1] bg-white text-[#475569] transition-colors hover:bg-[#F1F5F9] hover:text-[#0F172A] sm:min-h-[36px] sm:min-w-[36px]"
               >
-                <X className="h-5 w-5" />
+                <X className="h-4 w-4" />
               </button>
             </div>
 
             {modalError && (
               <div
                 role="alert"
-                className="mx-5 mt-3 shrink-0 rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-4 py-2.5 text-xs font-medium text-[#B91C1C]"
+                className="shrink-0 border-b border-[#FECACA] bg-[#FEF2F2] px-5 py-2.5 text-xs font-medium text-[#B91C1C]"
               >
                 {modalError}
               </div>
@@ -1123,68 +1159,76 @@ export function TuitionReviewTable({
             {modalFeedback && (
               <div
                 role="status"
-                className="mx-5 mt-3 shrink-0 rounded-lg border border-[#A7F3D0] bg-[#ECFDF5] px-4 py-2.5 text-xs font-medium text-[#047857]"
+                className="shrink-0 border-b border-[#A7F3D0] bg-[#ECFDF5] px-5 py-2.5 text-xs font-medium text-[#047857]"
               >
                 {modalFeedback}
               </div>
             )}
 
-            {/* Modal Body */}
-            <div className="grid flex-1 gap-5 overflow-y-auto p-5 lg:grid-cols-2">
-              {/* Left column: Receipt Image Viewer */}
-              <div className="flex flex-col rounded-xl border border-[#E4E3DD] bg-white p-4">
-                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="text-sm font-semibold text-[#18181B]">
+            {/* Modal Split Body */}
+            <div className="grid min-h-0 flex-1 overflow-y-auto lg:grid-cols-[1.08fr_1fr] lg:overflow-hidden">
+              {/* Left Stage: Dedicated Receipt Viewer */}
+              <div className="flex min-h-[300px] flex-col border-b border-[#E2E8F0] bg-[#EEF2F7] lg:min-h-0 lg:border-b-0 lg:border-r">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E2E8F0] bg-[#F8FAFC] px-4 py-2.5">
+                  <h3 className="text-xs font-semibold uppercase tracking-[0.04em] text-[#475569]">
                     Ảnh minh chứng chuyển khoản
                   </h3>
                   {activeInvoice.receiptImageUrl && (
                     <div className="flex items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setZoomScale((z) => Math.max(0.75, +(z - 0.25).toFixed(2)))
-                        }
-                        aria-label="Thu nhỏ ảnh"
-                        className="inline-flex h-11 w-11 cursor-pointer items-center justify-center rounded border border-[#E4E3DD] text-[#18181B] hover:bg-[#F2F0EA] sm:h-9 sm:w-9"
-                      >
-                        <ZoomOut className="h-4 w-4" />
-                      </button>
-                      <span className="min-w-[42px] text-center font-mono text-xs tabular-nums text-[#52525B]">
-                        {Math.round(zoomScale * 100)}%
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setZoomScale((z) => Math.min(3, +(z + 0.25).toFixed(2)))
-                        }
-                        aria-label="Phóng to ảnh"
-                        className="inline-flex h-11 w-11 cursor-pointer items-center justify-center rounded border border-[#E4E3DD] text-[#18181B] hover:bg-[#F2F0EA] sm:h-9 sm:w-9"
-                      >
-                        <ZoomIn className="h-4 w-4" />
-                      </button>
+                      <div className="inline-flex items-center rounded-lg border border-[#CBD5E1] bg-white p-0.5">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setZoomScale((z) =>
+                              Math.max(0.75, +(z - 0.25).toFixed(2))
+                            )
+                          }
+                          aria-label="Thu nhỏ ảnh"
+                          title="Thu nhỏ"
+                          className="inline-flex h-10 w-10 cursor-pointer items-center justify-center rounded-md text-[#334155] hover:bg-[#F1F5F9] sm:h-7 sm:w-7"
+                        >
+                          <ZoomOut className="h-3.5 w-3.5" />
+                        </button>
+                        <span className="min-w-[44px] text-center font-sans text-xs font-semibold text-[#0F172A] tabular-nums">
+                          {Math.round(zoomScale * 100)}%
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setZoomScale((z) => Math.min(3, +(z + 0.25).toFixed(2)))
+                          }
+                          aria-label="Phóng to ảnh"
+                          title="Phóng to"
+                          className="inline-flex h-10 w-10 cursor-pointer items-center justify-center rounded-md text-[#334155] hover:bg-[#F1F5F9] sm:h-7 sm:w-7"
+                        >
+                          <ZoomIn className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
                       <button
                         type="button"
                         onClick={() => setRotationDeg((d) => (d + 90) % 360)}
                         aria-label="Xoay ảnh 90 độ"
-                        className="inline-flex h-11 w-11 cursor-pointer items-center justify-center rounded border border-[#E4E3DD] text-[#18181B] hover:bg-[#F2F0EA] sm:h-9 sm:w-9"
+                        title="Xoay 90°"
+                        className="inline-flex h-11 w-11 cursor-pointer items-center justify-center rounded-lg border border-[#CBD5E1] bg-white text-[#334155] hover:bg-[#F1F5F9] sm:h-8 sm:w-8"
                       >
-                        <RotateCw className="h-4 w-4" />
+                        <RotateCw className="h-3.5 w-3.5" />
                       </button>
                       <a
                         href={activeInvoice.receiptImageUrl}
                         target="_blank"
                         rel="noopener noreferrer"
                         aria-label="Mở ảnh gốc trong tab mới"
-                        className="inline-flex h-11 w-11 items-center justify-center rounded border border-[#E4E3DD] text-[#1D4ED8] hover:bg-[#EFF6FF] sm:h-9 sm:w-9"
+                        title="Mở ảnh gốc"
+                        className="inline-flex h-11 w-11 items-center justify-center rounded-lg border border-[#CBD5E1] bg-white text-[#1D4ED8] hover:bg-[#EFF6FF] sm:h-8 sm:w-8"
                       >
-                        <ExternalLink className="h-4 w-4" />
+                        <ExternalLink className="h-3.5 w-3.5" />
                       </a>
                     </div>
                   )}
                 </div>
 
                 {activeInvoice.receiptImageUrl ? (
-                  <div className="flex min-h-[280px] flex-1 items-center justify-center overflow-auto rounded-lg border border-[#E4E3DD] bg-[#F8F7F4] p-3">
+                  <div className="flex flex-1 items-center justify-center overflow-auto p-4">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img
                       src={activeInvoice.receiptImageUrl}
@@ -1192,124 +1236,163 @@ export function TuitionReviewTable({
                       style={{
                         transform: `scale(${zoomScale}) rotate(${rotationDeg}deg)`,
                       }}
-                      className="max-h-[420px] max-w-full rounded object-contain transition-transform duration-150"
+                      className="max-h-[440px] max-w-full rounded-lg bg-white object-contain shadow-[0_8px_24px_rgba(15,23,42,0.12)] transition-transform duration-150"
                     />
                   </div>
                 ) : (
-                  <div className="flex min-h-[240px] flex-1 flex-col items-center justify-center rounded-lg border border-dashed border-[#E4E3DD] bg-[#F8F7F4] p-6 text-center">
-                    <ImageIcon className="h-9 w-9 text-[#52525B]/40" />
-                    <p className="mt-2 text-sm font-medium text-[#18181B]">
+                  <div className="flex flex-1 flex-col items-center justify-center p-8 text-center">
+                    <div className="flex h-12 w-12 items-center justify-center rounded-full bg-white text-[#94A3B8] shadow-xs">
+                      <ImageIcon className="h-6 w-6" />
+                    </div>
+                    <p className="mt-3 text-sm font-semibold text-[#0F172A]">
                       Học sinh chưa tải ảnh minh chứng lên
                     </p>
-                    <p className="mt-1 text-xs text-[#52525B]">
-                      Nếu học sinh đóng tiền mặt hoặc chuyển khoản ngoài, cô có thể chọn &ldquo;Thu tiền mặt&rdquo; hoặc &ldquo;Miễn học phí&rdquo;.
+                    <p className="mt-1 max-w-xs text-xs leading-relaxed text-[#475569]">
+                      Nếu học sinh đóng tiền mặt hoặc chuyển khoản ngoài, chọn &ldquo;Thu tiền mặt / ngoài&rdquo; hoặc &ldquo;Miễn học phí&rdquo; ở cột bên phải.
                     </p>
                   </div>
                 )}
               </div>
 
-              {/* Right column: Info, Separated Statuses, History & Actions */}
-              <div className="space-y-4">
-                <div className="rounded-xl border border-[#E4E3DD] bg-white p-4">
-                  <div className="grid grid-cols-2 gap-3 text-xs">
+              {/* Right Inspector: Scrollable Clean Sections Separated by Hairlines */}
+              <div className="divide-y divide-[#E2E8F0] bg-white lg:overflow-y-auto">
+                {/* Section 1: Amount & Clear Status Summary */}
+                <div className="px-5 py-3">
+                  <div className="flex items-start justify-between gap-3">
                     <div>
-                      <div className="text-[#52525B]">Học sinh</div>
-                      <div className="mt-0.5 font-semibold text-[#18181B]">
-                        {activeInvoice.student.fullName}
+                      <div className="text-[11px] font-semibold uppercase tracking-[0.04em] text-[#475569]">
+                        Số tiền cần đóng
                       </div>
-                      <div className="font-mono text-[#52525B]">
-                        {activeInvoice.student.phone ?? "Chưa có SĐT"}
-                      </div>
-                    </div>
-                    <div>
-                      <div className="text-[#52525B]">Số tiền cần đóng</div>
-                      <div className="mt-0.5 font-mono text-base font-bold text-[#1D4ED8] tabular-nums">
+                      <div className="mt-0.5 whitespace-nowrap font-sans text-2xl font-bold tracking-tight text-[#0F172A] tabular-nums">
                         {formatVnd(activeInvoice.amount)}
                       </div>
                     </div>
-                    <div>
-                      <div className="text-[#52525B]">Khoản học phí</div>
-                      <div className="mt-0.5 font-medium text-[#18181B]">
-                        {activeInvoice.billingCycle?.title ??
-                          `Trọn gói (${BILLING_MODE_LABELS[activeInvoice.classGroup.billingMode]})`}
-                      </div>
-                    </div>
-                    <div>
-                      <div className="text-[#52525B]">Hạn thanh toán</div>
-                      <div className="mt-0.5 font-medium text-[#18181B] tabular-nums">
-                        {formatShortViDate(
-                          activeInvoice.billingCycle?.dueDate ?? null
-                        )}
-                      </div>
-                    </div>
+                    <span
+                      className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold ${
+                        activeInvoice.reviewStatus === "APPROVED"
+                          ? "bg-[#ECFDF5] text-[#047857]"
+                          : activeInvoice.reviewStatus === "PENDING_REVIEW"
+                            ? "bg-[#FEF3C7] text-[#B45309]"
+                            : activeInvoice.reviewStatus === "REJECTED"
+                              ? "bg-[#FEE2E2] text-[#B91C1C]"
+                              : "bg-[#F1F5F9] text-[#475569]"
+                      }`}
+                    >
+                      <span
+                        className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                          activeInvoice.reviewStatus === "APPROVED"
+                            ? "bg-[#10B981]"
+                            : activeInvoice.reviewStatus === "PENDING_REVIEW"
+                              ? "bg-[#F59E0B]"
+                              : activeInvoice.reviewStatus === "REJECTED"
+                                ? "bg-[#EF4444]"
+                                : "bg-[#94A3B8]"
+                        }`}
+                      />
+                      <span>{REVIEW_STATUS_LABELS[activeInvoice.reviewStatus]}</span>
+                    </span>
                   </div>
 
-                  {/* Separate Payment Status vs Review Status (Section 3) */}
-                  <div className="mt-4 grid grid-cols-2 gap-2.5 border-t border-[#E4E3DD] pt-3.5 text-xs">
-                    <div className="rounded-lg bg-[#F8F7F4] p-2.5">
-                      <div className="text-[11px] text-[#52525B]">
-                        Trạng thái thanh toán
-                      </div>
-                      <div className="mt-1 font-semibold text-[#18181B]">
-                        {PAYMENT_STATUS_LABELS[activeInvoice.paymentStatus]}
-                      </div>
+                  <dl className="mt-2.5 grid grid-cols-2 gap-x-4 gap-y-1.5 text-xs">
+                    <div>
+                      <dt className="text-[#475569]">Học sinh</dt>
+                      <dd className="mt-0.5 font-semibold text-[#0F172A]">
+                        {activeInvoice.student.fullName}
+                      </dd>
+                      <dd className="text-[#475569] tabular-nums">
+                        {activeInvoice.student.phone ?? "Chưa có SĐT"}
+                      </dd>
                     </div>
-                    <div className="rounded-lg bg-[#F8F7F4] p-2.5">
-                      <div className="text-[11px] text-[#52525B]">
-                        Trạng thái duyệt minh chứng
-                      </div>
-                      <div
-                        className={`mt-1 font-semibold ${
+                    <div>
+                      <dt className="text-[#475569]">Khoản học phí</dt>
+                      <dd className="mt-0.5 font-semibold text-[#0F172A]">
+                        {activeInvoice.billingCycle?.title ??
+                          `Trọn gói (${BILLING_MODE_LABELS[activeInvoice.classGroup.billingMode]})`}
+                      </dd>
+                      <dd className="text-[#475569] tabular-nums">
+                        Hạn: {formatShortViDate(activeInvoice.billingCycle?.dueDate ?? null)}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-[#475569]">Trạng thái học sinh báo</dt>
+                      <dd className="mt-0.5 font-semibold text-[#0F172A]">
+                        {activeInvoice.status === InvoiceStatus.PENDING_REVIEW
+                          ? "Đã chuyển · Chờ đối soát"
+                          : PAYMENT_STATUS_LABELS[activeInvoice.paymentStatus]}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-[#475569]">Trạng thái duyệt</dt>
+                      <dd
+                        className={`mt-0.5 font-semibold ${
                           activeInvoice.reviewStatus === "APPROVED"
                             ? "text-[#047857]"
                             : activeInvoice.reviewStatus === "PENDING_REVIEW"
                               ? "text-[#B45309]"
                               : activeInvoice.reviewStatus === "REJECTED"
                                 ? "text-[#B91C1C]"
-                                : "text-[#52525B]"
+                                : "text-[#475569]"
                         }`}
                       >
                         {REVIEW_STATUS_LABELS[activeInvoice.reviewStatus]}
-                      </div>
+                      </dd>
                     </div>
-                  </div>
+                  </dl>
 
                   {activeInvoice.adjustmentNote && (
                     <div className="mt-3 rounded-lg border border-[#BFDBFE] bg-[#EFF6FF] px-3 py-2 text-xs text-[#1E3A8A]">
-                      <strong>Ghi chú điều chỉnh học phí:</strong>{" "}
-                      {activeInvoice.adjustmentNote}
+                      <strong>Ghi chú điều chỉnh:</strong> {activeInvoice.adjustmentNote}
                     </div>
                   )}
 
                   {activeInvoice.rejectReason && (
                     <div className="mt-3 rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-3 py-2 text-xs text-[#B91C1C]">
-                      <strong>Ghi chú / Lý do từ chối:</strong>{" "}
-                      {activeInvoice.rejectReason}
+                      <strong>Lý do từ chối:</strong> {activeInvoice.rejectReason}
                     </div>
                   )}
                 </div>
 
-                {/* Timeline & Pinned Bank History */}
-                <div className="rounded-xl border border-[#E4E3DD] bg-white p-4 text-xs">
-                  <h4 className="font-semibold text-[#18181B]">
-                    Lịch sử giao dịch &amp; Tài khoản nhận (đối chiếu chuyển khoản muộn)
+                {/* Section 2: Transaction & Bank Audit Timeline */}
+                <div className="px-5 py-2.5 text-xs">
+                  <h4 className="text-[11px] font-semibold uppercase tracking-[0.04em] text-[#475569]">
+                    Đối chiếu giao dịch &amp; Tài khoản nhận
                   </h4>
-                  <dl className="mt-2.5 space-y-1.5 text-[#52525B] tabular-nums">
+                  <dl className="mt-1.5 space-y-1 text-[#475569] tabular-nums">
+                    <div className="flex items-start justify-between gap-2">
+                      <dt className="shrink-0">Tài khoản nhận</dt>
+                      <dd className="text-right font-medium text-[#0F172A]">
+                        {activeInvoice.bankAccount ? (
+                          <span className="inline-flex flex-wrap items-center justify-end gap-1.5">
+                            <span className="rounded bg-[#EFF6FF] px-1.5 py-0.5 text-[11px] font-bold text-[#1D4ED8] ring-1 ring-inset ring-[#BFDBFE]">
+                              {activeInvoice.bankAccount.bankShortName}
+                            </span>
+                            <span className="font-mono font-semibold text-[#0F172A] tabular-nums">
+                              {activeInvoice.bankAccount.accountNumber}
+                            </span>
+                            <span className="text-[#475569]">
+                              · {activeInvoice.bankAccount.accountHolder}
+                            </span>
+                          </span>
+                        ) : (
+                          <span className="text-[#475569]">Chưa ghim tài khoản</span>
+                        )}
+                      </dd>
+                    </div>
                     <div className="flex justify-between gap-2">
-                      <dt>Ngày tạo khoản thu:</dt>
-                      <dd className="font-medium text-[#18181B]">
+                      <dt>Ngày tạo khoản thu</dt>
+                      <dd className="font-medium text-[#0F172A]">
                         {formatViDateTime(activeInvoice.createdAt)}
                       </dd>
                     </div>
                     <div className="flex justify-between gap-2">
-                      <dt>Cập nhật / gửi minh chứng:</dt>
-                      <dd className="font-medium text-[#18181B]">
+                      <dt>Cập nhật / gửi minh chứng</dt>
+                      <dd className="font-medium text-[#0F172A]">
                         {formatViDateTime(activeInvoice.updatedAt)}
                       </dd>
                     </div>
                     {activeInvoice.approvedAt && (
                       <div className="flex justify-between gap-2">
-                        <dt>Thời gian xác nhận:</dt>
+                        <dt>Thời gian xác nhận</dt>
                         <dd className="font-semibold text-[#047857]">
                           {formatViDateTime(activeInvoice.approvedAt)}
                         </dd>
@@ -1318,20 +1401,20 @@ export function TuitionReviewTable({
                   </dl>
 
                   {activeInvoice.pinnedHistory.length > 0 && (
-                    <div className="mt-3 border-t border-[#E4E3DD] pt-2.5">
-                      <div className="mb-1.5 font-medium text-[#18181B]">
-                        Lịch sử STK đã ghim QR ({activeInvoice.pinnedHistory.length}):
+                    <div className="mt-2.5 border-t border-[#F1F5F9] pt-2">
+                      <div className="mb-1.5 font-medium text-[#334155]">
+                        Lịch sử STK ghim QR ({activeInvoice.pinnedHistory.length})
                       </div>
                       <ul className="space-y-1">
                         {activeInvoice.pinnedHistory.map((entry, idx) => (
                           <li
                             key={`${entry.bankAccountId}-${entry.pinnedAt}-${idx}`}
-                            className="flex flex-wrap items-center justify-between gap-1 rounded bg-[#F8F7F4] px-2.5 py-1.5 text-[11px]"
+                            className="flex flex-wrap items-center justify-between gap-1 rounded-md bg-[#F8FAFC] px-2.5 py-1.5 text-[11px] ring-1 ring-inset ring-[#E2E8F0]"
                           >
-                            <span className="font-mono font-semibold text-[#18181B]">
+                            <span className="font-mono font-semibold text-[#0F172A]">
                               {entry.bankShortName} · {entry.accountNumber}
                             </span>
-                            <span className="text-[#52525B] tabular-nums">
+                            <span className="text-[#475569] tabular-nums">
                               {formatViDateTime(entry.pinnedAt)}
                             </span>
                           </li>
@@ -1341,51 +1424,61 @@ export function TuitionReviewTable({
                   )}
                 </div>
 
-                {/* Action buttons */}
-                <div className="space-y-3 rounded-xl border border-[#E4E3DD] bg-white p-4">
-                  <div className="flex flex-wrap gap-2">
-                    {isApprovable(activeInvoice.status) && (
-                      <button
-                        type="button"
-                        disabled={busyKey !== null}
-                        onClick={() =>
-                          void handleInvoiceAction(
-                            activeInvoice.id,
-                            { action: "APPROVE" },
-                            { inModal: true }
-                          )
-                        }
-                        className="inline-flex min-h-[44px] flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-[#047857] px-4 py-2 text-sm font-semibold text-white hover:bg-[#065F46] disabled:opacity-60"
-                      >
-                        <Check className="h-4 w-4" />
-                        <span>✓ Xác nhận thanh toán</span>
-                      </button>
-                    )}
+                {/* Section 3: Clear Primary Decision vs Exception Controls */}
+                <div className="space-y-2.5 px-5 py-3">
+                  {isApprovable(activeInvoice.status) && (
+                    <div className="space-y-1.5">
+                      <p className="text-[11px] font-semibold uppercase tracking-[0.04em] text-[#475569]">
+                        Quyết định duyệt minh chứng
+                      </p>
+                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                        <button
+                          type="button"
+                          disabled={busyKey !== null}
+                          onClick={() =>
+                            void handleInvoiceAction(
+                              activeInvoice.id,
+                              { action: "APPROVE" },
+                              { inModal: true }
+                            )
+                          }
+                          className="inline-flex min-h-[44px] cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-[#047857] px-3.5 py-2 text-sm font-semibold text-white shadow-xs transition-colors hover:bg-[#065F46] disabled:opacity-60 sm:min-h-[38px]"
+                        >
+                          <Check className="h-4 w-4 shrink-0" />
+                          <span>Xác nhận thanh toán</span>
+                        </button>
 
-                    {activeInvoice.status === InvoiceStatus.PENDING_REVIEW && (
-                      <button
-                        type="button"
-                        disabled={busyKey !== null}
-                        onClick={() => {
-                          setModalError(null);
-                          setPendingConfirmAction(null);
-                          setShowRejectBox((prev) => !prev);
-                          setShowReopenBox(false);
-                          setShowAdjustBox(false);
-                        }}
-                        className="inline-flex min-h-[44px] cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-4 py-2 text-sm font-semibold text-[#B91C1C] hover:bg-[#FEE2E2] disabled:opacity-60"
-                      >
-                        <X className="h-4 w-4" />
-                        <span>✕ Từ chối minh chứng</span>
-                      </button>
-                    )}
-                  </div>
+                        <button
+                          type="button"
+                          disabled={busyKey !== null}
+                          onClick={() => {
+                            setModalError(null);
+                            setPendingConfirmAction(null);
+                            setShowRejectBox((prev) => !prev);
+                            setShowReopenBox(false);
+                            setShowAdjustBox(false);
+                          }}
+                          className={`inline-flex min-h-[44px] cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border px-3.5 py-2 text-sm font-semibold transition-colors disabled:opacity-60 sm:min-h-[38px] ${
+                            showRejectBox
+                              ? "border-[#DC2626] bg-[#FEE2E2] text-[#991B1B]"
+                              : "border-[#FECACA] bg-white text-[#B91C1C] hover:bg-[#FEF2F2]"
+                          }`}
+                        >
+                          <X className="h-4 w-4 shrink-0" />
+                          <span>Từ chối minh chứng</span>
+                        </button>
+                      </div>
+                    </div>
+                  )}
 
                   {showRejectBox && (
-                    <div className="space-y-2 rounded-lg border border-[#FECACA] bg-[#FEF2F2]/60 p-3">
+                    <div
+                      ref={(el) => el?.scrollIntoView({ behavior: "smooth", block: "nearest" })}
+                      className="space-y-1.5 rounded-xl border border-[#FECACA] bg-[#FEF2F2] p-2.5"
+                    >
                       <label
                         htmlFor="reject-reason-input"
-                        className="block text-xs font-semibold text-[#B91C1C]"
+                        className="block text-xs font-semibold text-[#991B1B]"
                       >
                         Lý do từ chối minh chứng (bắt buộc)
                       </label>
@@ -1395,13 +1488,13 @@ export function TuitionReviewTable({
                         value={rejectReason}
                         onChange={(e) => setRejectReason(e.target.value)}
                         placeholder="VD: Ảnh chụp mờ không rõ số tiền / Chuyển sai nội dung mã HP..."
-                        className="w-full rounded-lg border border-[#FECACA] bg-white px-3 py-2 text-sm text-[#18181B]"
+                        className="w-full rounded-lg border border-[#FCA5A5] bg-white px-2.5 py-1.5 text-xs text-[#0F172A] focus:border-[#DC2626] focus:outline-none focus:ring-2 focus:ring-[#DC2626]/15 sm:text-sm"
                       />
                       <div className="flex justify-end gap-2">
                         <button
                           type="button"
                           onClick={() => setShowRejectBox(false)}
-                          className="min-h-[44px] cursor-pointer rounded-md px-3 py-1 text-xs font-medium text-[#52525B] sm:min-h-[36px]"
+                          className="min-h-[44px] cursor-pointer rounded-lg px-3 py-1 text-xs font-medium text-[#475569] hover:bg-white sm:min-h-[30px]"
                         >
                           Hủy
                         </button>
@@ -1420,7 +1513,7 @@ export function TuitionReviewTable({
                               { inModal: true }
                             )
                           }
-                          className="min-h-[44px] cursor-pointer rounded-md bg-[#B91C1C] px-3.5 py-1 text-xs font-semibold text-white hover:bg-[#991B1B] disabled:opacity-50 sm:min-h-[36px]"
+                          className="min-h-[44px] cursor-pointer rounded-lg bg-[#B91C1C] px-3.5 py-1 text-xs font-semibold text-white hover:bg-[#991B1B] disabled:opacity-50 sm:min-h-[30px]"
                         >
                           Gửi từ chối
                         </button>
@@ -1428,94 +1521,98 @@ export function TuitionReviewTable({
                     </div>
                   )}
 
-                  <div className="flex flex-wrap items-center gap-2 border-t border-[#E4E3DD] pt-3">
-                    {!isSettled(activeInvoice.status) && (
-                      <>
-                        <button
-                          type="button"
-                          disabled={busyKey !== null}
-                          onClick={() => {
-                            setModalError(null);
-                            setShowRejectBox(false);
-                            setShowAdjustBox(false);
-                            setShowReopenBox(false);
-                            setPendingConfirmAction("PAID_OFFLINE");
-                          }}
-                          className="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-lg border border-[#E4E3DD] bg-white px-3 py-1.5 text-xs font-medium text-[#18181B] hover:bg-[#F2F0EA] sm:min-h-[40px]"
-                        >
-                          <Banknote className="h-3.5 w-3.5 text-[#047857]" />
-                          <span>Thu tiền mặt / ngoài</span>
-                        </button>
-                        <button
-                          type="button"
-                          disabled={busyKey !== null}
-                          onClick={() => {
-                            setModalError(null);
-                            setShowRejectBox(false);
-                            setShowAdjustBox(false);
-                            setShowReopenBox(false);
-                            setPendingConfirmAction("WAIVED");
-                          }}
-                          className="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-lg border border-[#E4E3DD] bg-white px-3 py-1.5 text-xs font-medium text-[#18181B] hover:bg-[#F2F0EA] sm:min-h-[40px]"
-                        >
-                          <Gift className="h-3.5 w-3.5 text-[#1D4ED8]" />
-                          <span>Miễn học phí</span>
-                        </button>
+                  <div className="space-y-1.5">
+                    <p className="text-[11px] font-semibold uppercase tracking-[0.04em] text-[#475569]">
+                      Xử lý ngoại lệ
+                    </p>
+                    <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center sm:gap-1.5">
+                      {!isSettled(activeInvoice.status) && (
+                        <>
+                          <button
+                            type="button"
+                            disabled={busyKey !== null}
+                            onClick={() => {
+                              setModalError(null);
+                              setShowRejectBox(false);
+                              setShowAdjustBox(false);
+                              setShowReopenBox(false);
+                              setPendingConfirmAction("PAID_OFFLINE");
+                            }}
+                            className="inline-flex min-h-[44px] cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-lg border border-[#CBD5E1] bg-white px-2 py-1 text-[11px] font-medium text-[#0F172A] transition-colors hover:border-[#94A3B8] hover:bg-[#F8FAFC] sm:min-h-[32px] sm:justify-start xl:px-2.5 xl:text-xs"
+                          >
+                            <Banknote className="h-3.5 w-3.5 shrink-0 text-[#047857]" />
+                            <span>Thu tiền mặt / ngoài</span>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busyKey !== null}
+                            onClick={() => {
+                              setModalError(null);
+                              setShowRejectBox(false);
+                              setShowAdjustBox(false);
+                              setShowReopenBox(false);
+                              setPendingConfirmAction("WAIVED");
+                            }}
+                            className="inline-flex min-h-[44px] cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-lg border border-[#CBD5E1] bg-white px-2 py-1 text-[11px] font-medium text-[#0F172A] transition-colors hover:border-[#94A3B8] hover:bg-[#F8FAFC] sm:min-h-[32px] sm:justify-start xl:px-2.5 xl:text-xs"
+                          >
+                            <Gift className="h-3.5 w-3.5 shrink-0 text-[#1D4ED8]" />
+                            <span>Miễn học phí</span>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busyKey !== null}
+                            onClick={() => {
+                              setModalError(null);
+                              setPendingConfirmAction(null);
+                              setShowAdjustBox((prev) => {
+                                const next = !prev;
+                                if (next) {
+                                  setAdjustAmountStr(String(activeInvoice.amount));
+                                  setAdjustNote(activeInvoice.adjustmentNote ?? "");
+                                }
+                                return next;
+                              });
+                              setShowRejectBox(false);
+                              setShowReopenBox(false);
+                            }}
+                            className={`col-span-2 inline-flex min-h-[44px] cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-lg border px-2 py-1 text-[11px] font-medium transition-colors sm:col-span-1 sm:min-h-[32px] sm:justify-start xl:px-2.5 xl:text-xs ${
+                              showAdjustBox
+                                ? "border-[#1D4ED8] bg-[#EFF6FF] text-[#1D4ED8]"
+                                : "border-[#CBD5E1] bg-white text-[#1D4ED8] hover:border-[#93C5FD] hover:bg-[#EFF6FF]"
+                            }`}
+                          >
+                            <SlidersHorizontal className="h-3.5 w-3.5 shrink-0" />
+                            <span>Điều chỉnh số tiền</span>
+                          </button>
+                        </>
+                      )}
+
+                      {isSettled(activeInvoice.status) && (
                         <button
                           type="button"
                           disabled={busyKey !== null}
                           onClick={() => {
                             setModalError(null);
                             setPendingConfirmAction(null);
-                            setShowAdjustBox((prev) => {
-                              const next = !prev;
-                              if (next) {
-                                setAdjustAmountStr(String(activeInvoice.amount));
-                                setAdjustNote(activeInvoice.adjustmentNote ?? "");
-                              }
-                              return next;
-                            });
+                            setShowReopenBox((prev) => !prev);
                             setShowRejectBox(false);
-                            setShowReopenBox(false);
+                            setShowAdjustBox(false);
                           }}
-                          className="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-lg border border-[#BFDBFE] bg-[#EFF6FF] px-3 py-1.5 text-xs font-medium text-[#1D4ED8] hover:bg-[#DBEAFE] sm:min-h-[40px]"
+                          className="col-span-2 inline-flex min-h-[44px] cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-[#FCD34D] bg-[#FFFBEB] px-3 py-1.5 text-xs font-semibold text-[#B45309] hover:bg-[#FEF3C7] sm:col-span-1 sm:min-h-[36px] sm:justify-start"
                         >
-                          <SlidersHorizontal className="h-3.5 w-3.5" />
-                          <span>Điều chỉnh số tiền</span>
+                          <RotateCcw className="h-3.5 w-3.5" />
+                          <span>Điều chỉnh trạng thái (xác nhận nhầm)</span>
                         </button>
-                      </>
-                    )}
-
-                    {isSettled(activeInvoice.status) && (
-                      <button
-                        type="button"
-                        disabled={busyKey !== null}
-                        onClick={() => {
-                          setModalError(null);
-                          setPendingConfirmAction(null);
-                          setShowReopenBox((prev) => !prev);
-                          setShowRejectBox(false);
-                          setShowAdjustBox(false);
-                        }}
-                        className="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-lg border border-[#FDE68A] bg-[#FFFBEB] px-3 py-1.5 text-xs font-medium text-[#B45309] hover:bg-[#FEF3C7] sm:min-h-[40px]"
-                      >
-                        <RotateCcw className="h-3.5 w-3.5" />
-                        <span>Điều chỉnh trạng thái (xác nhận nhầm)</span>
-                      </button>
-                    )}
-
-                    <button
-                      type="button"
-                      onClick={closeDetailModal}
-                      className="ml-auto inline-flex min-h-[44px] cursor-pointer items-center rounded-lg border border-[#E4E3DD] bg-[#F8F7F4] px-3.5 py-1.5 text-xs font-medium text-[#18181B] hover:bg-[#F2F0EA] sm:min-h-[40px]"
-                    >
-                      Đóng cửa sổ
-                    </button>
+                      )}
+                    </div>
                   </div>
 
                   {showAdjustBox && !isSettled(activeInvoice.status) && (
-                    <div className="space-y-3 rounded-lg border border-[#BFDBFE] bg-[#EFF6FF]/60 p-3">
-                      <div className="grid gap-3 sm:grid-cols-[180px_1fr]">
+                    <div
+                      ref={(el) => el?.scrollIntoView({ behavior: "smooth", block: "nearest" })}
+                      className="space-y-3 rounded-xl border border-[#BFDBFE] bg-[#F8FAFF] p-3.5"
+                    >
+                      <div className="grid gap-3 sm:grid-cols-[150px_1fr]">
                         <div>
                           <label
                             htmlFor="adjust-amount-input"
@@ -1531,7 +1628,7 @@ export function TuitionReviewTable({
                             step={1000}
                             value={adjustAmountStr}
                             onChange={(e) => setAdjustAmountStr(e.target.value)}
-                            className="mt-1 min-h-[44px] w-full rounded-lg border border-[#BFDBFE] bg-white px-3 text-sm font-mono font-semibold text-[#18181B] tabular-nums sm:min-h-[40px]"
+                            className="wdh-input mt-1 min-h-[44px] w-full rounded-lg px-3 font-sans text-sm font-semibold tabular-nums sm:min-h-[38px]"
                           />
                         </div>
                         <div>
@@ -1539,7 +1636,7 @@ export function TuitionReviewTable({
                             htmlFor="adjust-note-input"
                             className="block text-xs font-semibold text-[#1E3A8A]"
                           >
-                            Ghi chú điều chỉnh (học sinh sẽ nhìn thấy)
+                            Ghi chú điều chỉnh (học sinh sẽ thấy)
                           </label>
                           <textarea
                             id="adjust-note-input"
@@ -1548,7 +1645,7 @@ export function TuitionReviewTable({
                             value={adjustNote}
                             onChange={(e) => setAdjustNote(e.target.value)}
                             placeholder="VD: Nghỉ 2 buổi có phép / Giảm học phí anh chị em..."
-                            className="mt-1 w-full rounded-lg border border-[#BFDBFE] bg-white px-3 py-2 text-sm text-[#18181B]"
+                            className="wdh-input mt-1 w-full rounded-lg px-3 py-2 text-sm"
                           />
                         </div>
                       </div>
@@ -1556,7 +1653,7 @@ export function TuitionReviewTable({
                         <button
                           type="button"
                           onClick={() => setShowAdjustBox(false)}
-                          className="min-h-[44px] cursor-pointer rounded-md px-3 py-1 text-xs font-medium text-[#52525B] sm:min-h-[36px]"
+                          className="min-h-[44px] cursor-pointer rounded-lg px-3 py-1 text-xs font-medium text-[#475569] hover:bg-white sm:min-h-[34px]"
                         >
                           Hủy
                         </button>
@@ -1579,7 +1676,7 @@ export function TuitionReviewTable({
                               { inModal: true }
                             )
                           }
-                          className="min-h-[44px] cursor-pointer rounded-md bg-[#1D4ED8] px-3.5 py-1 text-xs font-semibold text-white hover:bg-[#1E40AF] disabled:opacity-50 sm:min-h-[36px]"
+                          className="min-h-[44px] cursor-pointer rounded-lg bg-[#1D4ED8] px-3.5 py-1 text-xs font-semibold text-white hover:bg-[#1E40AF] disabled:opacity-50 sm:min-h-[34px]"
                         >
                           Lưu điều chỉnh số tiền
                         </button>
@@ -1588,10 +1685,13 @@ export function TuitionReviewTable({
                   )}
 
                   {showReopenBox && (
-                    <div className="space-y-2 rounded-lg border border-[#FDE68A] bg-[#FFFBEB] p-3">
+                    <div
+                      ref={(el) => el?.scrollIntoView({ behavior: "smooth", block: "nearest" })}
+                      className="space-y-2.5 rounded-xl border border-[#FCD34D] bg-[#FFFBEB] p-3.5"
+                    >
                       <label
                         htmlFor="reopen-reason-input"
-                        className="block text-xs font-semibold text-[#B45309]"
+                        className="block text-xs font-semibold text-[#92400E]"
                       >
                         Lý do điều chỉnh lại trạng thái (bắt buộc)
                       </label>
@@ -1601,13 +1701,13 @@ export function TuitionReviewTable({
                         value={reopenReason}
                         onChange={(e) => setReopenReason(e.target.value)}
                         placeholder="VD: Duyệt nhầm giao dịch của học sinh khác..."
-                        className="w-full rounded-lg border border-[#FDE68A] bg-white px-3 py-2 text-sm text-[#18181B]"
+                        className="wdh-input w-full rounded-lg px-3 py-2 text-sm"
                       />
                       <div className="flex justify-end gap-2">
                         <button
                           type="button"
                           onClick={() => setShowReopenBox(false)}
-                          className="min-h-[44px] cursor-pointer rounded-md px-3 py-1 text-xs font-medium text-[#52525B] sm:min-h-[36px]"
+                          className="min-h-[44px] cursor-pointer rounded-lg px-3 py-1 text-xs font-medium text-[#475569] hover:bg-white sm:min-h-[34px]"
                         >
                           Hủy
                         </button>
@@ -1626,7 +1726,7 @@ export function TuitionReviewTable({
                               { inModal: true }
                             )
                           }
-                          className="min-h-[44px] cursor-pointer rounded-md bg-[#B45309] px-3.5 py-1 text-xs font-semibold text-white hover:bg-[#92400E] disabled:opacity-50 sm:min-h-[36px]"
+                          className="min-h-[44px] cursor-pointer rounded-lg bg-[#B45309] px-3.5 py-1 text-xs font-semibold text-white hover:bg-[#92400E] disabled:opacity-50 sm:min-h-[34px]"
                         >
                           Xác nhận điều chỉnh
                         </button>
@@ -1635,6 +1735,20 @@ export function TuitionReviewTable({
                   )}
                 </div>
               </div>
+            </div>
+
+            {/* Dedicated Modal Footer Bar */}
+            <div className="flex items-center justify-between gap-3 border-t border-[#E2E8F0] bg-[#F8FAFC] px-5 py-2">
+              <span className="hidden truncate text-xs text-[#475569] sm:inline">
+                Nhấn <kbd className="rounded border border-[#CBD5E1] bg-white px-1.5 py-0.5 font-mono text-[10px] text-[#334155]">Esc</kbd> để đóng nhanh
+              </span>
+              <button
+                type="button"
+                onClick={closeDetailModal}
+                className="inline-flex min-h-[44px] w-full cursor-pointer items-center justify-center rounded-lg border border-[#CBD5E1] bg-white px-4 py-1.5 text-xs font-semibold text-[#0F172A] transition-colors hover:border-[#94A3B8] hover:bg-[#F1F5F9] sm:min-h-[36px] sm:w-auto"
+              >
+                Đóng cửa sổ
+              </button>
             </div>
           </div>
         </div>
@@ -1646,40 +1760,44 @@ export function TuitionReviewTable({
           role="dialog"
           aria-modal="true"
           aria-labelledby="tuition-action-confirm-title"
-          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-4"
+          className="wdh-modal-backdrop fixed inset-0 z-[60] flex items-center justify-center p-4"
           onClick={() => {
             if (busyKey === null) setPendingConfirmAction(null);
           }}
         >
           <div
-            className="w-full max-w-md rounded-2xl border border-[#E4E3DD] bg-white p-5 shadow-2xl"
+            className="wdh-modal-shell w-full max-w-md overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
-            <h3
-              id="tuition-action-confirm-title"
-              className="text-base font-bold text-[#18181B]"
-            >
-              {pendingConfirmAction === "PAID_OFFLINE"
-                ? "Xác nhận thu tiền mặt / chuyển khoản ngoài?"
-                : "Xác nhận miễn học phí cho khoản thu này?"}
-            </h3>
-            <p className="mt-2 text-sm text-[#52525B]">
-              Hóa đơn của{" "}
-              <strong className="text-[#18181B]">
-                {activeInvoice.student.fullName}
-              </strong>{" "}
-              ({formatVnd(activeInvoice.amount)}) sẽ được đánh dấu{" "}
-              {pendingConfirmAction === "PAID_OFFLINE"
-                ? "đã thu ngoài hệ thống"
-                : "miễn học phí"}{" "}
-              và mở khóa quyền truy cập lớp học cho học sinh.
-            </p>
-            <div className="mt-5 flex justify-end gap-2">
+            <div className="border-b border-[#E2E8F0] px-5 py-4">
+              <h3
+                id="tuition-action-confirm-title"
+                className="text-base font-bold text-[#0F172A]"
+              >
+                {pendingConfirmAction === "PAID_OFFLINE"
+                  ? "Xác nhận thu tiền mặt / chuyển khoản ngoài?"
+                  : "Xác nhận miễn học phí cho khoản thu này?"}
+              </h3>
+            </div>
+            <div className="px-5 py-4">
+              <p className="text-sm leading-relaxed text-[#475569]">
+                Hóa đơn của{" "}
+                <strong className="font-semibold text-[#0F172A]">
+                  {activeInvoice.student.fullName}
+                </strong>{" "}
+                ({formatVnd(activeInvoice.amount)}) sẽ được đánh dấu{" "}
+                {pendingConfirmAction === "PAID_OFFLINE"
+                  ? "đã thu ngoài hệ thống"
+                  : "miễn học phí"}{" "}
+                và mở khóa quyền truy cập lớp học cho học sinh.
+              </p>
+            </div>
+            <div className="flex justify-end gap-2 border-t border-[#E2E8F0] bg-[#F8FAFC] px-5 py-3.5">
               <button
                 type="button"
                 disabled={busyKey !== null}
                 onClick={() => setPendingConfirmAction(null)}
-                className="min-h-[44px] cursor-pointer rounded-lg border border-[#E4E3DD] bg-white px-4 py-2 text-xs font-semibold text-[#18181B] hover:bg-[#F2F0EA] disabled:opacity-50 sm:min-h-[38px]"
+                className="min-h-[44px] cursor-pointer rounded-lg border border-[#CBD5E1] bg-white px-4 py-2 text-xs font-semibold text-[#334155] hover:bg-[#F1F5F9] disabled:opacity-50 sm:min-h-[38px]"
               >
                 Hủy
               </button>
@@ -1693,7 +1811,7 @@ export function TuitionReviewTable({
                     { inModal: true }
                   )
                 }
-                className="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-lg bg-[#047857] px-4 py-2 text-xs font-semibold text-white hover:bg-[#065F46] disabled:opacity-50 sm:min-h-[38px]"
+                className="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-lg bg-[#047857] px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-[#065F46] disabled:opacity-50 sm:min-h-[38px]"
               >
                 {busyKey !== null && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                 <span>Xác nhận</span>
@@ -1709,34 +1827,38 @@ export function TuitionReviewTable({
           role="dialog"
           aria-modal="true"
           aria-labelledby="tuition-bulk-confirm-title"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          className="wdh-modal-backdrop fixed inset-0 z-50 flex items-center justify-center p-4"
           onClick={() => {
             if (busyKey === null) setConfirmBulkApprove(false);
           }}
         >
           <div
-            className="w-full max-w-md rounded-2xl border border-[#E4E3DD] bg-white p-5 shadow-2xl"
+            className="wdh-modal-shell w-full max-w-md overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
-            <h3
-              id="tuition-bulk-confirm-title"
-              className="text-base font-bold text-[#18181B]"
-            >
-              Xác nhận duyệt hàng loạt {validSelectedIds.length} hóa đơn?
-            </h3>
-            <p className="mt-2 text-sm text-[#52525B]">
-              Hệ thống sẽ xác nhận đã thanh toán cho{" "}
-              <strong className="text-[#18181B]">
-                {validSelectedIds.length} hóa đơn
-              </strong>{" "}
-              đã chọn và tự động mở khóa học liệu / đề thi cho các học sinh tương ứng.
-            </p>
-            <div className="mt-5 flex justify-end gap-2">
+            <div className="border-b border-[#E2E8F0] px-5 py-4">
+              <h3
+                id="tuition-bulk-confirm-title"
+                className="text-base font-bold text-[#0F172A]"
+              >
+                Xác nhận duyệt hàng loạt {validSelectedIds.length} hóa đơn?
+              </h3>
+            </div>
+            <div className="px-5 py-4">
+              <p className="text-sm leading-relaxed text-[#475569]">
+                Hệ thống sẽ xác nhận đã thanh toán cho{" "}
+                <strong className="font-semibold text-[#0F172A]">
+                  {validSelectedIds.length} hóa đơn
+                </strong>{" "}
+                đã chọn và tự động mở khóa học liệu / đề thi cho các học sinh tương ứng.
+              </p>
+            </div>
+            <div className="flex justify-end gap-2 border-t border-[#E2E8F0] bg-[#F8FAFC] px-5 py-3.5">
               <button
                 type="button"
                 disabled={busyKey !== null}
                 onClick={() => setConfirmBulkApprove(false)}
-                className="min-h-[44px] cursor-pointer rounded-lg border border-[#E4E3DD] bg-white px-4 py-2 text-xs font-semibold text-[#18181B] hover:bg-[#F2F0EA] disabled:opacity-50 sm:min-h-[38px]"
+                className="min-h-[44px] cursor-pointer rounded-lg border border-[#CBD5E1] bg-white px-4 py-2 text-xs font-semibold text-[#334155] hover:bg-[#F1F5F9] disabled:opacity-50 sm:min-h-[38px]"
               >
                 Hủy
               </button>
@@ -1744,7 +1866,7 @@ export function TuitionReviewTable({
                 type="button"
                 disabled={busyKey !== null}
                 onClick={() => void handleBulkApprove()}
-                className="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-lg bg-[#047857] px-4 py-2 text-xs font-semibold text-white hover:bg-[#065F46] disabled:opacity-50 sm:min-h-[38px]"
+                className="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-lg bg-[#047857] px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-[#065F46] disabled:opacity-50 sm:min-h-[38px]"
               >
                 {busyKey === "bulk-approve" && (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />

@@ -277,42 +277,32 @@ export function TuitionAdminWorkspace({
     <div className="space-y-6">
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold tracking-[-0.02em] text-[#18181B]">
+          <h1 className="text-2xl font-bold tracking-[-0.02em] text-[#0F172A]">
             Quản lý đóng học phí &amp; VietQR
           </h1>
-          <p className="mt-1 text-sm text-[#52525B]">
-            Theo dõi trạng thái thanh toán, kiểm tra ảnh minh chứng chuyển khoản, phát hành đợt thu hàng tháng và điều phối đa tài khoản ngân hàng.
+          <p className="mt-1 text-sm text-[#475569]">
+            Kiểm tra ảnh minh chứng chuyển khoản, phát hành đợt thu hàng tháng và điều phối đa tài khoản ngân hàng.
           </p>
         </div>
       </header>
 
-      {/* Tab switcher */}
+      {/* Unified underline tab bar */}
       <div
         role="tablist"
         aria-label="Phân hệ quản lý học phí"
-        className="flex flex-wrap gap-2 border-b border-[#E4E3DD] pb-3"
+        className="wdh-tabs"
       >
         <button
           type="button"
           role="tab"
           aria-selected={activeTab === "review"}
           onClick={() => setActiveTab("review")}
-          className={`inline-flex min-h-[44px] cursor-pointer items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition-colors ${
-            activeTab === "review"
-              ? "bg-[#1D4ED8] text-white"
-              : "border border-[#E4E3DD] bg-white text-[#18181B] hover:bg-[#F2F0EA]"
-          }`}
+          className="wdh-tab col-span-2 md:col-span-1"
         >
-          <ClipboardCheck className="h-4 w-4" />
+          <ClipboardCheck className="h-4 w-4 shrink-0" />
           <span>Duyệt học phí</span>
           {summary.pendingReview > 0 && (
-            <span
-              className={`rounded-full px-2 py-0.5 font-mono text-xs font-bold tabular-nums ${
-                activeTab === "review"
-                  ? "bg-white/20 text-white"
-                  : "bg-[#FFFBEB] text-[#B45309] ring-1 ring-[#FDE68A]"
-              }`}
-            >
+            <span className="rounded-full bg-[#FEF3C7] px-2 py-0.5 font-sans text-xs font-semibold text-[#B45309] tabular-nums">
               {summary.pendingReview} chờ
             </span>
           )}
@@ -323,13 +313,9 @@ export function TuitionAdminWorkspace({
           role="tab"
           aria-selected={activeTab === "cycles"}
           onClick={() => setActiveTab("cycles")}
-          className={`inline-flex min-h-[44px] cursor-pointer items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition-colors ${
-            activeTab === "cycles"
-              ? "bg-[#1D4ED8] text-white"
-              : "border border-[#E4E3DD] bg-white text-[#18181B] hover:bg-[#F2F0EA]"
-          }`}
+          className="wdh-tab"
         >
-          <CalendarDays className="h-4 w-4" />
+          <CalendarDays className="h-4 w-4 shrink-0" />
           <span>Phát hành đợt thu tháng</span>
         </button>
 
@@ -338,14 +324,12 @@ export function TuitionAdminWorkspace({
           role="tab"
           aria-selected={activeTab === "banks"}
           onClick={() => setActiveTab("banks")}
-          className={`inline-flex min-h-[44px] cursor-pointer items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition-colors ${
-            activeTab === "banks"
-              ? "bg-[#1D4ED8] text-white"
-              : "border border-[#E4E3DD] bg-white text-[#18181B] hover:bg-[#F2F0EA]"
-          }`}
+          className="wdh-tab"
         >
-          <Building2 className="h-4 w-4" />
-          <span>Tài khoản ngân hàng ({bankAccounts.length})</span>
+          <Building2 className="h-4 w-4 shrink-0" />
+          <span className="tabular-nums">
+            Tài khoản ngân hàng ({bankAccounts.length})
+          </span>
         </button>
       </div>
 
