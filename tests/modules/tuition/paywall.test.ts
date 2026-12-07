@@ -213,6 +213,157 @@ describe("tuition/paywall (pure rules + curriculum, document & exam enforcement)
     expect(pastDue.unlocked).toBe(false);
     expect(pastDue.reason).toBe("MONTHLY_PAST_DUE");
     expect(pastDue.overdueInvoiceId).toBe("inv-m2");
+
+    // 4d. MONTHLY deferred debt: teacher allows deferring past-due invoice -> DEFERRED_DEBT (unlocked) until debtDueDate
+    const deferredValid = evaluateClassPaywallFromRecords({
+      billingMode: BillingMode.MONTHLY,
+      manualAccessUntil: null,
+      hasAnyBillingCycles: true,
+      invoices: [
+        { id: "inv-m1", status: InvoiceStatus.APPROVED, dueDate: new Date("2026-11-04T09:59:00.000Z"), graceDays: 5 },
+        {
+          id: "inv-m2",
+          status: InvoiceStatus.UNPAID,
+          dueDate: dueDate6DaysAgo,
+          graceDays: 5,
+          isDeferred: true,
+          debtDueDate: new Date("2026-12-25T16:59:59.000Z"),
+        },
+      ],
+      now,
+    });
+    expect(deferredValid.unlocked).toBe(true);
+    expect(deferredValid.reason).toBe("DEFERRED_DEBT");
+
+    // 4e. MONTHLY deferred debt expired past debtDueDate -> MONTHLY_PAST_DUE (locked again)
+    const deferredExpired = evaluateClassPaywallFromRecords({
+      billingMode: BillingMode.MONTHLY,
+      manualAccessUntil: null,
+      hasAnyBillingCycles: true,
+      invoices: [
+        { id: "inv-m1", status: InvoiceStatus.APPROVED, dueDate: new Date("2026-11-04T09:59:00.000Z"), graceDays: 5 },
+        {
+          id: "inv-m2",
+          status: InvoiceStatus.UNPAID,
+          dueDate: dueDate6DaysAgo,
+          graceDays: 5,
+          isDeferred: true,
+          debtDueDate: new Date("2026-12-09T16:59:59.000Z"),
+        },
+      ],
+      now,
+    });
+    expect(deferredExpired.unlocked).toBe(false);
+    expect(deferredExpired.reason).toBe("MONTHLY_PAST_DUE");
+
+    // 4f. ONE_TIME deferred debt: unlocks with DEFERRED_DEBT while active, locks again after debtDueDate
+    const oneTimeDeferred = evaluateClassPaywallFromRecords({
+      billingMode: BillingMode.ONE_TIME,
+      manualAccessUntil: null,
+      hasAnyBillingCycles: false,
+      invoices: [
+        {
+          id: "inv-onetime-def",
+          status: InvoiceStatus.UNPAID,
+          billingCycleId: null,
+          dueDate: null,
+          graceDays: 0,
+          isDeferred: true,
+          debtDueDate: new Date("2026-12-25T16:59:59.000Z"),
+        },
+      ],
+      now,
+    });
+    expect(oneTimeDeferred).toMatchObject({
+      unlocked: true,
+      reason: "DEFERRED_DEBT",
+      overdueInvoiceId: null,
+    });
+
+    const oneTimeDeferredExpired = evaluateClassPaywallFromRecords({
+      billingMode: BillingMode.ONE_TIME,
+      manualAccessUntil: null,
+      hasAnyBillingCycles: false,
+      invoices: [
+        {
+          id: "inv-onetime-def",
+          status: InvoiceStatus.UNPAID,
+          billingCycleId: null,
+          dueDate: null,
+          graceDays: 0,
+          isDeferred: true,
+          debtDueDate: new Date("2026-12-01T16:59:59.000Z"),
+        },
+      ],
+      now,
+    });
+    expect(oneTimeDeferredExpired).toMatchObject({
+      unlocked: false,
+      reason: "ONE_TIME_UNPAID",
+      overdueInvoiceId: "inv-onetime-def",
+    });
+
+    // 4g. MONTHLY first-cycle with 1 active deferred month + 1 newly issued in-grace month stays unlocked via DEFERRED_DEBT,
+    // while an older un-deferred past-due month still blocks access with MONTHLY_PAST_DUE
+    const deferredPlusFutureCycle = evaluateClassPaywallFromRecords({
+      billingMode: BillingMode.MONTHLY,
+      manualAccessUntil: null,
+      hasAnyBillingCycles: true,
+      invoices: [
+        {
+          id: "inv-m1-deferred",
+          status: InvoiceStatus.UNPAID,
+          dueDate: dueDate6DaysAgo,
+          graceDays: 5,
+          isDeferred: true,
+          debtDueDate: null,
+        },
+        {
+          id: "inv-m2-future",
+          status: InvoiceStatus.UNPAID,
+          dueDate: dueDateFuture,
+          graceDays: 5,
+          isDeferred: false,
+          debtDueDate: null,
+        },
+      ],
+      now,
+    });
+    expect(deferredPlusFutureCycle).toMatchObject({
+      unlocked: true,
+      reason: "DEFERRED_DEBT",
+      overdueInvoiceId: null,
+    });
+
+    const deferredPlusOverdueCycle = evaluateClassPaywallFromRecords({
+      billingMode: BillingMode.MONTHLY,
+      manualAccessUntil: null,
+      hasAnyBillingCycles: true,
+      invoices: [
+        {
+          id: "inv-m1-deferred",
+          status: InvoiceStatus.UNPAID,
+          dueDate: dueDate6DaysAgo,
+          graceDays: 5,
+          isDeferred: true,
+          debtDueDate: null,
+        },
+        {
+          id: "inv-m0-overdue",
+          status: InvoiceStatus.UNPAID,
+          dueDate: dueDate6DaysAgo,
+          graceDays: 5,
+          isDeferred: false,
+          debtDueDate: null,
+        },
+      ],
+      now,
+    });
+    expect(deferredPlusOverdueCycle).toMatchObject({
+      unlocked: false,
+      reason: "MONTHLY_PAST_DUE",
+      overdueInvoiceId: "inv-m0-overdue",
+    });
   });
 
   it("enforces paywall across curriculum, lesson documents, and exams while preserving isFreePreview, mid-term unlock, manualAccessUntil, and old attempt history (Review Focus #3 & #4)", async () => {

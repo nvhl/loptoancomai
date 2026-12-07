@@ -44,6 +44,7 @@ const CORE_TABLES_ORDERED = [
   "ClassExamOverride",
   "ExamAttempt",
   "BillingCycle",
+  "TuitionPaymentBatch",
   "TuitionInvoice",
   "HonorEntry",
   "TrialLead",

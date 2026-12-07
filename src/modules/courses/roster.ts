@@ -85,6 +85,8 @@ const CLASS_ENROLLMENT_SELECT = {
   classGroupId: true,
   status: true,
   manualAccessUntil: true,
+  customTuitionAmount: true,
+  customTuitionNote: true,
   joinedAt: true,
   updatedAt: true,
   user: { select: STUDENT_SAFE_SELECT },
@@ -206,6 +208,8 @@ export interface ClassEnrollmentItem {
   classGroupId: string;
   status: EnrollmentStatus;
   manualAccessUntil: Date | null;
+  customTuitionAmount: number | null;
+  customTuitionNote: string | null;
   joinedAt: Date;
   updatedAt: Date;
   student: ClassEnrollmentStudent;
@@ -306,6 +310,8 @@ function mapClassEnrollmentItem(row: {
   classGroupId: string;
   status: EnrollmentStatus;
   manualAccessUntil: Date | null;
+  customTuitionAmount?: number | null;
+  customTuitionNote?: string | null;
   joinedAt: Date;
   updatedAt: Date;
   user: ClassEnrollmentStudent;
@@ -316,6 +322,8 @@ function mapClassEnrollmentItem(row: {
     classGroupId: row.classGroupId,
     status: row.status,
     manualAccessUntil: row.manualAccessUntil,
+    customTuitionAmount: row.customTuitionAmount ?? null,
+    customTuitionNote: row.customTuitionNote ?? null,
     joinedAt: row.joinedAt,
     updatedAt: row.updatedAt,
     student: row.user,
@@ -683,6 +691,90 @@ export async function approveEnrollments(
   });
 
   return { approvedCount: result.count };
+}
+
+/**
+ * Set or clear a student's custom monthly/course tuition override on an Enrollment
+ * (used automatically when future billing cycles are issued).
+ */
+export async function updateEnrollmentCustomTuition(
+  database: PrismaClient,
+  input: {
+    tenantId: string;
+    classGroupId: string;
+    enrollmentId: string;
+    customTuitionAmount: number | null;
+    customTuitionNote?: string | null;
+  }
+): Promise<ClassEnrollmentItem> {
+  const tenantId = requireTenantId(input.tenantId);
+  const classGroupId = await requireClassGroupInTenant(
+    database,
+    tenantId,
+    input.classGroupId
+  );
+  const enrollmentId = requireEntityId(
+    input.enrollmentId,
+    "Không tìm thấy ghi danh trong lớp học này."
+  );
+
+  let cleanAmount: number | null = null;
+  if (input.customTuitionAmount !== null) {
+    const num = Number(input.customTuitionAmount);
+    if (
+      !Number.isInteger(num) ||
+      num < 0 ||
+      (num > 0 && num < 1000) ||
+      num > 100_000_000
+    ) {
+      throw new CourseValidationError(
+        "Mức học phí riêng phải là 0 đ hoặc từ 1.000 đ đến 100.000.000 đ.",
+        "INVALID_CUSTOM_TUITION",
+        400
+      );
+    }
+    cleanAmount = num;
+  }
+
+  let cleanNote: string | null = null;
+  if (cleanAmount !== null && typeof input.customTuitionNote === "string") {
+    const trimmed = input.customTuitionNote.trim();
+    if (trimmed.length > 300) {
+      throw new CourseValidationError(
+        "Ghi chú mức học phí riêng tối đa 300 ký tự.",
+        "INVALID_CUSTOM_TUITION_NOTE",
+        400
+      );
+    }
+    cleanNote = trimmed.length > 0 ? trimmed : null;
+  }
+
+  return database.$transaction(async (tx) => {
+    const updated = await tx.enrollment.updateMany({
+      where: {
+        id: enrollmentId,
+        classGroupId,
+        classGroup: { tenantId },
+      },
+      data: {
+        customTuitionAmount: cleanAmount,
+        customTuitionNote: cleanNote,
+      },
+    });
+
+    if (updated.count === 0) {
+      throw new CourseNotFoundError(
+        "Không tìm thấy ghi danh trong lớp học này."
+      );
+    }
+
+    const refreshed = await tx.enrollment.findFirstOrThrow({
+      where: { id: enrollmentId, classGroupId, classGroup: { tenantId } },
+      select: CLASS_ENROLLMENT_SELECT,
+    });
+
+    return mapClassEnrollmentItem(refreshed);
+  });
 }
 
 /**

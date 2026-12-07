@@ -111,6 +111,10 @@ import {
   GET as studentTuitionReceiptGet,
   POST as studentTuitionReceiptPost,
 } from "@/app/api/student/tuition/invoices/[invoiceId]/receipt/route";
+import { POST as studentBatchQrPost } from "@/app/api/student/tuition/batches/qr/route";
+import { POST as studentBatchReceiptPost } from "@/app/api/student/tuition/batches/[batchId]/receipt/route";
+import { PATCH as adminTuitionBatchPatch } from "@/app/api/admin/tuition/batches/[batchId]/route";
+import { PATCH as adminClassEnrollmentsPatch } from "@/app/api/admin/class-groups/[classGroupId]/enrollments/route";
 import {
   GET as superAdminTenantsGet,
   POST as superAdminTenantsPost,
@@ -1613,5 +1617,148 @@ describe("Security: Multi-Tenant IDOR Matrix, Role Escalation, Cookie Isolation 
       )
     );
     expect(validSecretRes.status).toBe(200);
+  });
+
+  it("6. Bundled Tuition Payment Batches & Custom Tuition Multi-Tenant IDOR, Peer Isolation & R2 % Traversal Guard", async () => {
+    const hostA = `${world.tenantA.slug}.localhost`;
+    const hostB = `${world.tenantB.slug}.localhost`;
+
+    // Create a second unpaid invoice for hs1A so hs1A has 2 invoices to bundle
+    const secondInvHs1A = await db.tuitionInvoice.create({
+      data: {
+        tenantId: world.tenantA.id,
+        userId: world.hs1A.id,
+        classGroupId: world.classGroupAId,
+        transferCode: `HP SEC2${Date.now().toString().slice(-4)}`,
+        amount: 600_000,
+        status: InvoiceStatus.UNPAID,
+      },
+    });
+    await createBankAccount(db, {
+      tenantId: world.tenantA.id,
+      bankBin: "970422",
+      bankShortName: "MBBank",
+      accountNumber: "0123456789",
+      accountHolder: "CO MAI SEC",
+      priorityOrder: 1,
+    });
+
+    // Teacher cannot call student batch QR endpoint (403)
+    const teacherBatchQr = await studentBatchQrPost(
+      makeReq(hostA, "/api/student/tuition/batches/qr", {
+        method: "POST",
+        cookie: world.teacherA.cookie,
+        jsonBody: { invoiceIds: [world.invHs1AId, secondInvHs1A.id] },
+      })
+    );
+    expect(teacherBatchQr.status).toBe(403);
+
+    // Peer hs2A in SAME tenant cannot bundle hs1A's invoices (403)
+    const peerBatchQr = await studentBatchQrPost(
+      makeReq(hostA, "/api/student/tuition/batches/qr", {
+        method: "POST",
+        cookie: world.hs2A.cookie,
+        jsonBody: { invoiceIds: [world.invHs1AId, secondInvHs1A.id] },
+      })
+    );
+    expect(peerBatchQr.status).toBe(403);
+
+    // Tenant B student hsB cannot bundle Tenant A invoices (404)
+    const crossTenantBatchQr = await studentBatchQrPost(
+      makeReq(hostB, "/api/student/tuition/batches/qr", {
+        method: "POST",
+        cookie: world.hsB.cookie,
+        jsonBody: { invoiceIds: [world.invHs1AId, secondInvHs1A.id] },
+      })
+    );
+    expect(crossTenantBatchQr.status).toBe(404);
+
+    // Owner hs1A creates batch QR (200)
+    const ownerBatchQr = await studentBatchQrPost(
+      makeReq(hostA, "/api/student/tuition/batches/qr", {
+        method: "POST",
+        cookie: world.hs1A.cookie,
+        jsonBody: { invoiceIds: [world.invHs1AId, secondInvHs1A.id] },
+      })
+    );
+    expect(ownerBatchQr.status).toBe(200);
+    const { batch } = (await ownerBatchQr.json()) as { batch: { id: string } };
+
+    // R2 % URL-encoding traversal & cross-tenant R2 key blocked on batch receipt submission
+    const pctTraversalRes = await studentBatchReceiptPost(
+      makeReq(hostA, `/api/student/tuition/batches/${batch.id}/receipt`, {
+        method: "POST",
+        cookie: world.hs1A.cookie,
+        jsonBody: {
+          receiptImageKey: `tenants/${world.tenantA.id}/receipts/%2e%2e/exams/secret.pdf`,
+        },
+      }),
+      makeCtx({ batchId: batch.id })
+    );
+    expect(pctTraversalRes.status).toBe(400);
+
+    const crossKeyRes = await studentBatchReceiptPost(
+      makeReq(hostA, `/api/student/tuition/batches/${batch.id}/receipt`, {
+        method: "POST",
+        cookie: world.hs1A.cookie,
+        jsonBody: {
+          receiptImageKey: `tenants/${world.tenantB.id}/receipts/2026/12/bill.webp`,
+        },
+      }),
+      makeCtx({ batchId: batch.id })
+    );
+    expect(crossKeyRes.status).toBe(403);
+
+    // Peer hs2A cannot submit receipt for hs1A's batch (403)
+    const peerReceiptRes = await studentBatchReceiptPost(
+      makeReq(hostA, `/api/student/tuition/batches/${batch.id}/receipt`, {
+        method: "POST",
+        cookie: world.hs2A.cookie,
+        jsonBody: {
+          receiptImageKey: `tenants/${world.tenantA.id}/receipts/2026/12/peer.webp`,
+        },
+      }),
+      makeCtx({ batchId: batch.id })
+    );
+    expect(peerReceiptRes.status).toBe(403);
+
+    // Student cannot call admin batch approve/reject (403)
+    const studentApproveBatch = await adminTuitionBatchPatch(
+      makeReq(hostA, `/api/admin/tuition/batches/${batch.id}`, {
+        method: "PATCH",
+        cookie: world.hs1A.cookie,
+        jsonBody: { action: "APPROVE" },
+      }),
+      makeCtx({ batchId: batch.id })
+    );
+    expect(studentApproveBatch.status).toBe(403);
+
+    // Teacher B cannot approve/reject Tenant A's batch (404) or edit Tenant A custom tuition (404)
+    const teacherBApproveBatch = await adminTuitionBatchPatch(
+      makeReq(hostB, `/api/admin/tuition/batches/${batch.id}`, {
+        method: "PATCH",
+        cookie: world.teacherB.cookie,
+        jsonBody: { action: "APPROVE" },
+      }),
+      makeCtx({ batchId: batch.id })
+    );
+    expect(teacherBApproveBatch.status).toBe(404);
+
+    const enrollA = await db.enrollment.findFirstOrThrow({
+      where: { userId: world.hs1A.id, classGroupId: world.classGroupAId },
+      select: { id: true },
+    });
+    const teacherBCustomTuition = await adminClassEnrollmentsPatch(
+      makeReq(hostB, `/api/admin/class-groups/${world.classGroupAId}/enrollments`, {
+        method: "PATCH",
+        cookie: world.teacherB.cookie,
+        jsonBody: {
+          enrollmentId: enrollA.id,
+          customTuitionAmount: 0,
+        },
+      }),
+      makeCtx({ classGroupId: world.classGroupAId })
+    );
+    expect(teacherBCustomTuition.status).toBe(404);
   });
 });

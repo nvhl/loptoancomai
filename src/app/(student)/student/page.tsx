@@ -251,6 +251,7 @@ export default async function StudentDashboardPage() {
               const paywall = paywallByClassId.get(item.classGroupId);
               const needsTuition = paywall ? !paywall.unlocked : false;
               const inGracePeriod = paywall?.reason === "WITHIN_GRACE";
+              const inDeferredDebt = paywall?.reason === "DEFERRED_DEBT";
               const zaloGroupUrl = canEnterClass
                 ? (zaloUrlByClassId.get(item.classGroupId) ?? null)
                 : null;
@@ -292,6 +293,12 @@ export default async function StudentDashboardPage() {
                         <span className="inline-flex items-center gap-1 rounded-md border border-[#BFDBFE] bg-[#EFF6FF] px-2 py-0.5 text-xs font-semibold text-[#1D4ED8]">
                           <Wallet className="h-3 w-3" />
                           <span>Có kỳ học phí mới</span>
+                        </span>
+                      )}
+                      {inDeferredDebt && (
+                        <span className="inline-flex items-center gap-1 rounded-md border border-[#DDD6FE] bg-[#F5F3FF] px-2 py-0.5 text-xs font-medium text-[#6D28D9]">
+                          <Wallet className="h-3 w-3" />
+                          <span>Đang ghi nợ học phí</span>
                         </span>
                       )}
                     </div>
@@ -340,7 +347,7 @@ export default async function StudentDashboardPage() {
                       </a>
                     ) : null}
 
-                    {(needsTuition || inGracePeriod) && (
+                    {(needsTuition || inGracePeriod || inDeferredDebt) && (
                       <Link
                         href="/student/tuition"
                         className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 rounded-lg border border-[#FCD34D] bg-[#FFFBEB] px-3.5 py-2 text-xs font-semibold text-[#B45309] transition-colors hover:bg-[#FEF3C7] sm:min-h-[38px]"

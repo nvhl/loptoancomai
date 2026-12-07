@@ -277,46 +277,73 @@ export async function getMonthlyBankLoads(
   database: TuitionDbClient,
   rawTenantId: string,
   now: Date = new Date(),
-  options?: { excludeInvoiceId?: string }
+  options?: { excludeInvoiceId?: string; excludeBatchId?: string }
 ): Promise<Map<string, BankAccountMonthlyLoad>> {
   const tenantId = requireTenantId(rawTenantId);
   const { start, end } = getVnCalendarMonthRange(now);
   const pinCutoff = new Date(now.getTime() - QR_PIN_TTL_MS);
 
-  const excludeClause = options?.excludeInvoiceId
+  const excludeInvoiceClause = options?.excludeInvoiceId
     ? Prisma.sql`AND "id" <> ${options.excludeInvoiceId}`
     : Prisma.empty;
+  const excludeBatchInvoicesClause = options?.excludeBatchId
+    ? Prisma.sql`AND ("paymentBatchId" IS NULL OR "paymentBatchId" <> ${options.excludeBatchId})`
+    : Prisma.empty;
+  const excludeBatchClause = options?.excludeBatchId
+    ? Prisma.sql`AND "id" <> ${options.excludeBatchId}`
+    : Prisma.empty;
 
-  const rows = await database.$queryRaw<
-    Array<{
-      bankAccountId: string;
-      approvedAmount: bigint | number | string | null;
-      pendingAmount: bigint | number | string | null;
-      activePinnedUnpaidAmount: bigint | number | string | null;
-    }>
-  >`
-    SELECT
-      "bankAccountId",
-      COALESCE(SUM("amount") FILTER (
-        WHERE "status" = 'APPROVED'::"InvoiceStatus"
-          AND "approvedAt" >= ${start}
-          AND "approvedAt" < ${end}
-      ), 0) AS "approvedAmount",
-      COALESCE(SUM("amount") FILTER (
-        WHERE "status" = 'PENDING_REVIEW'::"InvoiceStatus"
-          AND "updatedAt" >= ${start}
-          AND "updatedAt" < ${end}
-      ), 0) AS "pendingAmount",
-      COALESCE(SUM("amount") FILTER (
-        WHERE "status" IN ('UNPAID'::"InvoiceStatus", 'REJECTED'::"InvoiceStatus")
-          AND "qrPinnedAt" > ${pinCutoff}
-      ), 0) AS "activePinnedUnpaidAmount"
-    FROM "TuitionInvoice"
-    WHERE "tenantId" = ${tenantId}
-      AND "bankAccountId" IS NOT NULL
-      ${excludeClause}
-    GROUP BY "bankAccountId"
-  `;
+  const [rows, batchRows] = await Promise.all([
+    database.$queryRaw<
+      Array<{
+        bankAccountId: string;
+        approvedAmount: bigint | number | string | null;
+        pendingAmount: bigint | number | string | null;
+        activePinnedUnpaidAmount: bigint | number | string | null;
+      }>
+    >`
+      SELECT
+        "bankAccountId",
+        COALESCE(SUM("amount") FILTER (
+          WHERE "status" = 'APPROVED'::"InvoiceStatus"
+            AND "approvedAt" >= ${start}
+            AND "approvedAt" < ${end}
+        ), 0) AS "approvedAmount",
+        COALESCE(SUM(GREATEST("amount" - GREATEST("paidAmount", 0), 0)) FILTER (
+          WHERE "status" = 'PENDING_REVIEW'::"InvoiceStatus"
+            AND "updatedAt" >= ${start}
+            AND "updatedAt" < ${end}
+        ), 0) AS "pendingAmount",
+        COALESCE(SUM(GREATEST("amount" - GREATEST("paidAmount", 0), 0)) FILTER (
+          WHERE "status" IN ('UNPAID'::"InvoiceStatus", 'REJECTED'::"InvoiceStatus")
+            AND "qrPinnedAt" > ${pinCutoff}
+            AND "paymentBatchId" IS NULL
+        ), 0) AS "activePinnedUnpaidAmount"
+      FROM "TuitionInvoice"
+      WHERE "tenantId" = ${tenantId}
+        AND "bankAccountId" IS NOT NULL
+        ${excludeInvoiceClause}
+        ${excludeBatchInvoicesClause}
+      GROUP BY "bankAccountId"
+    `,
+    database.$queryRaw<
+      Array<{
+        bankAccountId: string;
+        activePinnedBatchAmount: bigint | number | string | null;
+      }>
+    >`
+      SELECT
+        "bankAccountId",
+        COALESCE(SUM("totalAmount"), 0) AS "activePinnedBatchAmount"
+      FROM "TuitionPaymentBatch"
+      WHERE "tenantId" = ${tenantId}
+        AND "bankAccountId" IS NOT NULL
+        AND "status" IN ('UNPAID'::"InvoiceStatus", 'REJECTED'::"InvoiceStatus")
+        AND "qrPinnedAt" > ${pinCutoff}
+        ${excludeBatchClause}
+      GROUP BY "bankAccountId"
+    `,
+  ]);
 
   const loadMap = new Map<string, BankAccountMonthlyLoad>();
   for (const row of rows) {
@@ -331,6 +358,29 @@ export async function getMonthlyBankLoads(
       totalTrackedLoad:
         approvedAmount + pendingAmount + activePinnedUnpaidAmount,
     });
+  }
+
+  for (const batchRow of batchRows) {
+    if (!batchRow.bankAccountId) continue;
+    const batchPinned = Number(batchRow.activePinnedBatchAmount ?? 0);
+    if (batchPinned <= 0) continue;
+    const existing = loadMap.get(batchRow.bankAccountId);
+    if (existing) {
+      const nextPinned = existing.activePinnedUnpaidAmount + batchPinned;
+      loadMap.set(batchRow.bankAccountId, {
+        ...existing,
+        activePinnedUnpaidAmount: nextPinned,
+        totalTrackedLoad:
+          existing.approvedAmount + existing.pendingAmount + nextPinned,
+      });
+    } else {
+      loadMap.set(batchRow.bankAccountId, {
+        approvedAmount: 0,
+        pendingAmount: 0,
+        activePinnedUnpaidAmount: batchPinned,
+        totalTrackedLoad: batchPinned,
+      });
+    }
   }
 
   return loadMap;
@@ -587,16 +637,19 @@ export async function deleteBankAccount(
       );
     }
 
-    const [classRefCount, invoiceRefCount] = await Promise.all([
+    const [classRefCount, invoiceRefCount, batchRefCount] = await Promise.all([
       tx.classGroup.count({
         where: { tenantId, fixedBankAccountId: bankAccountId },
       }),
       tx.tuitionInvoice.count({
         where: { tenantId, bankAccountId },
       }),
+      tx.tuitionPaymentBatch.count({
+        where: { tenantId, bankAccountId },
+      }),
     ]);
 
-    if (classRefCount > 0 || invoiceRefCount > 0) {
+    if (classRefCount > 0 || invoiceRefCount > 0 || batchRefCount > 0) {
       throw new TuitionValidationError(
         "Tài khoản ngân hàng đang được gắn với lớp học hoặc hóa đơn. Vui lòng tắt trạng thái hoạt động thay vì xóa.",
         "BANK_ACCOUNT_IN_USE",
@@ -610,6 +663,254 @@ export async function deleteBankAccount(
 
     return { id: bankAccountId, deleted: true };
   });
+}
+
+export interface PinBatchBankAccountResult {
+  batchId: string;
+  bankAccount: BankAccountRecord;
+  qrPinnedAt: Date;
+  pinnedHistory: PinnedBankHistoryEntry[];
+  wasReused: boolean;
+}
+
+/**
+ * Atomically pin (or reuse a valid <72h pin for) a BankAccount on a bundled
+ * multi-month TuitionPaymentBatch using the tenant-scoped advisory lock.
+ */
+export async function pinBankAccountForBatch(
+  database: PrismaClient,
+  input: {
+    tenantId: string;
+    batchId: string;
+    now?: Date;
+  }
+): Promise<PinBatchBankAccountResult> {
+  const tenantId = requireTenantId(input.tenantId);
+  const batchId =
+    typeof input.batchId === "string" ? input.batchId.trim() : "";
+  if (!batchId) {
+    throw new TuitionNotFoundError("Không tìm thấy gói nộp gộp học phí.");
+  }
+
+  const now = input.now ?? new Date();
+  const lockKey = `tuition-pin:${tenantId}`;
+
+  return database.$transaction(
+    async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey})::bigint)`;
+
+      const batch = await tx.tuitionPaymentBatch.findFirst({
+        where: { id: batchId, tenantId },
+        select: {
+          id: true,
+          totalAmount: true,
+          status: true,
+          bankAccountId: true,
+          qrPinnedAt: true,
+          pinnedHistoryJson: true,
+          bankAccount: { select: BANK_ACCOUNT_SELECT },
+          invoices: {
+            where: { tenantId },
+            select: {
+              id: true,
+              classGroup: {
+                select: {
+                  bankRoutingMode: true,
+                  fixedBankAccountId: true,
+                },
+              },
+            },
+          },
+        },
+      });
+
+      if (!batch) {
+        throw new TuitionNotFoundError("Không tìm thấy gói nộp gộp học phí.");
+      }
+
+      if (
+        batch.status === InvoiceStatus.APPROVED ||
+        batch.status === InvoiceStatus.PAID_OFFLINE ||
+        batch.status === InvoiceStatus.WAIVED
+      ) {
+        throw new TuitionValidationError(
+          "Gói nộp gộp này đã được xác nhận thanh toán.",
+          "INVOICE_ALREADY_SETTLED"
+        );
+      }
+
+      const existingHistory = normalizePinnedHistoryFromDb(
+        batch.pinnedHistoryJson
+      );
+
+      if (
+        batch.status === InvoiceStatus.PENDING_REVIEW &&
+        batch.bankAccount &&
+        batch.qrPinnedAt
+      ) {
+        return {
+          batchId: batch.id,
+          bankAccount: batch.bankAccount,
+          qrPinnedAt: batch.qrPinnedAt,
+          pinnedHistory: existingHistory,
+          wasReused: true,
+        };
+      }
+
+      // If every invoice in the bundle points to the exact same FIXED bank account, honor it.
+      const fixedBankIds = Array.from(
+        new Set(
+          batch.invoices
+            .map((inv) =>
+              inv.classGroup.bankRoutingMode === BankRoutingMode.FIXED
+                ? inv.classGroup.fixedBankAccountId
+                : null
+            )
+            .filter((id): id is string => id !== null)
+        )
+      );
+      const allSameFixed =
+        batch.invoices.length > 0 &&
+        batch.invoices.every(
+          (inv) =>
+            inv.classGroup.bankRoutingMode === BankRoutingMode.FIXED &&
+            inv.classGroup.fixedBankAccountId === fixedBankIds[0]
+        ) &&
+        fixedBankIds.length === 1;
+
+      if (allSameFixed) {
+        const fixedBank = await tx.bankAccount.findFirst({
+          where: { id: fixedBankIds[0], tenantId, isActive: true },
+          select: BANK_ACCOUNT_SELECT,
+        });
+        if (!fixedBank) {
+          throw new TuitionValidationError(
+            "Tài khoản ngân hàng cố định của lớp hiện không hoạt động.",
+            "FIXED_BANK_ACCOUNT_UNAVAILABLE"
+          );
+        }
+
+        if (batch.bankAccountId === fixedBank.id && batch.qrPinnedAt) {
+          return {
+            batchId: batch.id,
+            bankAccount: fixedBank,
+            qrPinnedAt: batch.qrPinnedAt,
+            pinnedHistory: existingHistory,
+            wasReused: true,
+          };
+        }
+
+        const nextHistory: PinnedBankHistoryEntry[] = [
+          ...existingHistory,
+          {
+            bankAccountId: fixedBank.id,
+            bankShortName: fixedBank.bankShortName,
+            accountNumber: fixedBank.accountNumber,
+            accountHolder: fixedBank.accountHolder,
+            pinnedAt: now.toISOString(),
+          },
+        ];
+
+        await tx.tuitionPaymentBatch.updateMany({
+          where: { id: batch.id, tenantId },
+          data: {
+            bankAccountId: fixedBank.id,
+            qrPinnedAt: now,
+            pinnedHistoryJson: nextHistory as unknown as Prisma.InputJsonValue,
+          },
+        });
+
+        return {
+          batchId: batch.id,
+          bankAccount: fixedBank,
+          qrPinnedAt: now,
+          pinnedHistory: nextHistory,
+          wasReused: false,
+        };
+      }
+
+      // Reuse active < 72h bank pin when still valid
+      if (
+        batch.bankAccount &&
+        batch.qrPinnedAt &&
+        batch.bankAccount.isActive &&
+        now.getTime() - batch.qrPinnedAt.getTime() < QR_PIN_TTL_MS
+      ) {
+        return {
+          batchId: batch.id,
+          bankAccount: batch.bankAccount,
+          qrPinnedAt: batch.qrPinnedAt,
+          pinnedHistory: existingHistory,
+          wasReused: true,
+        };
+      }
+
+      const [activeAccounts, loads] = await Promise.all([
+        tx.bankAccount.findMany({
+          where: { tenantId, isActive: true },
+          orderBy: [{ priorityOrder: "asc" }, { createdAt: "asc" }],
+          select: BANK_ACCOUNT_SELECT,
+        }),
+        getMonthlyBankLoads(tx, tenantId, now, {
+          excludeBatchId: batch.id,
+        }),
+      ]);
+
+      if (activeAccounts.length === 0) {
+        throw new TuitionValidationError(
+          "Chưa có tài khoản ngân hàng nào đang hoạt động để nhận học phí.",
+          "NO_ACTIVE_BANK_ACCOUNT"
+        );
+      }
+
+      const selectedId = selectBankAccountForRotateByCap(
+        activeAccounts.map((account) => ({
+          id: account.id,
+          monthlyTargetCap: account.monthlyTargetCap,
+          priorityOrder: account.priorityOrder,
+          currentLoad: loads.get(account.id)?.totalTrackedLoad ?? 0,
+        })),
+        batch.totalAmount
+      );
+
+      const selectedBank = activeAccounts.find((a) => a.id === selectedId);
+      if (!selectedBank) {
+        throw new TuitionValidationError(
+          "Không thể chọn tài khoản ngân hàng nhận học phí.",
+          "NO_ACTIVE_BANK_ACCOUNT"
+        );
+      }
+
+      const nextHistory: PinnedBankHistoryEntry[] = [
+        ...existingHistory,
+        {
+          bankAccountId: selectedBank.id,
+          bankShortName: selectedBank.bankShortName,
+          accountNumber: selectedBank.accountNumber,
+          accountHolder: selectedBank.accountHolder,
+          pinnedAt: now.toISOString(),
+        },
+      ];
+
+      await tx.tuitionPaymentBatch.updateMany({
+        where: { id: batch.id, tenantId },
+        data: {
+          bankAccountId: selectedBank.id,
+          qrPinnedAt: now,
+          pinnedHistoryJson: nextHistory as unknown as Prisma.InputJsonValue,
+        },
+      });
+
+      return {
+        batchId: batch.id,
+        bankAccount: selectedBank,
+        qrPinnedAt: now,
+        pinnedHistory: nextHistory,
+        wasReused: false,
+      };
+    },
+    { maxWait: 20_000, timeout: 30_000 }
+  );
 }
 
 /**
@@ -645,6 +946,7 @@ export async function pinBankAccountForInvoice(
         id: true,
         tenantId: true,
         amount: true,
+        paidAmount: true,
         status: true,
         bankAccountId: true,
         qrPinnedAt: true,
@@ -791,6 +1093,11 @@ export async function pinBankAccountForInvoice(
       );
     }
 
+    const remainingAmount = Math.max(
+      0,
+      invoice.amount - Math.max(0, invoice.paidAmount)
+    );
+
     const selectedId = selectBankAccountForRotateByCap(
       activeAccounts.map((account) => ({
         id: account.id,
@@ -798,7 +1105,7 @@ export async function pinBankAccountForInvoice(
         priorityOrder: account.priorityOrder,
         currentLoad: loads.get(account.id)?.totalTrackedLoad ?? 0,
       })),
-      invoice.amount
+      remainingAmount
     );
 
     const selectedBank = activeAccounts.find((a) => a.id === selectedId);

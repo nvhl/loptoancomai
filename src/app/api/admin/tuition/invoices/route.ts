@@ -37,9 +37,17 @@ const listInvoicesQuerySchema = z.object({
   status: z.preprocess(
     (value) => (typeof value === "string" && value.trim() === "" ? undefined : value),
     z
-      .union([z.literal("ALL"), z.literal("SETTLED"), z.nativeEnum(InvoiceStatus)], {
-        errorMap: () => ({ message: "Bộ lọc trạng thái hóa đơn không hợp lệ." }),
-      })
+      .union(
+        [
+          z.literal("ALL"),
+          z.literal("SETTLED"),
+          z.literal("DEBT"),
+          z.nativeEnum(InvoiceStatus),
+        ],
+        {
+          errorMap: () => ({ message: "Bộ lọc trạng thái hóa đơn không hợp lệ." }),
+        }
+      )
       .optional()
   ),
   search: optionalTrimmedParam,

@@ -211,6 +211,11 @@ const PAYWALL_REASON_COPY: Record<
     description:
       "Bạn vẫn học tập bình thường trong thời gian ân hạn. Hãy sớm hoàn tất học phí để tránh gián đoạn quyền truy cập bài giảng và đề thi mới.",
   },
+  DEFERRED_DEBT: {
+    title: "Giáo viên đang cho phép bạn ghi nợ học phí",
+    description:
+      "Bạn vẫn học tập và làm bài bình thường. Khi thuận tiện, hãy vào trang Học phí & VietQR để đóng từng tháng hoặc nộp gộp nhiều tháng cùng lúc.",
+  },
   FIRST_PAYMENT_REQUIRED: {
     title: "Hoàn tất học phí kỳ đầu để mở khóa toàn bộ lớp học",
     description:
@@ -689,18 +694,23 @@ export function StudentCourseViewer({
         )}
 
         {curriculum.paywall.unlocked &&
-          curriculum.paywall.reason === "WITHIN_GRACE" && (
+          (curriculum.paywall.reason === "WITHIN_GRACE" ||
+            curriculum.paywall.reason === "DEFERRED_DEBT") && (
             <div className="flex flex-col gap-2 rounded-xl border border-[#BFDBFE] bg-[#EFF6FF] px-5 py-3.5 sm:flex-row sm:items-center sm:justify-between">
               <p className="text-xs text-[#1E40AF]">
-                <strong>Nhắc học phí:</strong>{" "}
-                {PAYWALL_REASON_COPY.WITHIN_GRACE.description}
+                <strong>
+                  {curriculum.paywall.reason === "DEFERRED_DEBT"
+                    ? "Học phí đang ghi nợ:"
+                    : "Nhắc học phí:"}
+                </strong>{" "}
+                {PAYWALL_REASON_COPY[curriculum.paywall.reason].description}
               </p>
               <Link
                 href="/student/tuition"
                 className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 rounded-lg bg-white px-3 py-1.5 text-xs font-semibold text-[#1D4ED8] ring-1 ring-[#BFDBFE] hover:bg-[#DBEAFE] sm:min-h-[36px]"
               >
                 <Wallet className="h-3.5 w-3.5" />
-                <span>Đóng học phí ngay</span>
+                <span>Đóng học phí / Nộp gộp</span>
               </Link>
             </div>
           )}

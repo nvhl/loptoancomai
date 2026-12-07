@@ -1,17 +1,22 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { BillingMode, InvoiceStatus } from "@prisma/client";
 import {
   AlertTriangle,
+  ArrowLeft,
   Banknote,
+  CalendarClock,
   Check,
   CheckCheck,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Clock,
   ExternalLink,
   Gift,
   Image as ImageIcon,
+  Layers,
   LayoutGrid,
   Loader2,
   RotateCcw,
@@ -24,6 +29,11 @@ import {
   ZoomOut,
 } from "lucide-react";
 import { Select } from "@/components/ui/Select";
+import {
+  groupTeacherInvoicesForDisplay,
+  isTuitionInvoiceSettled,
+  type BatchInvoiceDisplayItem,
+} from "@/modules/tuition/grouping";
 import {
   type AdminTuitionInvoiceDto,
   type AdminTuitionSummaryDto,
@@ -73,12 +83,24 @@ function isApprovable(status: InvoiceStatus): boolean {
   return status === InvoiceStatus.PENDING_REVIEW;
 }
 
-function isSettled(status: InvoiceStatus): boolean {
-  return (
-    status === InvoiceStatus.APPROVED ||
-    status === InvoiceStatus.PAID_OFFLINE ||
-    status === InvoiceStatus.WAIVED
-  );
+const isSettled = isTuitionInvoiceSettled;
+
+function toVnDateInputValue(iso: string | null): string {
+  if (!iso) return "";
+  const parsed = new Date(iso);
+  if (Number.isNaN(parsed.getTime())) return "";
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Ho_Chi_Minh",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(parsed);
+}
+
+function parseVnDateEndIso(dateStr: string): string | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return null;
+  const parsed = new Date(`${dateStr}T23:59:59+07:00`);
+  return Number.isNaN(parsed.getTime()) ? null : parsed.toISOString();
 }
 
 export function TuitionReviewTable({
@@ -91,9 +113,10 @@ export function TuitionReviewTable({
   onFiltersChange,
   onRefresh,
 }: TuitionReviewTableProps) {
-  const [viewMode, setViewMode] = useState<"cards" | "table">("cards");
+  const [viewMode, setViewMode] = useState<"cards" | "table">("table");
   const [searchDraft, setSearchDraft] = useState(filters.search);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [expandedBatchIds, setExpandedBatchIds] = useState<string[]>([]);
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [modalError, setModalError] = useState<string | null>(null);
@@ -107,8 +130,10 @@ export function TuitionReviewTable({
     "PAID_OFFLINE" | "WAIVED" | null
   >(null);
 
-  // Detail modal state
+  // Detail modal state (single invoice or bundled batch)
   const [activeInvoiceId, setActiveInvoiceId] = useState<string | null>(null);
+  const [activeBatchId, setActiveBatchId] = useState<string | null>(null);
+  const [returnToBatchId, setReturnToBatchId] = useState<string | null>(null);
   const [zoomScale, setZoomScale] = useState(1);
   const [rotationDeg, setRotationDeg] = useState(0);
   const [showRejectBox, setShowRejectBox] = useState(false);
@@ -118,6 +143,14 @@ export function TuitionReviewTable({
   const [showAdjustBox, setShowAdjustBox] = useState(false);
   const [adjustAmountStr, setAdjustAmountStr] = useState("");
   const [adjustNote, setAdjustNote] = useState("");
+  const [applyToFutureMonths, setApplyToFutureMonths] = useState(false);
+  const [showDebtBox, setShowDebtBox] = useState(false);
+  const [debtDeferred, setDebtDeferred] = useState(true);
+  const [debtDueDateStr, setDebtDueDateStr] = useState("");
+  const [debtPaidAmountStr, setDebtPaidAmountStr] = useState("0");
+  const [debtNote, setDebtNote] = useState("");
+  const [showBatchRejectBox, setShowBatchRejectBox] = useState(false);
+  const [batchRejectReason, setBatchRejectReason] = useState("");
 
   useEffect(() => {
     setSearchDraft(filters.search);
@@ -133,14 +166,42 @@ export function TuitionReviewTable({
     filters.search,
   ]);
 
-  const paginatedInvoices = useMemo(
-    () => paginateTuitionItems(invoices, currentPage, TUITION_PAGE_SIZE),
-    [invoices, currentPage]
+  const displayItems = useMemo(
+    () => groupTeacherInvoicesForDisplay(invoices),
+    [invoices]
+  );
+
+  const paginatedDisplayItems = useMemo(
+    () => paginateTuitionItems(displayItems, currentPage, TUITION_PAGE_SIZE),
+    [displayItems, currentPage]
   );
 
   const activeInvoice = useMemo(
     () => invoices.find((inv) => inv.id === activeInvoiceId) ?? null,
     [invoices, activeInvoiceId]
+  );
+
+  const activeBatch = useMemo(
+    () =>
+      displayItems.find(
+        (
+          item
+        ): item is BatchInvoiceDisplayItem<AdminTuitionInvoiceDto> =>
+          item.kind === "batch" && item.batch.id === activeBatchId
+      ) ?? null,
+    [displayItems, activeBatchId]
+  );
+
+  const canReturnToBatch = useMemo(
+    () =>
+      Boolean(
+        returnToBatchId &&
+          displayItems.some(
+            (item) =>
+              item.kind === "batch" && item.batch.id === returnToBatchId
+          )
+      ),
+    [displayItems, returnToBatchId]
   );
 
   const visibleCycles = useMemo(() => {
@@ -155,10 +216,16 @@ export function TuitionReviewTable({
 
   const pageSelectableInvoiceIds = useMemo(
     () =>
-      paginatedInvoices.items
-        .filter((i) => isApprovable(i.status))
-        .map((i) => i.id),
-    [paginatedInvoices.items]
+      paginatedDisplayItems.items.flatMap((item) =>
+        item.kind === "batch"
+          ? item.invoices
+              .filter((m) => isApprovable(m.status))
+              .map((m) => m.id)
+          : isApprovable(item.invoice.status)
+            ? [item.invoice.id]
+            : []
+      ),
+    [paginatedDisplayItems.items]
   );
 
   const validSelectedIds = useMemo(
@@ -170,8 +237,44 @@ export function TuitionReviewTable({
     pageSelectableInvoiceIds.length > 0 &&
     pageSelectableInvoiceIds.every((id) => validSelectedIds.includes(id));
 
-  function openDetailModal(invoice: AdminTuitionInvoiceDto) {
+  function openDetailModal(
+    invoice: AdminTuitionInvoiceDto,
+    options?: {
+      openAdjust?: boolean;
+      openDebt?: boolean;
+      fromBatchId?: string;
+    }
+  ) {
+    setActiveBatchId(null);
     setActiveInvoiceId(invoice.id);
+    setReturnToBatchId(options?.fromBatchId ?? null);
+    setZoomScale(1);
+    setRotationDeg(0);
+    setShowRejectBox(false);
+    setRejectReason("");
+    setShowReopenBox(false);
+    setReopenReason("");
+    setShowAdjustBox(Boolean(options?.openAdjust));
+    setAdjustAmountStr(String(invoice.amount));
+    setAdjustNote(invoice.adjustmentNote ?? "");
+    setPendingConfirmAction(null);
+    setModalError(null);
+    setModalFeedback(null);
+    setApplyToFutureMonths(false);
+    setShowDebtBox(Boolean(options?.openDebt));
+    setDebtDeferred(invoice.isDeferred || (invoice.paidAmount ?? 0) === 0);
+    setDebtDueDateStr(toVnDateInputValue(invoice.debtDueDate));
+    setDebtPaidAmountStr(String(invoice.paidAmount ?? 0));
+    setDebtNote(invoice.debtNote ?? "");
+    setShowBatchRejectBox(false);
+    setBatchRejectReason("");
+    setErrorMessage(null);
+  }
+
+  function openBatchModal(batchId: string) {
+    setActiveInvoiceId(null);
+    setReturnToBatchId(null);
+    setActiveBatchId(batchId);
     setZoomScale(1);
     setRotationDeg(0);
     setShowRejectBox(false);
@@ -179,16 +282,19 @@ export function TuitionReviewTable({
     setShowReopenBox(false);
     setReopenReason("");
     setShowAdjustBox(false);
-    setAdjustAmountStr(String(invoice.amount));
-    setAdjustNote(invoice.adjustmentNote ?? "");
+    setShowDebtBox(false);
     setPendingConfirmAction(null);
     setModalError(null);
     setModalFeedback(null);
+    setShowBatchRejectBox(false);
+    setBatchRejectReason("");
     setErrorMessage(null);
   }
 
   function closeDetailModal() {
     setActiveInvoiceId(null);
+    setActiveBatchId(null);
+    setReturnToBatchId(null);
     setShowRejectBox(false);
     setRejectReason("");
     setShowReopenBox(false);
@@ -199,10 +305,22 @@ export function TuitionReviewTable({
     setPendingConfirmAction(null);
     setModalError(null);
     setModalFeedback(null);
+    setApplyToFutureMonths(false);
+    setShowDebtBox(false);
+    setDebtDueDateStr("");
+    setDebtPaidAmountStr("0");
+    setDebtNote("");
+    setShowBatchRejectBox(false);
+    setBatchRejectReason("");
   }
 
   useEffect(() => {
-    if (!activeInvoiceId && !pendingConfirmAction && !confirmBulkApprove) {
+    if (
+      !activeInvoiceId &&
+      !activeBatchId &&
+      !pendingConfirmAction &&
+      !confirmBulkApprove
+    ) {
       return;
     }
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -211,7 +329,7 @@ export function TuitionReviewTable({
         setPendingConfirmAction(null);
         return;
       }
-      if (activeInvoiceId !== null) {
+      if (activeInvoiceId !== null || activeBatchId !== null) {
         closeDetailModal();
         return;
       }
@@ -221,13 +339,38 @@ export function TuitionReviewTable({
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [activeInvoiceId, pendingConfirmAction, confirmBulkApprove, busyKey]);
+  }, [
+    activeInvoiceId,
+    activeBatchId,
+    pendingConfirmAction,
+    confirmBulkApprove,
+    busyKey,
+  ]);
 
   function toggleSelect(invoiceId: string) {
     setSelectedIds((prev) =>
       prev.includes(invoiceId)
         ? prev.filter((id) => id !== invoiceId)
         : [...prev, invoiceId]
+    );
+  }
+
+  function toggleBatchSelect(invoiceIds: string[]) {
+    if (invoiceIds.length === 0) return;
+    setSelectedIds((prev) => {
+      const allSelected = invoiceIds.every((id) => prev.includes(id));
+      if (allSelected) {
+        return prev.filter((id) => !invoiceIds.includes(id));
+      }
+      return Array.from(new Set([...prev, ...invoiceIds]));
+    });
+  }
+
+  function toggleExpandBatch(batchId: string) {
+    setExpandedBatchIds((prev) =>
+      prev.includes(batchId)
+        ? prev.filter((id) => id !== batchId)
+        : [...prev, batchId]
     );
   }
 
@@ -250,7 +393,19 @@ export function TuitionReviewTable({
       | { action: "PAID_OFFLINE" }
       | { action: "WAIVED" }
       | { action: "REOPEN"; reason: string }
-      | { action: "ADJUST"; amount: number; adjustmentNote: string },
+      | {
+          action: "ADJUST";
+          amount: number;
+          adjustmentNote?: string | null;
+          applyToFutureMonths?: boolean;
+        }
+      | {
+          action: "DEFER_DEBT";
+          isDeferred: boolean;
+          debtDueDate?: string | null;
+          debtNote?: string | null;
+          paidAmount?: number;
+        },
     options?: { inModal?: boolean }
   ) {
     const inModal = options?.inModal ?? false;
@@ -309,6 +464,7 @@ export function TuitionReviewTable({
       setShowReopenBox(false);
       setReopenReason("");
       setShowAdjustBox(false);
+      setShowDebtBox(false);
       setModalError(null);
 
       const successMap: Record<typeof payload.action, string> = {
@@ -317,7 +473,8 @@ export function TuitionReviewTable({
         PAID_OFFLINE: "Đã ghi nhận thu học phí tiền mặt / chuyển khoản ngoài.",
         WAIVED: "Đã đánh dấu miễn học phí cho khoản thu này.",
         REOPEN: "Đã điều chỉnh lại trạng thái hóa đơn kèm lý do.",
-        ADJUST: "Đã điều chỉnh số tiền hóa đơn học phí.",
+        ADJUST: "Đã cập nhật số tiền học phí thành công.",
+        DEFER_DEBT: "Đã cập nhật thông tin ghi nợ / đóng một phần học phí.",
       };
       if (inModal) {
         setModalFeedback(successMap[payload.action]);
@@ -341,6 +498,71 @@ export function TuitionReviewTable({
       ) {
         setPendingConfirmAction(null);
       }
+    }
+  }
+
+  async function handleBatchAction(
+    batchId: string,
+    payload: { action: "APPROVE" } | { action: "REJECT"; rejectReason: string },
+    options?: { inModal?: boolean }
+  ) {
+    const inModal = options?.inModal ?? false;
+    if (busyKey !== null) return;
+    if (inModal) {
+      setModalError(null);
+      setModalFeedback(null);
+    } else {
+      setErrorMessage(null);
+    }
+    setFeedbackMessage(null);
+    setBusyKey(`BATCH-${payload.action}-${batchId}`);
+
+    try {
+      const res = await fetch(`/api/admin/tuition/batches/${batchId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+
+      if (!res.ok) {
+        const message = await extractApiError(
+          res,
+          "Không thể xử lý gói nộp gộp học phí."
+        );
+        if (inModal) {
+          setModalError(message);
+        } else {
+          setErrorMessage(message);
+        }
+        return;
+      }
+
+      const data = (await res.json()) as {
+        approvedCount?: number;
+        rejectedCount?: number;
+      };
+      await onRefresh();
+      setShowBatchRejectBox(false);
+      setBatchRejectReason("");
+      const msg =
+        payload.action === "APPROVE"
+          ? `Đã xác nhận cả gói nộp gộp (${data.approvedCount ?? 0} tháng) và mở khóa học liệu tự động.`
+          : `Đã từ chối minh chứng cho cả gói nộp gộp (${data.rejectedCount ?? 0} tháng).`;
+      if (inModal) {
+        setModalFeedback(msg);
+      } else {
+        setFeedbackMessage(msg);
+      }
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : "Lỗi xử lý gói nộp gộp.";
+      if (inModal) {
+        setModalError(message);
+      } else {
+        setErrorMessage(message);
+      }
+    } finally {
+      setBusyKey(null);
     }
   }
 
@@ -389,8 +611,8 @@ export function TuitionReviewTable({
 
   return (
     <div className="space-y-4">
-      {/* Unified interactive 5-metric KPI ribbon (click any metric to filter immediately) */}
-      <div className="wdh-card grid grid-cols-2 divide-y divide-[#E2E8F0] overflow-hidden sm:grid-cols-3 sm:divide-x xl:grid-cols-5 xl:divide-y-0">
+      {/* Unified interactive 6-metric KPI ribbon (click any metric to filter immediately) */}
+      <div className="wdh-card grid grid-cols-2 gap-px overflow-hidden bg-[#E2E8F0] sm:grid-cols-3 xl:grid-cols-6">
         {(
           [
             {
@@ -410,6 +632,15 @@ export function TuitionReviewTable({
               dot: "bg-[#94A3B8]",
               valueClass: "text-[#0F172A]",
               activeBg: "bg-[#F8FAFC] ring-2 ring-inset ring-[#1D4ED8]/30",
+            },
+            {
+              key: "DEBT",
+              label: "Đang nợ / Ghi nợ",
+              value: summary.debtCount,
+              sub: `Còn nợ ${formatVnd(summary.totalDebtAmount)}`,
+              dot: "bg-[#7C3AED]",
+              valueClass: "text-[#6D28D9]",
+              activeBg: "bg-[#F5F3FF] ring-2 ring-inset ring-[#7C3AED]/40",
             },
             {
               key: InvoiceStatus.PENDING_REVIEW,
@@ -439,7 +670,7 @@ export function TuitionReviewTable({
               activeBg: "bg-[#FEF2F2] ring-2 ring-inset ring-[#EF4444]/50",
             },
           ] as const
-        ).map((item, idx) => {
+        ).map((item) => {
           const isActive = filters.status === item.key;
           return (
             <button
@@ -453,8 +684,6 @@ export function TuitionReviewTable({
                 })
               }
               className={`flex min-h-[84px] cursor-pointer flex-col justify-between p-3.5 text-left transition-colors ${
-                idx === 4 ? "col-span-2 sm:col-span-1" : ""
-              } ${
                 isActive
                   ? item.activeBg
                   : "bg-white hover:bg-[#F8FAFC]"
@@ -593,10 +822,11 @@ export function TuitionReviewTable({
               }
               className="min-h-[44px] w-full min-w-0 max-w-full rounded-lg border border-[#C2CDD9] bg-white px-3 py-2 text-sm text-[#0F172A] sm:min-h-[38px]"
             >
+              <option value="ALL">Tất cả trạng thái</option>
               <option value={InvoiceStatus.PENDING_REVIEW}>
                 Chờ duyệt minh chứng (Vàng)
               </option>
-              <option value="ALL">Tất cả trạng thái</option>
+              <option value="DEBT">Đang nợ / Ghi nợ học phí</option>
               <option value={InvoiceStatus.UNPAID}>
                 Chưa thanh toán (Trắng)
               </option>
@@ -669,19 +899,7 @@ export function TuitionReviewTable({
               </button>
             )}
 
-            <div className="grid w-full grid-cols-2 gap-1 rounded-lg bg-[#E5EBF3] p-1 sm:inline-flex sm:w-auto">
-              <button
-                type="button"
-                onClick={() => setViewMode("cards")}
-                className={`inline-flex min-h-[44px] cursor-pointer items-center justify-center gap-1.5 rounded-md px-2.5 py-1 text-xs transition-all sm:min-h-[32px] ${
-                  viewMode === "cards"
-                    ? "bg-white font-semibold text-[#0F172A] shadow-xs"
-                    : "font-medium text-[#475569] hover:text-[#0F172A]"
-                }`}
-              >
-                <LayoutGrid className="h-3.5 w-3.5" />
-                <span>Thẻ màu</span>
-              </button>
+            <div className="hidden gap-1 rounded-lg bg-[#E5EBF3] p-1 sm:inline-flex sm:w-auto">
               <button
                 type="button"
                 onClick={() => setViewMode("table")}
@@ -694,30 +912,44 @@ export function TuitionReviewTable({
                 <Table2 className="h-3.5 w-3.5" />
                 <span>Bảng duyệt</span>
               </button>
+              <button
+                type="button"
+                onClick={() => setViewMode("cards")}
+                className={`inline-flex min-h-[44px] cursor-pointer items-center justify-center gap-1.5 rounded-md px-2.5 py-1 text-xs transition-all sm:min-h-[32px] ${
+                  viewMode === "cards"
+                    ? "bg-white font-semibold text-[#0F172A] shadow-xs"
+                    : "font-medium text-[#475569] hover:text-[#0F172A]"
+                }`}
+              >
+                <LayoutGrid className="h-3.5 w-3.5" />
+                <span>Thẻ màu</span>
+              </button>
             </div>
           </div>
         </div>
 
-        {/* Compact single-row card color legend (only in card mode; satisfies UI clarity & E2E guard) */}
-        {viewMode === "cards" && (
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-[#E2E8F0] bg-white px-4 py-2 text-xs text-[#475569]">
-            <span className="shrink-0 whitespace-nowrap font-semibold text-[#334155]">
-              Chú thích màu thẻ:
-            </span>
-            <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap">
-              <span className="h-2.5 w-2.5 shrink-0 rounded-sm border border-[#94A3B8] bg-white" aria-hidden="true" />
-              <span><strong className="font-semibold text-[#0F172A]">Trắng:</strong> Chưa nộp / Từ chối</span>
-            </span>
-            <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap">
-              <span className="h-2.5 w-2.5 shrink-0 rounded-sm border border-[#F59E0B] bg-[#FEF3C7]" aria-hidden="true" />
-              <span><strong className="font-semibold text-[#B45309]">Vàng:</strong> Chờ duyệt</span>
-            </span>
-            <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap">
-              <span className="h-2.5 w-2.5 shrink-0 rounded-sm border border-[#10B981] bg-[#ECFDF5]" aria-hidden="true" />
-              <span><strong className="font-semibold text-[#047857]">Xanh:</strong> Đã xác nhận</span>
-            </span>
-          </div>
-        )}
+        {/* Compact single-row color legend (shown across both table & card modes for row/card surface clarity) */}
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-[#E2E8F0] bg-white px-4 py-2 text-xs text-[#475569]">
+          <span className="shrink-0 whitespace-nowrap font-semibold text-[#334155]">
+            Chú thích màu thẻ:
+          </span>
+          <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap">
+            <span className="h-2.5 w-2.5 shrink-0 rounded-sm border border-[#94A3B8] bg-white" aria-hidden="true" />
+            <span><strong className="font-semibold text-[#0F172A]">Trắng:</strong> Chưa nộp / Từ chối</span>
+          </span>
+          <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap">
+            <span className="h-2.5 w-2.5 shrink-0 rounded-sm border border-[#F59E0B] bg-[#FEF3C7]" aria-hidden="true" />
+            <span><strong className="font-semibold text-[#B45309]">Vàng:</strong> Chờ duyệt</span>
+          </span>
+          <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap">
+            <span className="h-2.5 w-2.5 shrink-0 rounded-sm border border-[#10B981] bg-[#ECFDF5]" aria-hidden="true" />
+            <span><strong className="font-semibold text-[#047857]">Xanh:</strong> Đã xác nhận</span>
+          </span>
+          <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap">
+            <span className="h-2.5 w-2.5 shrink-0 rounded-sm border border-[#7C3AED] bg-[#F5F3FF]" aria-hidden="true" />
+            <span><strong className="font-semibold text-[#6D28D9]">Tím:</strong> Đang ghi nợ</span>
+          </span>
+        </div>
       </section>
 
       {/* Results list */}
@@ -754,9 +986,233 @@ export function TuitionReviewTable({
             </div>
           )}
         </div>
-      ) : viewMode === "cards" ? (
-        <div className="grid min-w-0 gap-3.5 sm:grid-cols-2 2xl:grid-cols-3">
-          {paginatedInvoices.items.map((inv) => {
+      ) : (
+        <>
+        <div
+          className={`${
+            viewMode === "cards" ? "grid" : "grid sm:hidden"
+          } min-w-0 gap-3.5 sm:grid-cols-2 2xl:grid-cols-3`}
+        >
+          {paginatedDisplayItems.items.map((item) => {
+            if (item.kind === "batch") {
+              const student = item.primaryInvoice.student;
+              const batchSelectableIds = item.invoices
+                .filter((m) => isApprovable(m.status))
+                .map((m) => m.id);
+              const allChecked =
+                batchSelectableIds.length > 0 &&
+                batchSelectableIds.every((id) => validSelectedIds.includes(id));
+              const batchBusy = busyKey?.endsWith(item.batch.id) ?? false;
+
+              return (
+                <article
+                  key={item.key}
+                  onClick={() => openBatchModal(item.batch.id)}
+                  className={`group relative flex min-w-0 cursor-pointer flex-col justify-between rounded-xl border p-4 transition-colors ${
+                    CARD_SURFACE_CLASS[item.cardColor]
+                  }`}
+                >
+                  <div className="space-y-3">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2">
+                          {batchSelectableIds.length > 0 && (
+                            <input
+                              type="checkbox"
+                              aria-label={`Chọn gói nộp gộp ${item.monthCount} tháng của ${student.fullName}`}
+                              checked={allChecked}
+                              disabled={busyKey !== null}
+                              onClick={(e) => e.stopPropagation()}
+                              onChange={() =>
+                                toggleBatchSelect(batchSelectableIds)
+                              }
+                              className="h-4 w-4 shrink-0 rounded border-[#CBD5E1] accent-[#1D4ED8] disabled:opacity-50"
+                            />
+                          )}
+                          <h3 className="truncate text-sm font-semibold text-[#0F172A]">
+                            {student.fullName}
+                          </h3>
+                        </div>
+                        <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
+                          <span className="font-sans text-xs text-[#475569] tabular-nums">
+                            {student.phone ?? "Chưa có SĐT"}
+                          </span>
+                          <span className="inline-flex items-center rounded border border-[#BFDBFE] bg-[#EFF6FF] px-1.5 py-0.5 font-mono text-[11px] font-semibold text-[#1D4ED8]">
+                            {item.batch.transferCode}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="shrink-0 text-right">
+                        <div className="whitespace-nowrap font-sans text-base font-bold text-[#1D4ED8] tabular-nums">
+                          {formatVnd(item.totalAmount)}
+                        </div>
+                        <div className="whitespace-nowrap text-xs font-semibold text-[#1E40AF]">
+                          Gộp {item.monthCount} tháng
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="space-y-1.5 text-xs text-[#52525B]">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="inline-flex items-center gap-1 rounded border border-[#BFDBFE] bg-[#EFF6FF] px-2 py-0.5 text-[11px] font-bold text-[#1D4ED8]">
+                          <Layers className="h-3 w-3" />
+                          <span>
+                            Gộp nộp {item.monthCount} tháng
+                            {item.isPartialView
+                              ? ` / ${item.batch.invoiceCount} tháng`
+                              : ""}
+                          </span>
+                        </span>
+                        {item.hasDeferred && (
+                          <span className="inline-flex items-center gap-1 rounded border border-[#DDD6FE] bg-[#F5F3FF] px-2 py-0.5 text-[11px] font-semibold text-[#6D28D9]">
+                            <CalendarClock className="h-3 w-3" />
+                            <span>Gồm khoản ghi nợ</span>
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="line-clamp-1 text-[#52525B]">
+                        {item.courseTitlesText} · {item.classNamesText}
+                      </div>
+
+                      <div
+                        className="space-y-1 rounded-lg border border-[#E2E8F0] bg-white/85 p-2"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        {item.invoices.map((member) => {
+                          const memberSettled = isSettled(member.status);
+                          const displayMemberAmount =
+                            !memberSettled && member.paidAmount > 0
+                              ? member.remainingAmount
+                              : member.amount;
+                          return (
+                            <button
+                              key={member.id}
+                              type="button"
+                              onClick={() =>
+                                openDetailModal(member, {
+                                  fromBatchId: item.batch.id,
+                                })
+                              }
+                              className="flex min-h-[44px] w-full cursor-pointer items-center justify-between gap-2 rounded-md px-2 py-1 text-[11px] transition-colors hover:bg-[#F1F5F9] sm:min-h-[28px]"
+                            >
+                              <span className="min-w-0 truncate text-left font-medium text-[#18181B] hover:text-[#1D4ED8]">
+                                {member.billingCycle?.title ??
+                                  member.classGroup.name}
+                              </span>
+                              <span className="shrink-0 font-mono font-semibold text-[#18181B] tabular-nums">
+                                {formatVnd(displayMemberAmount)}
+                                {!memberSettled && member.paidAmount > 0 && (
+                                  <span className="ml-1 font-sans text-[10px] font-normal text-[#B45309]">
+                                    (còn nợ)
+                                  </span>
+                                )}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div>
+                      {item.reviewStatus === "PENDING_REVIEW" && (
+                        <span className="inline-flex items-center gap-1.5 rounded-md border border-[#FDE68A] bg-[#FFFBEB] px-2.5 py-1 text-xs font-semibold text-[#B45309]">
+                          <Clock className="h-3.5 w-3.5 shrink-0" />
+                          <span>
+                            Chờ duyệt minh chứng gói {item.monthCount} tháng
+                          </span>
+                        </span>
+                      )}
+
+                      {item.reviewStatus === "NOT_SUBMITTED" && (
+                        <span className="inline-flex items-center gap-1.5 rounded-md border border-[#CBD5E1] bg-[#F8FAFC] px-2.5 py-1 text-xs font-medium text-[#475569]">
+                          <Clock className="h-3.5 w-3.5 shrink-0" />
+                          <span>
+                            Đã tạo mã QR gộp {item.monthCount} tháng — Chưa gửi bill
+                          </span>
+                        </span>
+                      )}
+
+                      {item.reviewStatus === "REJECTED" && (
+                        <div className="space-y-1">
+                          <span className="inline-flex items-center gap-1.5 rounded-md border border-[#FECACA] bg-[#FEF2F2] px-2.5 py-1 text-xs font-semibold text-[#B91C1C]">
+                            <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                            <span>Minh chứng gói gộp bị từ chối</span>
+                          </span>
+                          {item.rejectReason && (
+                            <p className="line-clamp-2 text-xs text-[#B91C1C]">
+                              Lý do: {item.rejectReason}
+                            </p>
+                          )}
+                        </div>
+                      )}
+
+                      {item.reviewStatus === "APPROVED" && (
+                        <span className="inline-flex items-center gap-1.5 rounded-md border border-[#A7F3D0] bg-[#ECFDF5] px-2.5 py-1 text-xs font-semibold text-[#047857]">
+                          <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                          <span>
+                            Đã xác nhận gói gộp ({item.monthCount} tháng)
+                          </span>
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2 border-t border-[#E2E8F0] pt-2.5">
+                    <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-xs text-[#52525B]">
+                      {item.receiptImageUrl ? (
+                        <span className="inline-flex items-center gap-1 font-medium text-[#1D4ED8]">
+                          <ImageIcon className="h-3.5 w-3.5 shrink-0" />
+                          <span>Có ảnh bill</span>
+                        </span>
+                      ) : (
+                        <span>Chưa có ảnh bill</span>
+                      )}
+                      {item.bankAccount && (
+                        <span>· {item.bankAccount.bankShortName}</span>
+                      )}
+                    </div>
+
+                    <div
+                      className="flex flex-wrap items-center gap-1.5"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      {item.reviewStatus === "PENDING_REVIEW" && (
+                        <button
+                          type="button"
+                          disabled={busyKey !== null}
+                          onClick={() =>
+                            void handleBatchAction(item.batch.id, {
+                              action: "APPROVE",
+                            })
+                          }
+                          title={`Xác nhận cả gói gộp ${item.monthCount} tháng`}
+                          className="inline-flex min-h-[44px] shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-md bg-[#047857] px-2.5 py-1 text-xs font-semibold text-white hover:bg-[#065F46] disabled:opacity-60 sm:min-h-[36px]"
+                        >
+                          {batchBusy ? (
+                            <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
+                          ) : (
+                            <CheckCheck className="h-3.5 w-3.5 shrink-0" />
+                          )}
+                          <span>Duyệt gói ({item.monthCount})</span>
+                        </button>
+                      )}
+
+                      <button
+                        type="button"
+                        onClick={() => openBatchModal(item.batch.id)}
+                        className="inline-flex min-h-[44px] shrink-0 cursor-pointer items-center whitespace-nowrap rounded-md border border-[#CBD5E1] bg-white px-2.5 py-1 text-xs font-medium text-[#0F172A] hover:bg-[#F8FAFC] sm:min-h-[36px]"
+                      >
+                        {item.receiptImageUrl ? "Xem bill" : "Chi tiết gói"}
+                      </button>
+                    </div>
+                  </div>
+                </article>
+              );
+            }
+
+            const inv = item.invoice;
             const approvable = isApprovable(inv.status);
             const checked = validSelectedIds.includes(inv.id);
             const rowBusy = busyKey?.endsWith(inv.id) ?? false;
@@ -803,6 +1259,11 @@ export function TuitionReviewTable({
                       <div className="whitespace-nowrap font-sans text-base font-bold text-[#18181B] tabular-nums">
                         {formatVnd(inv.amount)}
                       </div>
+                      {inv.paidAmount > 0 && !isSettled(inv.status) && (
+                        <div className="font-mono text-[11px] font-semibold text-[#B45309] tabular-nums">
+                          Còn nợ {formatVnd(inv.remainingAmount)}
+                        </div>
+                      )}
                       <div className="whitespace-nowrap text-xs text-[#52525B]">
                         {BILLING_MODE_LABELS[inv.classGroup.billingMode]}
                       </div>
@@ -823,6 +1284,28 @@ export function TuitionReviewTable({
                         Hạn nộp: {formatShortViDate(inv.billingCycle.dueDate)}
                       </div>
                     )}
+                    <div className="mt-1.5 flex flex-wrap gap-1.5">
+                      {inv.isDeferred && !isSettled(inv.status) && (
+                        <span className="inline-flex items-center gap-1 rounded border border-[#DDD6FE] bg-[#F5F3FF] px-2 py-0.5 text-[11px] font-semibold text-[#6D28D9]">
+                          <CalendarClock className="h-3 w-3" />
+                          <span>
+                            Đang ghi nợ
+                            {inv.debtDueDate
+                              ? ` · Hẹn ${formatShortViDate(inv.debtDueDate)}`
+                              : ""}
+                          </span>
+                        </span>
+                      )}
+                      {inv.paymentBatch && inv.paymentBatch.invoiceCount >= 2 && (
+                        <span className="inline-flex items-center gap-1 rounded border border-[#BFDBFE] bg-[#EFF6FF] px-2 py-0.5 font-mono text-[11px] font-semibold text-[#1D4ED8]">
+                          <Layers className="h-3 w-3" />
+                          <span>
+                            Gộp {inv.paymentBatch.invoiceCount} tháng (
+                            {inv.paymentBatch.transferCode})
+                          </span>
+                        </span>
+                      )}
+                    </div>
                   </div>
 
                   {/* Tier 3: Clean Semantic Status Pill */}
@@ -865,7 +1348,7 @@ export function TuitionReviewTable({
                 </div>
 
                 {/* Card footer with quick 1-click approve */}
-                <div className="mt-3.5 flex items-center justify-between gap-2 border-t border-[#E2E8F0] pt-2.5">
+                <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2 border-t border-[#E2E8F0] pt-2.5">
                   <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-xs text-[#52525B]">
                     {inv.receiptImageUrl ? (
                       <span className="inline-flex items-center gap-1 font-medium text-[#1D4ED8]">
@@ -881,7 +1364,7 @@ export function TuitionReviewTable({
                   </div>
 
                   <div
-                    className="flex shrink-0 items-center gap-1.5"
+                    className="flex flex-wrap items-center gap-1.5"
                     onClick={(e) => e.stopPropagation()}
                   >
                     {inv.reviewStatus === "PENDING_REVIEW" && (
@@ -905,6 +1388,16 @@ export function TuitionReviewTable({
 
                     <button
                       type="button"
+                      onClick={() => openDetailModal(inv, { openAdjust: true })}
+                      title="Sửa số tiền học phí cho học sinh này"
+                      className="inline-flex min-h-[44px] shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-md border border-[#BFDBFE] bg-[#EFF6FF] px-2.5 py-1 text-xs font-medium text-[#1D4ED8] hover:bg-[#DBEAFE] sm:min-h-[36px]"
+                    >
+                      <SlidersHorizontal className="h-3.5 w-3.5 shrink-0" />
+                      <span>Sửa tiền</span>
+                    </button>
+
+                    <button
+                      type="button"
                       onClick={() => openDetailModal(inv)}
                       className="inline-flex min-h-[44px] shrink-0 cursor-pointer items-center whitespace-nowrap rounded-md border border-[#CBD5E1] bg-white px-2.5 py-1 text-xs font-medium text-[#0F172A] hover:bg-[#F8FAFC] sm:min-h-[36px]"
                     >
@@ -916,8 +1409,9 @@ export function TuitionReviewTable({
             );
           })}
         </div>
-      ) : (
-        <div className="wdh-card overflow-x-auto">
+
+        {viewMode === "table" && (
+        <div className="wdh-card hidden overflow-x-auto sm:block">
           <table className="w-full min-w-[920px] text-left text-sm">
             <thead className="border-b border-[#E2E8F0] bg-[#F8FAFC] text-[11px] font-semibold uppercase tracking-[0.04em] text-[#475569]">
               <tr>
@@ -942,7 +1436,256 @@ export function TuitionReviewTable({
               </tr>
             </thead>
             <tbody className="divide-y divide-[#E2E8F0]">
-              {paginatedInvoices.items.map((inv) => {
+              {paginatedDisplayItems.items.map((item) => {
+                if (item.kind === "batch") {
+                  const student = item.primaryInvoice.student;
+                  const batchSelectableIds = item.invoices
+                    .filter((m) => isApprovable(m.status))
+                    .map((m) => m.id);
+                  const allChecked =
+                    batchSelectableIds.length > 0 &&
+                    batchSelectableIds.every((id) =>
+                      validSelectedIds.includes(id)
+                    );
+                  const batchBusy = busyKey?.endsWith(item.batch.id) ?? false;
+                  const isExpanded = expandedBatchIds.includes(item.batch.id);
+
+                  return (
+                    <Fragment key={item.key}>
+                      <tr
+                        className={
+                          item.cardColor === "YELLOW"
+                            ? "bg-[#FFFBEB]/70 hover:bg-[#FFFBEB]"
+                            : item.cardColor === "GREEN"
+                              ? "bg-[#ECFDF5]/45 hover:bg-[#ECFDF5]/85"
+                              : "hover:bg-[#F8FAFC]"
+                        }
+                      >
+                        <td className="px-3 py-3">
+                          {batchSelectableIds.length > 0 && (
+                            <input
+                              type="checkbox"
+                              aria-label={`Chọn gói nộp gộp ${item.monthCount} tháng của ${student.fullName}`}
+                              checked={allChecked}
+                              disabled={busyKey !== null}
+                              onChange={() =>
+                                toggleBatchSelect(batchSelectableIds)
+                              }
+                              className="h-4 w-4 rounded border-[#CBD5E1] accent-[#1D4ED8] disabled:opacity-50"
+                            />
+                          )}
+                        </td>
+                        <td className="px-3 py-3">
+                          <div className="font-semibold text-[#18181B]">
+                            {student.fullName}
+                          </div>
+                          <div className="font-sans text-xs text-[#52525B] tabular-nums">
+                            {student.phone ?? "—"} · {item.classNamesText}
+                          </div>
+                        </td>
+                        <td className="min-w-[180px] px-3 py-3">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="inline-flex items-center gap-1 rounded border border-[#BFDBFE] bg-[#EFF6FF] px-2 py-0.5 text-xs font-bold text-[#1D4ED8]">
+                              <Layers className="h-3.5 w-3.5" />
+                              <span>
+                                Gộp nộp {item.monthCount} tháng
+                                {item.isPartialView
+                                  ? ` / ${item.batch.invoiceCount} tháng`
+                                  : ""}
+                              </span>
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => toggleExpandBatch(item.batch.id)}
+                              className="inline-flex min-h-[44px] cursor-pointer items-center gap-0.5 rounded px-1.5 py-0.5 text-[11px] font-medium text-[#475569] hover:bg-black/5 hover:text-[#0F172A] sm:min-h-[28px]"
+                            >
+                              <span>
+                                {isExpanded
+                                  ? "Thu gọn"
+                                  : `Xem ${item.monthCount} tháng`}
+                              </span>
+                              {isExpanded ? (
+                                <ChevronUp className="h-3.5 w-3.5" />
+                              ) : (
+                                <ChevronDown className="h-3.5 w-3.5" />
+                              )}
+                            </button>
+                          </div>
+                          <div className="mt-1 text-xs font-medium text-[#18181B]">
+                            {item.compactPeriodsText}
+                          </div>
+                          <div className="mt-0.5 font-mono text-xs font-semibold text-[#1D4ED8]">
+                            {item.batch.transferCode}
+                          </div>
+                        </td>
+                        <td className="whitespace-nowrap px-3 py-3 text-right font-sans tabular-nums">
+                          <div className="text-sm font-bold text-[#1D4ED8]">
+                            {formatVnd(item.totalAmount)}
+                          </div>
+                          <div className="text-[11px] font-medium text-[#52525B]">
+                            Tổng gộp {item.monthCount} tháng
+                          </div>
+                          {item.hasDeferred && (
+                            <div className="text-[10px] font-semibold text-[#6D28D9]">
+                              Gồm khoản ghi nợ
+                            </div>
+                          )}
+                        </td>
+                        <td className="px-3 py-3">
+                          <div className="flex flex-col items-start gap-1">
+                            <span
+                              className={`inline-flex items-center whitespace-nowrap rounded border px-2 py-0.5 text-xs font-semibold ${
+                                item.reviewStatus === "APPROVED"
+                                  ? "border-[#A7F3D0] bg-[#ECFDF5] text-[#047857]"
+                                  : item.reviewStatus === "PENDING_REVIEW"
+                                    ? "border-[#FDE68A] bg-[#FFFBEB] text-[#B45309]"
+                                    : item.reviewStatus === "REJECTED"
+                                      ? "border-[#FECACA] bg-[#FEF2F2] text-[#B91C1C]"
+                                      : "border-[#CBD5E1] bg-[#F8FAFC] text-[#475569]"
+                              }`}
+                            >
+                              {REVIEW_STATUS_LABELS[item.reviewStatus]}
+                            </span>
+                            <span className="whitespace-nowrap text-xs text-[#475569]">
+                              {item.status === InvoiceStatus.PENDING_REVIEW
+                                ? "Đã chuyển · Chờ đối soát"
+                                : PAYMENT_STATUS_LABELS[item.paymentStatus]}
+                            </span>
+                          </div>
+                        </td>
+                        <td className="px-3 py-3 text-xs text-[#52525B]">
+                          {item.bankAccount ? (
+                            <div>
+                              <div className="font-semibold text-[#18181B]">
+                                {item.bankAccount.bankShortName}
+                              </div>
+                              <div className="font-mono tabular-nums">
+                                {item.bankAccount.accountNumber}
+                              </div>
+                            </div>
+                          ) : (
+                            <span>Chưa ghim</span>
+                          )}
+                        </td>
+                        <td className="px-3 py-3">
+                          <div className="flex flex-nowrap items-center justify-end gap-1.5">
+                            {item.reviewStatus === "PENDING_REVIEW" && (
+                              <button
+                                type="button"
+                                disabled={busyKey !== null}
+                                onClick={() =>
+                                  void handleBatchAction(item.batch.id, {
+                                    action: "APPROVE",
+                                  })
+                                }
+                                className="inline-flex min-h-[44px] shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-md bg-[#047857] px-2.5 py-1 text-xs font-semibold text-white hover:bg-[#065F46] disabled:opacity-60 sm:min-h-[36px]"
+                              >
+                                {batchBusy ? (
+                                  <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
+                                ) : (
+                                  <CheckCheck className="h-3.5 w-3.5 shrink-0" />
+                                )}
+                                <span>Duyệt gói ({item.monthCount})</span>
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => openBatchModal(item.batch.id)}
+                              className="inline-flex min-h-[44px] shrink-0 cursor-pointer items-center whitespace-nowrap rounded-md border border-[#CBD5E1] bg-white px-2.5 py-1 text-xs font-medium text-[#0F172A] hover:bg-[#F8FAFC] sm:min-h-[36px]"
+                            >
+                              {item.receiptImageUrl ? "Xem bill" : "Chi tiết gói"}
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+
+                      {isExpanded &&
+                        item.invoices.map((member) => {
+                          const memberSettled = isSettled(member.status);
+                          return (
+                            <tr
+                              key={member.id}
+                              className="bg-[#F8FAFC] text-xs hover:bg-[#F1F5F9]/80"
+                            >
+                              <td className="px-3 py-2" />
+                              <td className="px-3 py-2 pl-6 text-[#475569]">
+                                ↳ {member.classGroup.name}
+                              </td>
+                              <td className="px-3 py-2">
+                                <div className="font-medium text-[#0F172A]">
+                                  {member.billingCycle?.title ??
+                                    `Trọn gói: ${member.classGroup.courseTitle}`}
+                                </div>
+                                <div className="font-mono text-[11px] text-[#475569]">
+                                  {member.transferCode}
+                                </div>
+                              </td>
+                              <td className="whitespace-nowrap px-3 py-2 text-right font-mono tabular-nums">
+                                <div className="font-semibold text-[#0F172A]">
+                                  {formatVnd(member.amount)}
+                                </div>
+                                {!memberSettled && member.paidAmount > 0 && (
+                                  <div className="text-[11px] font-medium text-[#B45309]">
+                                    Nộp đợt này {formatVnd(member.remainingAmount)}
+                                  </div>
+                                )}
+                              </td>
+                              <td className="px-3 py-2">
+                                <span
+                                  className={`inline-flex items-center rounded border px-2 py-0.5 text-[10px] font-semibold ${
+                                    member.reviewStatus === "APPROVED"
+                                      ? "border-[#A7F3D0] bg-[#ECFDF5] text-[#047857]"
+                                      : member.reviewStatus === "PENDING_REVIEW"
+                                        ? "border-[#FDE68A] bg-[#FFFBEB] text-[#B45309]"
+                                        : member.reviewStatus === "REJECTED"
+                                          ? "border-[#FECACA] bg-[#FEF2F2] text-[#B91C1C]"
+                                          : "border-[#CBD5E1] bg-white text-[#475569]"
+                                  }`}
+                                >
+                                  {REVIEW_STATUS_LABELS[member.reviewStatus]}
+                                </span>
+                              </td>
+                              <td className="px-3 py-2 text-[11px] text-[#475569]">
+                                {member.billingCycle?.dueDate
+                                  ? `Hạn ${formatShortViDate(member.billingCycle.dueDate)}`
+                                  : "—"}
+                              </td>
+                              <td className="px-3 py-2">
+                                <div className="flex items-center justify-end gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      openDetailModal(member, {
+                                        openAdjust: true,
+                                        fromBatchId: item.batch.id,
+                                      })
+                                    }
+                                    className="inline-flex min-h-[44px] cursor-pointer items-center gap-1 whitespace-nowrap rounded-md border border-[#BFDBFE] bg-[#EFF6FF] px-2 py-1 text-[11px] font-medium text-[#1D4ED8] hover:bg-[#DBEAFE] sm:min-h-[36px]"
+                                  >
+                                    <SlidersHorizontal className="h-3 w-3 shrink-0" />
+                                    <span>Sửa tiền</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      openDetailModal(member, {
+                                        fromBatchId: item.batch.id,
+                                      })
+                                    }
+                                    className="inline-flex min-h-[44px] cursor-pointer items-center whitespace-nowrap rounded-md border border-[#CBD5E1] bg-white px-2 py-1 text-[11px] font-medium text-[#0F172A] hover:bg-[#F8FAFC] sm:min-h-[36px]"
+                                  >
+                                    Chi tiết lẻ
+                                  </button>
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                    </Fragment>
+                  );
+                }
+
+                const inv = item.invoice;
                 const approvable = isApprovable(inv.status);
                 const checked = validSelectedIds.includes(inv.id);
                 const rowBusy = busyKey?.endsWith(inv.id) ?? false;
@@ -986,9 +1729,26 @@ export function TuitionReviewTable({
                       <div className="mt-0.5 font-mono text-xs font-semibold text-[#1D4ED8]">
                         {inv.transferCode}
                       </div>
+                      {inv.paymentBatch && inv.paymentBatch.invoiceCount >= 2 && (
+                        <div className="mt-0.5 inline-flex items-center gap-1 rounded bg-[#EFF6FF] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#1D4ED8]">
+                          <Layers className="h-3 w-3" />
+                          Gộp {inv.paymentBatch.invoiceCount} tháng (
+                          {inv.paymentBatch.transferCode})
+                        </div>
+                      )}
                     </td>
                     <td className="whitespace-nowrap px-3 py-3 text-right font-sans font-semibold text-[#18181B] tabular-nums">
-                      {formatVnd(inv.amount)}
+                      <div>{formatVnd(inv.amount)}</div>
+                      {inv.paidAmount > 0 && !isSettled(inv.status) && (
+                        <div className="font-mono text-[11px] font-medium text-[#B45309]">
+                          Còn nợ {formatVnd(inv.remainingAmount)}
+                        </div>
+                      )}
+                      {inv.isDeferred && !isSettled(inv.status) && (
+                        <div className="text-[10px] font-semibold text-[#6D28D9]">
+                          Đang ghi nợ
+                        </div>
+                      )}
                     </td>
                     <td className="px-3 py-3">
                       <div className="flex flex-col items-start gap-1">
@@ -1049,6 +1809,16 @@ export function TuitionReviewTable({
                         )}
                         <button
                           type="button"
+                          onClick={() =>
+                            openDetailModal(inv, { openAdjust: true })
+                          }
+                          className="inline-flex min-h-[44px] cursor-pointer items-center gap-1 rounded-md border border-[#BFDBFE] bg-[#EFF6FF] px-2.5 py-1 text-xs font-medium text-[#1D4ED8] hover:bg-[#DBEAFE] sm:min-h-[36px]"
+                        >
+                          <SlidersHorizontal className="h-3.5 w-3.5" />
+                          <span>Sửa tiền</span>
+                        </button>
+                        <button
+                          type="button"
                           onClick={() => openDetailModal(inv)}
                           className="inline-flex min-h-[44px] shrink-0 cursor-pointer items-center whitespace-nowrap rounded-md border border-[#CBD5E1] bg-white px-2.5 py-1 text-xs font-medium text-[#0F172A] hover:bg-[#F8FAFC] sm:min-h-[36px]"
                         >
@@ -1062,39 +1832,48 @@ export function TuitionReviewTable({
             </tbody>
           </table>
         </div>
+        )}
+        </>
       )}
 
-      {!loading && paginatedInvoices.totalPages > 1 && (
+      {!loading && paginatedDisplayItems.totalPages > 1 && (
         <div className="wdh-card flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-xs text-[#475569]">
           <span className="tabular-nums">
             Hiển thị{" "}
             <strong className="text-[#0F172A]">
-              {paginatedInvoices.startIndex + 1}–{paginatedInvoices.endIndex}
+              {paginatedDisplayItems.startIndex + 1}–
+              {paginatedDisplayItems.endIndex}
             </strong>{" "}
-            / {paginatedInvoices.totalItems} hóa đơn
+            / {paginatedDisplayItems.totalItems} mục ({invoices.length} hóa đơn)
           </span>
           <div className="flex items-center gap-2">
             <button
               type="button"
-              disabled={paginatedInvoices.currentPage <= 1}
+              disabled={paginatedDisplayItems.currentPage <= 1}
               onClick={() =>
-                setCurrentPage(Math.max(1, paginatedInvoices.currentPage - 1))
+                setCurrentPage(
+                  Math.max(1, paginatedDisplayItems.currentPage - 1)
+                )
               }
               className="inline-flex min-h-[44px] cursor-pointer items-center rounded-lg border border-[#CBD5E1] bg-white px-3 py-1.5 text-xs font-semibold text-[#0F172A] hover:bg-[#F8FAFC] disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-[36px]"
             >
               Trang trước
             </button>
             <span className="font-sans font-semibold text-[#0F172A] tabular-nums">
-              Trang {paginatedInvoices.currentPage} / {paginatedInvoices.totalPages}
+              Trang {paginatedDisplayItems.currentPage} /{" "}
+              {paginatedDisplayItems.totalPages}
             </span>
             <button
               type="button"
-              disabled={paginatedInvoices.currentPage >= paginatedInvoices.totalPages}
+              disabled={
+                paginatedDisplayItems.currentPage >=
+                paginatedDisplayItems.totalPages
+              }
               onClick={() =>
                 setCurrentPage(
                   Math.min(
-                    paginatedInvoices.totalPages,
-                    paginatedInvoices.currentPage + 1
+                    paginatedDisplayItems.totalPages,
+                    paginatedDisplayItems.currentPage + 1
                   )
                 )
               }
@@ -1102,6 +1881,425 @@ export function TuitionReviewTable({
             >
               Trang sau
             </button>
+          </div>
+        </div>
+      )}
+
+      {/* Bundled Multi-Month Batch Detail Modal */}
+      {activeBatch && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="batch-detail-title"
+          className="wdh-modal-backdrop fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6"
+          onClick={closeDetailModal}
+        >
+          <div
+            className="wdh-modal-shell flex max-h-[94vh] w-full max-w-5xl flex-col overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Modal Header */}
+            <div className="flex items-center justify-between gap-3 border-b border-[#E2E8F0] bg-white px-5 py-2.5">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="inline-flex items-center gap-1 rounded-md border border-[#BFDBFE] bg-[#EFF6FF] px-2 py-0.5 text-xs font-bold text-[#1D4ED8]">
+                    <Layers className="h-3.5 w-3.5" />
+                    <span>Gộp nộp {activeBatch.monthCount} tháng</span>
+                  </span>
+                  <h2
+                    id="batch-detail-title"
+                    className="truncate text-base font-bold text-[#0F172A]"
+                  >
+                    {activeBatch.primaryInvoice.student.fullName}
+                  </h2>
+                  <span className="inline-flex items-center rounded-md bg-[#EFF6FF] px-2 py-0.5 font-mono text-xs font-semibold text-[#1D4ED8] ring-1 ring-inset ring-[#BFDBFE]">
+                    {activeBatch.batch.transferCode}
+                  </span>
+                </div>
+                <p className="mt-0.5 truncate text-xs text-[#475569]">
+                  {activeBatch.courseTitlesText} · {activeBatch.classNamesText}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={closeDetailModal}
+                aria-label="Đóng cửa sổ chi tiết gói nộp gộp"
+                className="inline-flex min-h-[44px] min-w-[44px] shrink-0 cursor-pointer items-center justify-center rounded-lg border border-[#CBD5E1] bg-white text-[#475569] transition-colors hover:bg-[#F1F5F9] hover:text-[#0F172A] sm:min-h-[36px] sm:min-w-[36px]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {modalError && (
+              <div
+                role="alert"
+                className="shrink-0 border-b border-[#FECACA] bg-[#FEF2F2] px-5 py-2.5 text-xs font-medium text-[#B91C1C]"
+              >
+                {modalError}
+              </div>
+            )}
+
+            {modalFeedback && (
+              <div
+                role="status"
+                className="shrink-0 border-b border-[#A7F3D0] bg-[#ECFDF5] px-5 py-2.5 text-xs font-medium text-[#047857]"
+              >
+                {modalFeedback}
+              </div>
+            )}
+
+            {/* Modal Split Body */}
+            <div className="grid min-h-0 flex-1 overflow-y-auto lg:grid-cols-[1.08fr_1fr] lg:overflow-hidden">
+              {/* Left Stage: Shared Receipt Viewer */}
+              <div className="flex min-h-[300px] flex-col border-b border-[#E2E8F0] bg-[#EEF2F7] lg:min-h-0 lg:border-b-0 lg:border-r">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E2E8F0] bg-[#F8FAFC] px-4 py-2.5">
+                  <h3 className="text-xs font-semibold uppercase tracking-[0.04em] text-[#475569]">
+                    Ảnh minh chứng chuyển khoản gộp
+                  </h3>
+                  {activeBatch.receiptImageUrl && (
+                    <div className="flex items-center gap-1">
+                      <div className="inline-flex items-center rounded-lg border border-[#CBD5E1] bg-white p-0.5">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setZoomScale((z) =>
+                              Math.max(0.75, +(z - 0.25).toFixed(2))
+                            )
+                          }
+                          aria-label="Thu nhỏ ảnh"
+                          className="inline-flex h-11 w-11 cursor-pointer items-center justify-center rounded-md text-[#334155] hover:bg-[#F1F5F9] sm:h-7 sm:w-7"
+                        >
+                          <ZoomOut className="h-3.5 w-3.5" />
+                        </button>
+                        <span className="min-w-[44px] text-center font-sans text-xs font-semibold text-[#0F172A] tabular-nums">
+                          {Math.round(zoomScale * 100)}%
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setZoomScale((z) =>
+                              Math.min(3, +(z + 0.25).toFixed(2))
+                            )
+                          }
+                          aria-label="Phóng to ảnh"
+                          className="inline-flex h-11 w-11 cursor-pointer items-center justify-center rounded-md text-[#334155] hover:bg-[#F1F5F9] sm:h-7 sm:w-7"
+                        >
+                          <ZoomIn className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setRotationDeg((d) => (d + 90) % 360)}
+                        aria-label="Xoay ảnh 90 độ"
+                        className="inline-flex h-11 w-11 cursor-pointer items-center justify-center rounded-lg border border-[#CBD5E1] bg-white text-[#334155] hover:bg-[#F1F5F9] sm:h-8 sm:w-8"
+                      >
+                        <RotateCw className="h-3.5 w-3.5" />
+                      </button>
+                      <a
+                        href={activeBatch.receiptImageUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        aria-label="Mở ảnh gốc trong tab mới"
+                        className="inline-flex h-11 w-11 items-center justify-center rounded-lg border border-[#CBD5E1] bg-white text-[#1D4ED8] hover:bg-[#EFF6FF] sm:h-8 sm:w-8"
+                      >
+                        <ExternalLink className="h-3.5 w-3.5" />
+                      </a>
+                    </div>
+                  )}
+                </div>
+
+                {activeBatch.receiptImageUrl ? (
+                  <div className="flex flex-1 items-center justify-center overflow-auto p-4">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={activeBatch.receiptImageUrl}
+                      alt={`Ảnh minh chứng nộp gộp của ${activeBatch.primaryInvoice.student.fullName}`}
+                      style={{
+                        transform: `scale(${zoomScale}) rotate(${rotationDeg}deg)`,
+                      }}
+                      className="max-h-[460px] max-w-full rounded-lg bg-white object-contain shadow-sm transition-transform duration-150"
+                    />
+                  </div>
+                ) : (
+                  <div className="flex flex-1 flex-col items-center justify-center p-6 text-center">
+                    <ImageIcon className="h-9 w-9 text-[#475569]/40" />
+                    <p className="mt-2 text-sm font-medium text-[#0F172A]">
+                      Học sinh mới tạo mã QR gộp, chưa tải ảnh minh chứng lên
+                    </p>
+                    <p className="mt-1 text-xs text-[#475569]">
+                      Nếu phụ huynh đã chuyển khoản hoặc đóng tiền mặt đủ{" "}
+                      {formatVnd(activeBatch.totalAmount)}, cô có thể bấm duyệt
+                      cả gói bên phải.
+                    </p>
+                  </div>
+                )}
+              </div>
+
+              {/* Right Column: Batch Summary, Actions & Month Breakdown */}
+              <div className="flex flex-col divide-y divide-[#E2E8F0] overflow-y-auto bg-white">
+                <div className="px-5 py-4">
+                  <div className="grid grid-cols-2 gap-3 text-xs">
+                    <div>
+                      <div className="text-[#475569]">Học sinh</div>
+                      <div className="mt-0.5 font-semibold text-[#0F172A]">
+                        {activeBatch.primaryInvoice.student.fullName}
+                      </div>
+                      <div className="font-mono text-[#475569]">
+                        {activeBatch.primaryInvoice.student.phone ??
+                          "Chưa có SĐT"}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-[#475569]">Tổng số tiền nộp gộp</div>
+                      <div className="mt-0.5 font-sans text-lg font-bold text-[#1D4ED8] tabular-nums">
+                        {formatVnd(activeBatch.totalAmount)}
+                      </div>
+                      <div className="text-[11px] font-medium text-[#1E40AF]">
+                        Gộp {activeBatch.monthCount} tháng
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-[#475569]">Các tháng gộp</div>
+                      <div className="mt-0.5 font-medium text-[#0F172A]">
+                        {activeBatch.compactPeriodsText}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-[#475569]">Tài khoản nhận</div>
+                      <div className="mt-0.5 font-medium text-[#0F172A]">
+                        {activeBatch.bankAccount ? (
+                          <span className="font-mono tabular-nums">
+                            {activeBatch.bankAccount.bankShortName} ·{" "}
+                            {activeBatch.bankAccount.accountNumber}
+                          </span>
+                        ) : (
+                          "Chưa ghim"
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="mt-3.5 grid grid-cols-2 gap-2.5 text-xs">
+                    <div className="rounded-lg bg-[#F8FAFC] p-2.5">
+                      <div className="text-[11px] text-[#475569]">
+                        Trạng thái thanh toán
+                      </div>
+                      <div className="mt-1 font-semibold text-[#0F172A]">
+                        {activeBatch.status === InvoiceStatus.PENDING_REVIEW
+                          ? "Đã chuyển · Chờ đối soát"
+                          : PAYMENT_STATUS_LABELS[activeBatch.paymentStatus]}
+                      </div>
+                    </div>
+                    <div className="rounded-lg bg-[#F8FAFC] p-2.5">
+                      <div className="text-[11px] text-[#475569]">
+                        Trạng thái duyệt minh chứng
+                      </div>
+                      <div
+                        className={`mt-1 font-semibold ${
+                          activeBatch.reviewStatus === "APPROVED"
+                            ? "text-[#047857]"
+                            : activeBatch.reviewStatus === "PENDING_REVIEW"
+                              ? "text-[#B45309]"
+                              : activeBatch.reviewStatus === "REJECTED"
+                                ? "text-[#B91C1C]"
+                                : "text-[#475569]"
+                        }`}
+                      >
+                        {REVIEW_STATUS_LABELS[activeBatch.reviewStatus]}
+                      </div>
+                    </div>
+                  </div>
+
+                  {activeBatch.rejectReason && (
+                    <div className="mt-3 rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-3 py-2 text-xs text-[#B91C1C]">
+                      <strong>Lý do từ chối:</strong> {activeBatch.rejectReason}
+                    </div>
+                  )}
+                </div>
+
+                {/* Primary Batch Approve / Reject Actions */}
+                <div className="space-y-3 px-5 py-3.5">
+                  <div className="flex flex-wrap gap-2">
+                    {activeBatch.reviewStatus === "PENDING_REVIEW" && (
+                      <button
+                        type="button"
+                        disabled={busyKey !== null}
+                        onClick={() =>
+                          void handleBatchAction(
+                            activeBatch.batch.id,
+                            { action: "APPROVE" },
+                            { inModal: true }
+                          )
+                        }
+                        className="inline-flex min-h-[44px] flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-[#047857] px-4 py-2 text-sm font-semibold text-white shadow-xs hover:bg-[#065F46] disabled:opacity-60 sm:min-h-[38px]"
+                      >
+                        {busyKey ===
+                        `BATCH-APPROVE-${activeBatch.batch.id}` ? (
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                        ) : (
+                          <CheckCheck className="h-4 w-4" />
+                        )}
+                        <span>
+                          Duyệt cả gói gộp ({activeBatch.monthCount} tháng)
+                        </span>
+                      </button>
+                    )}
+
+                    {activeBatch.status === InvoiceStatus.PENDING_REVIEW && (
+                      <button
+                        type="button"
+                        disabled={busyKey !== null}
+                        onClick={() =>
+                          setShowBatchRejectBox((prev) => !prev)
+                        }
+                        className="inline-flex min-h-[44px] cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-[#FECACA] bg-white px-4 py-2 text-sm font-semibold text-[#B91C1C] hover:bg-[#FEF2F2] disabled:opacity-60 sm:min-h-[38px]"
+                      >
+                        <X className="h-4 w-4" />
+                        <span>Từ chối cả gói</span>
+                      </button>
+                    )}
+
+                    {activeBatch.isFullySettled && (
+                      <div className="flex flex-1 items-center gap-1.5 rounded-lg border border-[#A7F3D0] bg-[#ECFDF5] px-3 py-2 text-xs font-semibold text-[#047857]">
+                        <CheckCircle2 className="h-4 w-4 shrink-0" />
+                        <span>
+                          Đã xác nhận đủ {activeBatch.monthCount} tháng trong gói
+                          này.
+                        </span>
+                      </div>
+                    )}
+
+                    {!activeBatch.isFullySettled &&
+                      activeBatch.reviewStatus !== "PENDING_REVIEW" && (
+                        <div className="flex flex-1 items-center gap-1.5 rounded-lg border border-[#CBD5E1] bg-[#F8FAFC] px-3 py-2 text-xs font-medium text-[#475569]">
+                          <Clock className="h-4 w-4 shrink-0" />
+                          <span>
+                            Gói gộp chưa có minh chứng hợp lệ chờ duyệt. Bạn có thể bấm &ldquo;Chi tiết&rdquo; từng tháng bên dưới để xử lý ngoại lệ.
+                          </span>
+                        </div>
+                      )}
+                  </div>
+
+                  {showBatchRejectBox && (
+                    <div className="space-y-2 rounded-xl border border-[#FECACA] bg-[#FEF2F2] p-3">
+                      <label
+                        htmlFor="batch-modal-reject-reason-input"
+                        className="block text-xs font-semibold text-[#991B1B]"
+                      >
+                        Lý do từ chối cả gói nộp gộp (bắt buộc)
+                      </label>
+                      <textarea
+                        id="batch-modal-reject-reason-input"
+                        rows={2}
+                        value={batchRejectReason}
+                        onChange={(e) => setBatchRejectReason(e.target.value)}
+                        placeholder="VD: Số tiền chuyển khoản chưa đủ tổng các tháng gộp..."
+                        className="w-full rounded-lg border border-[#FCA5A5] bg-white px-3 py-2 text-sm text-[#0F172A]"
+                      />
+                      <div className="flex justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setShowBatchRejectBox(false)}
+                          className="min-h-[44px] cursor-pointer rounded-md px-3 py-1 text-xs font-medium text-[#475569] sm:min-h-[36px]"
+                        >
+                          Hủy
+                        </button>
+                        <button
+                          type="button"
+                          disabled={
+                            busyKey !== null ||
+                            batchRejectReason.trim().length < 2
+                          }
+                          onClick={() =>
+                            void handleBatchAction(
+                              activeBatch.batch.id,
+                              {
+                                action: "REJECT",
+                                rejectReason: batchRejectReason.trim(),
+                              },
+                              { inModal: true }
+                            )
+                          }
+                          className="min-h-[44px] cursor-pointer rounded-md bg-[#B91C1C] px-3.5 py-1 text-xs font-semibold text-white hover:bg-[#991B1B] disabled:opacity-50 sm:min-h-[36px]"
+                        >
+                          Gửi từ chối cả gói
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* Month-by-Month Breakdown Inside Batch */}
+                <div className="px-5 py-3.5">
+                  <div className="mb-2 flex items-center justify-between gap-2">
+                    <h4 className="text-xs font-semibold uppercase tracking-[0.04em] text-[#475569]">
+                      Chi tiết {activeBatch.monthCount} tháng trong gói
+                    </h4>
+                    <span className="text-[11px] text-[#475569]">
+                      Bấm &ldquo;Sửa tiền&rdquo; để chỉnh riêng từng tháng
+                    </span>
+                  </div>
+                  <ul className="divide-y divide-[#E2E8F0]">
+                    {activeBatch.invoices.map((member) => {
+                      const memberSettled = isSettled(member.status);
+                      return (
+                        <li
+                          key={member.id}
+                          className="flex flex-wrap items-center justify-between gap-2 py-2.5 first:pt-0 last:pb-0"
+                        >
+                          <div className="min-w-0">
+                            <div className="text-xs font-semibold text-[#0F172A]">
+                              {member.billingCycle?.title ??
+                                `Trọn gói: ${member.classGroup.courseTitle}`}
+                            </div>
+                            <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-[#475569]">
+                              <span>{member.classGroup.name}</span>
+                              <span>·</span>
+                              <span className="font-mono">
+                                {formatVnd(member.amount)}
+                              </span>
+                              {!memberSettled && member.paidAmount > 0 && (
+                                <span className="font-semibold text-[#B45309]">
+                                  (đã đóng {formatVnd(member.paidAmount)}, nộp
+                                  đợt này {formatVnd(member.remainingAmount)})
+                                </span>
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                openDetailModal(member, {
+                                  openAdjust: true,
+                                  fromBatchId: activeBatch.batch.id,
+                                })
+                              }
+                              className="inline-flex min-h-[44px] cursor-pointer items-center gap-1 whitespace-nowrap rounded-md border border-[#BFDBFE] bg-[#EFF6FF] px-2.5 py-1 text-[11px] font-medium text-[#1D4ED8] hover:bg-[#DBEAFE] sm:min-h-[36px]"
+                            >
+                              <SlidersHorizontal className="h-3 w-3 shrink-0" />
+                              <span>Sửa tiền</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                openDetailModal(member, {
+                                  fromBatchId: activeBatch.batch.id,
+                                })
+                              }
+                              className="inline-flex min-h-[44px] cursor-pointer items-center whitespace-nowrap rounded-md border border-[#CBD5E1] bg-white px-2.5 py-1 text-[11px] font-medium text-[#0F172A] hover:bg-[#F8FAFC] sm:min-h-[36px]"
+                            >
+                              Chi tiết
+                            </button>
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              </div>
+            </div>
           </div>
         </div>
       )}
@@ -1122,6 +2320,16 @@ export function TuitionReviewTable({
             {/* Modal Header */}
             <div className="flex items-center justify-between gap-3 border-b border-[#E2E8F0] bg-white px-5 py-2.5">
               <div className="min-w-0">
+                {canReturnToBatch && returnToBatchId && (
+                  <button
+                    type="button"
+                    onClick={() => openBatchModal(returnToBatchId)}
+                    className="mb-1 inline-flex min-h-[44px] cursor-pointer items-center gap-1 rounded-md text-xs font-semibold text-[#1D4ED8] hover:underline sm:min-h-[32px]"
+                  >
+                    <ArrowLeft className="h-3.5 w-3.5" />
+                    <span>Quay lại gói nộp gộp</span>
+                  </button>
+                )}
                 <div className="flex flex-wrap items-center gap-2">
                   <h2
                     id="invoice-detail-title"
@@ -1185,7 +2393,7 @@ export function TuitionReviewTable({
                           }
                           aria-label="Thu nhỏ ảnh"
                           title="Thu nhỏ"
-                          className="inline-flex h-10 w-10 cursor-pointer items-center justify-center rounded-md text-[#334155] hover:bg-[#F1F5F9] sm:h-7 sm:w-7"
+                          className="inline-flex h-11 w-11 cursor-pointer items-center justify-center rounded-md text-[#334155] hover:bg-[#F1F5F9] sm:h-7 sm:w-7"
                         >
                           <ZoomOut className="h-3.5 w-3.5" />
                         </button>
@@ -1199,7 +2407,7 @@ export function TuitionReviewTable({
                           }
                           aria-label="Phóng to ảnh"
                           title="Phóng to"
-                          className="inline-flex h-10 w-10 cursor-pointer items-center justify-center rounded-md text-[#334155] hover:bg-[#F1F5F9] sm:h-7 sm:w-7"
+                          className="inline-flex h-11 w-11 cursor-pointer items-center justify-center rounded-md text-[#334155] hover:bg-[#F1F5F9] sm:h-7 sm:w-7"
                         >
                           <ZoomIn className="h-3.5 w-3.5" />
                         </button>
@@ -1266,6 +2474,13 @@ export function TuitionReviewTable({
                       <div className="mt-0.5 whitespace-nowrap font-sans text-2xl font-bold tracking-tight text-[#0F172A] tabular-nums">
                         {formatVnd(activeInvoice.amount)}
                       </div>
+                      {activeInvoice.paidAmount > 0 &&
+                        !isSettled(activeInvoice.status) && (
+                          <div className="mt-0.5 font-mono text-[11px] font-semibold text-[#B45309] tabular-nums">
+                            Đã đóng {formatVnd(activeInvoice.paidAmount)} · Còn nợ{" "}
+                            {formatVnd(activeInvoice.remainingAmount)}
+                          </div>
+                        )}
                     </div>
                     <span
                       className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold ${
@@ -1338,6 +2553,21 @@ export function TuitionReviewTable({
                       </dd>
                     </div>
                   </dl>
+
+                  {activeInvoice.isDeferred && !isSettled(activeInvoice.status) && (
+                    <div className="mt-3 rounded-lg border border-[#DDD6FE] bg-[#F5F3FF] px-3 py-2 text-xs text-[#5B21B6]">
+                      <strong>Đang ghi nợ học phí (không khóa bài học)</strong>
+                      {activeInvoice.debtDueDate && (
+                        <span>
+                          {" "}
+                          · Hẹn trả: {formatShortViDate(activeInvoice.debtDueDate)}
+                        </span>
+                      )}
+                      {activeInvoice.debtNote && (
+                        <p className="mt-0.5">{activeInvoice.debtNote}</p>
+                      )}
+                    </div>
+                  )}
 
                   {activeInvoice.adjustmentNote && (
                     <div className="mt-3 rounded-lg border border-[#BFDBFE] bg-[#EFF6FF] px-3 py-2 text-xs text-[#1E3A8A]">
@@ -1423,6 +2653,118 @@ export function TuitionReviewTable({
                     </div>
                   )}
                 </div>
+
+                {/* Bundled multi-month batch banner & 1-click batch actions */}
+                {activeInvoice.paymentBatch &&
+                  activeInvoice.paymentBatch.invoiceCount >= 2 && (
+                    <div className="space-y-2.5 border-b border-[#BFDBFE] bg-[#EFF6FF] px-5 py-3 text-xs">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5 font-bold text-[#1E3A8A]">
+                          <Layers className="h-4 w-4 text-[#1D4ED8]" />
+                          <span>
+                            Giao dịch nộp gộp{" "}
+                            {activeInvoice.paymentBatch.invoiceCount} tháng (
+                            {activeInvoice.paymentBatch.transferCode})
+                          </span>
+                        </div>
+                        <span className="font-mono text-sm font-bold text-[#1D4ED8] tabular-nums">
+                          Tổng {formatVnd(activeInvoice.paymentBatch.totalAmount)}
+                        </span>
+                      </div>
+                      <p className="text-[#1E40AF]">
+                        Gồm các khoản:{" "}
+                        <strong>
+                          {activeInvoice.paymentBatch.itemLabels.join(" + ")}
+                        </strong>
+                      </p>
+
+                      {activeInvoice.paymentBatch.status ===
+                        InvoiceStatus.PENDING_REVIEW && (
+                        <div className="flex flex-wrap gap-2 pt-1">
+                          <button
+                            type="button"
+                            disabled={busyKey !== null}
+                            onClick={() =>
+                              void handleBatchAction(
+                                activeInvoice.paymentBatch!.id,
+                                { action: "APPROVE" },
+                                { inModal: true }
+                              )
+                            }
+                            className="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-lg bg-[#047857] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#065F46] disabled:opacity-60 sm:min-h-[38px]"
+                          >
+                            <CheckCheck className="h-4 w-4" />
+                            <span>
+                              Duyệt cả gói gộp (
+                              {activeInvoice.paymentBatch.invoiceCount} tháng)
+                            </span>
+                          </button>
+
+                          <button
+                            type="button"
+                            disabled={busyKey !== null}
+                            onClick={() =>
+                              setShowBatchRejectBox((prev) => !prev)
+                            }
+                            className="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-lg border border-[#FECACA] bg-white px-3 py-1.5 text-xs font-semibold text-[#B91C1C] hover:bg-[#FEF2F2] disabled:opacity-60 sm:min-h-[38px]"
+                          >
+                            <X className="h-3.5 w-3.5" />
+                            <span>Từ chối cả gói gộp</span>
+                          </button>
+                        </div>
+                      )}
+
+                      {showBatchRejectBox && (
+                        <div className="space-y-2 rounded-lg border border-[#FECACA] bg-white p-3">
+                          <label
+                            htmlFor="batch-reject-reason-input"
+                            className="block text-xs font-semibold text-[#B91C1C]"
+                          >
+                            Lý do từ chối cả gói nộp gộp (bắt buộc)
+                          </label>
+                          <textarea
+                            id="batch-reject-reason-input"
+                            rows={2}
+                            value={batchRejectReason}
+                            onChange={(e) =>
+                              setBatchRejectReason(e.target.value)
+                            }
+                            placeholder="VD: Số tiền chuyển khoản chưa đủ tổng các tháng gộp..."
+                            className="w-full rounded-lg border border-[#FECACA] bg-white px-3 py-2 text-sm text-[#18181B]"
+                          />
+                          <div className="flex justify-end gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setShowBatchRejectBox(false)}
+                              className="min-h-[44px] cursor-pointer rounded-md px-3 py-1 text-xs font-medium text-[#52525B] sm:min-h-[36px]"
+                            >
+                              Hủy
+                            </button>
+                            <button
+                              type="button"
+                              disabled={
+                                busyKey !== null ||
+                                batchRejectReason.trim().length < 2
+                              }
+                              onClick={() =>
+                                void handleBatchAction(
+                                  activeInvoice.paymentBatch!.id,
+                                  {
+                                    action: "REJECT",
+                                    rejectReason: batchRejectReason.trim(),
+                                  },
+                                  { inModal: true }
+                                )
+                              }
+                              className="min-h-[44px] cursor-pointer rounded-md bg-[#B91C1C] px-3.5 py-1 text-xs font-semibold text-white hover:bg-[#991B1B] disabled:opacity-50 sm:min-h-[36px]"
+                            >
+                              Gửi từ chối cả gói
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
 
                 {/* Section 3: Clear Primary Decision vs Exception Controls */}
                 <div className="space-y-2.5 px-5 py-3">
@@ -1564,28 +2906,70 @@ export function TuitionReviewTable({
                             onClick={() => {
                               setModalError(null);
                               setPendingConfirmAction(null);
-                              setShowAdjustBox((prev) => {
+                              setShowDebtBox((prev) => {
                                 const next = !prev;
                                 if (next) {
-                                  setAdjustAmountStr(String(activeInvoice.amount));
-                                  setAdjustNote(activeInvoice.adjustmentNote ?? "");
+                                  setDebtDeferred(
+                                    activeInvoice.isDeferred ||
+                                      (activeInvoice.paidAmount ?? 0) === 0
+                                  );
+                                  setDebtDueDateStr(
+                                    toVnDateInputValue(
+                                      activeInvoice.debtDueDate
+                                    )
+                                  );
+                                  setDebtPaidAmountStr(
+                                    String(activeInvoice.paidAmount ?? 0)
+                                  );
+                                  setDebtNote(activeInvoice.debtNote ?? "");
                                 }
                                 return next;
                               });
+                              setShowAdjustBox(false);
                               setShowRejectBox(false);
                               setShowReopenBox(false);
                             }}
-                            className={`col-span-2 inline-flex min-h-[44px] cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-lg border px-2 py-1 text-[11px] font-medium transition-colors sm:col-span-1 sm:min-h-[32px] sm:justify-start xl:px-2.5 xl:text-xs ${
-                              showAdjustBox
-                                ? "border-[#1D4ED8] bg-[#EFF6FF] text-[#1D4ED8]"
-                                : "border-[#CBD5E1] bg-white text-[#1D4ED8] hover:border-[#93C5FD] hover:bg-[#EFF6FF]"
+                            className={`inline-flex min-h-[44px] cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-lg border px-2 py-1 text-[11px] font-medium transition-colors sm:min-h-[32px] sm:justify-start xl:px-2.5 xl:text-xs ${
+                              showDebtBox
+                                ? "border-[#6D28D9] bg-[#F5F3FF] text-[#6D28D9]"
+                                : "border-[#DDD6FE] bg-[#F5F3FF] text-[#6D28D9] hover:bg-[#EDE9FE]"
                             }`}
                           >
-                            <SlidersHorizontal className="h-3.5 w-3.5 shrink-0" />
-                            <span>Điều chỉnh số tiền</span>
+                            <CalendarClock className="h-3.5 w-3.5 shrink-0" />
+                            <span>Ghi nợ / Đóng 1 phần</span>
                           </button>
                         </>
                       )}
+
+                      {/* Available across ALL statuses (including PENDING_REVIEW and APPROVED/PAID_OFFLINE) */}
+                      <button
+                        type="button"
+                        disabled={busyKey !== null}
+                        onClick={() => {
+                          setModalError(null);
+                          setPendingConfirmAction(null);
+                          setShowAdjustBox((prev) => {
+                            const next = !prev;
+                            if (next) {
+                              setAdjustAmountStr(String(activeInvoice.amount));
+                              setAdjustNote(activeInvoice.adjustmentNote ?? "");
+                              setApplyToFutureMonths(false);
+                            }
+                            return next;
+                          });
+                          setShowDebtBox(false);
+                          setShowRejectBox(false);
+                          setShowReopenBox(false);
+                        }}
+                        className={`col-span-2 inline-flex min-h-[44px] cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-lg border px-2 py-1 text-[11px] font-medium transition-colors sm:col-span-1 sm:min-h-[32px] sm:justify-start xl:px-2.5 xl:text-xs ${
+                          showAdjustBox
+                            ? "border-[#1D4ED8] bg-[#EFF6FF] text-[#1D4ED8]"
+                            : "border-[#CBD5E1] bg-white text-[#1D4ED8] hover:border-[#93C5FD] hover:bg-[#EFF6FF]"
+                        }`}
+                      >
+                        <SlidersHorizontal className="h-3.5 w-3.5 shrink-0" />
+                        <span>Điều chỉnh số tiền</span>
+                      </button>
 
                       {isSettled(activeInvoice.status) && (
                         <button
@@ -1597,8 +2981,9 @@ export function TuitionReviewTable({
                             setShowReopenBox((prev) => !prev);
                             setShowRejectBox(false);
                             setShowAdjustBox(false);
+                            setShowDebtBox(false);
                           }}
-                          className="col-span-2 inline-flex min-h-[44px] cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-[#FCD34D] bg-[#FFFBEB] px-3 py-1.5 text-xs font-semibold text-[#B45309] hover:bg-[#FEF3C7] sm:col-span-1 sm:min-h-[36px] sm:justify-start"
+                          className="col-span-2 inline-flex min-h-[44px] cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-[#FCD34D] bg-[#FFFBEB] px-3 py-1.5 text-xs font-semibold text-[#B45309] hover:bg-[#FEF3C7] sm:col-span-1 sm:min-h-[32px] sm:justify-start"
                         >
                           <RotateCcw className="h-3.5 w-3.5" />
                           <span>Điều chỉnh trạng thái (xác nhận nhầm)</span>
@@ -1607,9 +2992,11 @@ export function TuitionReviewTable({
                     </div>
                   </div>
 
-                  {showAdjustBox && !isSettled(activeInvoice.status) && (
+                  {showAdjustBox && (
                     <div
-                      ref={(el) => el?.scrollIntoView({ behavior: "smooth", block: "nearest" })}
+                      ref={(el) =>
+                        el?.scrollIntoView({ behavior: "smooth", block: "nearest" })
+                      }
                       className="space-y-3 rounded-xl border border-[#BFDBFE] bg-[#F8FAFF] p-3.5"
                     >
                       <div className="grid gap-3 sm:grid-cols-[150px_1fr]">
@@ -1623,20 +3010,23 @@ export function TuitionReviewTable({
                           <input
                             id="adjust-amount-input"
                             type="number"
-                            min={1000}
+                            min={0}
                             max={100000000}
                             step={1000}
                             value={adjustAmountStr}
                             onChange={(e) => setAdjustAmountStr(e.target.value)}
                             className="wdh-input mt-1 min-h-[44px] w-full rounded-lg px-3 font-sans text-sm font-semibold tabular-nums sm:min-h-[38px]"
                           />
+                          <p className="mt-1 text-[11px] text-[#52525B]">
+                            Nhập 0 đ (miễn phí) hoặc từ 1.000 đ trở lên.
+                          </p>
                         </div>
                         <div>
                           <label
                             htmlFor="adjust-note-input"
                             className="block text-xs font-semibold text-[#1E3A8A]"
                           >
-                            Ghi chú điều chỉnh (học sinh sẽ thấy)
+                            Ghi chú điều chỉnh (tùy chọn — học sinh sẽ nhìn thấy)
                           </label>
                           <textarea
                             id="adjust-note-input"
@@ -1644,11 +3034,26 @@ export function TuitionReviewTable({
                             maxLength={300}
                             value={adjustNote}
                             onChange={(e) => setAdjustNote(e.target.value)}
-                            placeholder="VD: Nghỉ 2 buổi có phép / Giảm học phí anh chị em..."
+                            placeholder="VD: Nghỉ 2 buổi có phép / Giảm học phí anh chị em... (có thể bỏ trống)"
                             className="wdh-input mt-1 w-full rounded-lg px-3 py-2 text-sm"
                           />
                         </div>
                       </div>
+
+                      <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-[#1E3A8A]">
+                        <input
+                          type="checkbox"
+                          checked={applyToFutureMonths}
+                          onChange={(e) =>
+                            setApplyToFutureMonths(e.target.checked)
+                          }
+                          className="h-4 w-4 rounded border-[#93C5FD] accent-[#1D4ED8]"
+                        />
+                        <span>
+                          Áp dụng làm mức học phí riêng cho các tháng sau của học sinh này
+                        </span>
+                      </label>
+
                       <div className="flex justify-end gap-2">
                         <button
                           type="button"
@@ -1661,9 +3066,12 @@ export function TuitionReviewTable({
                           type="button"
                           disabled={
                             busyKey !== null ||
-                            adjustNote.trim().length < 2 ||
+                            adjustAmountStr.trim() === "" ||
                             !Number.isInteger(Number(adjustAmountStr)) ||
-                            Number(adjustAmountStr) < 1000
+                            Number(adjustAmountStr) < 0 ||
+                            (Number(adjustAmountStr) > 0 &&
+                              Number(adjustAmountStr) < 1000) ||
+                            Number(adjustAmountStr) > 100_000_000
                           }
                           onClick={() =>
                             void handleInvoiceAction(
@@ -1671,7 +3079,8 @@ export function TuitionReviewTable({
                               {
                                 action: "ADJUST",
                                 amount: Number(adjustAmountStr),
-                                adjustmentNote: adjustNote.trim(),
+                                adjustmentNote: adjustNote.trim() || null,
+                                applyToFutureMonths,
                               },
                               { inModal: true }
                             )
@@ -1679,6 +3088,137 @@ export function TuitionReviewTable({
                           className="min-h-[44px] cursor-pointer rounded-lg bg-[#1D4ED8] px-3.5 py-1 text-xs font-semibold text-white hover:bg-[#1E40AF] disabled:opacity-50 sm:min-h-[34px]"
                         >
                           Lưu điều chỉnh số tiền
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {showDebtBox && !isSettled(activeInvoice.status) && (
+                    <div className="space-y-3 rounded-lg border border-[#DDD6FE] bg-[#F5F3FF]/70 p-3">
+                      <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-[#5B21B6]">
+                        <input
+                          id="debt-deferred-checkbox"
+                          type="checkbox"
+                          checked={debtDeferred}
+                          onChange={(e) => setDebtDeferred(e.target.checked)}
+                          className="h-4 w-4 rounded border-[#C4B5FD] accent-[#6D28D9]"
+                        />
+                        <span>
+                          Cho học sinh ghi nợ tháng này (không khóa bài học / học liệu)
+                        </span>
+                      </label>
+
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        <div>
+                          <label
+                            htmlFor="debt-paid-amount-input"
+                            className="block text-xs font-semibold text-[#5B21B6]"
+                          >
+                            Đã đóng trước một phần (VNĐ)
+                          </label>
+                          <input
+                            id="debt-paid-amount-input"
+                            type="number"
+                            min={0}
+                            max={Math.max(0, activeInvoice.amount - 1)}
+                            step={1000}
+                            value={debtPaidAmountStr}
+                            onChange={(e) =>
+                              setDebtPaidAmountStr(e.target.value)
+                            }
+                            className="mt-1 min-h-[44px] w-full rounded-lg border border-[#DDD6FE] bg-white px-3 text-sm font-mono font-semibold text-[#18181B] tabular-nums sm:min-h-[40px]"
+                          />
+                          <p className="mt-1 text-[11px] text-[#5B21B6] tabular-nums">
+                            Còn nợ:{" "}
+                            <strong>
+                              {formatVnd(
+                                Math.max(
+                                  0,
+                                  activeInvoice.amount -
+                                    (Number(debtPaidAmountStr) || 0)
+                                )
+                              )}
+                            </strong>
+                          </p>
+                        </div>
+
+                        <div>
+                          <label
+                            htmlFor="debt-due-date-input"
+                            className="block text-xs font-semibold text-[#5B21B6]"
+                          >
+                            Ngày hẹn trả nợ (tùy chọn)
+                          </label>
+                          <input
+                            id="debt-due-date-input"
+                            type="date"
+                            value={debtDueDateStr}
+                            disabled={!debtDeferred}
+                            onChange={(e) => setDebtDueDateStr(e.target.value)}
+                            className="mt-1 min-h-[44px] w-full rounded-lg border border-[#DDD6FE] bg-white px-3 text-sm text-[#18181B] disabled:opacity-50 sm:min-h-[40px]"
+                          />
+                          <p className="mt-1 text-[11px] text-[#52525B]">
+                            Bỏ trống = cho nợ đến khi học sinh đóng gộp.
+                          </p>
+                        </div>
+                      </div>
+
+                      <div>
+                        <label
+                          htmlFor="debt-note-input"
+                          className="block text-xs font-semibold text-[#5B21B6]"
+                        >
+                          Ghi chú ghi nợ (tùy chọn)
+                        </label>
+                        <input
+                          id="debt-note-input"
+                          type="text"
+                          maxLength={300}
+                          value={debtNote}
+                          onChange={(e) => setDebtNote(e.target.value)}
+                          placeholder="VD: Phụ huynh xin nợ tháng này, đóng gộp cùng tháng sau..."
+                          className="mt-1 min-h-[44px] w-full rounded-lg border border-[#DDD6FE] bg-white px-3 text-sm text-[#18181B] sm:min-h-[40px]"
+                        />
+                      </div>
+
+                      <div className="flex justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setShowDebtBox(false)}
+                          className="min-h-[44px] cursor-pointer rounded-md px-3 py-1 text-xs font-medium text-[#52525B] sm:min-h-[36px]"
+                        >
+                          Hủy
+                        </button>
+                        <button
+                          type="button"
+                          disabled={
+                            busyKey !== null ||
+                            !Number.isInteger(Number(debtPaidAmountStr)) ||
+                            Number(debtPaidAmountStr) < 0 ||
+                            Number(debtPaidAmountStr) >= activeInvoice.amount ||
+                            (debtDeferred &&
+                              debtDueDateStr.trim() !== "" &&
+                              parseVnDateEndIso(debtDueDateStr) === null)
+                          }
+                          onClick={() =>
+                            void handleInvoiceAction(
+                              activeInvoice.id,
+                              {
+                                action: "DEFER_DEBT",
+                                isDeferred: debtDeferred,
+                                debtDueDate:
+                                  debtDeferred && debtDueDateStr
+                                    ? parseVnDateEndIso(debtDueDateStr)
+                                    : null,
+                                debtNote: debtNote.trim() || null,
+                                paidAmount: Number(debtPaidAmountStr) || 0,
+                              },
+                              { inModal: true }
+                            )
+                          }
+                          className="min-h-[44px] cursor-pointer rounded-md bg-[#6D28D9] px-3.5 py-1 text-xs font-semibold text-white hover:bg-[#5B21B6] disabled:opacity-50 sm:min-h-[36px]"
+                        >
+                          Lưu thông tin ghi nợ
                         </button>
                       </div>
                     </div>

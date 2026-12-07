@@ -6,6 +6,7 @@ import {
   ArrowDown,
   Check,
   Copy,
+  Layers,
   Loader2,
   Upload,
   X,
@@ -14,6 +15,7 @@ import { compressEssayImageToWebP } from "@/lib/image-compress";
 import { isHeicImageFile } from "@/app/(student)/student/exams/[examId]/_components/types";
 import { shouldDismissPaymentModalOnEscape } from "@/app/(student)/student/_lib/portal-helpers";
 import {
+  type StudentBatchQrDto,
   type StudentInvoiceDto,
   type StudentInvoiceQrDto,
   extractApiError,
@@ -22,7 +24,8 @@ import {
 } from "./types";
 
 interface VietQrPaymentModalProps {
-  invoice: StudentInvoiceDto;
+  invoice?: StudentInvoiceDto | null;
+  batchInvoices?: StudentInvoiceDto[];
   onClose: () => void;
   onReceiptSubmitted: () => Promise<void>;
 }
@@ -32,10 +35,19 @@ const RECEIPT_MAX_BYTES = 1024 * 1024;
 
 export function VietQrPaymentModal({
   invoice,
+  batchInvoices,
   onClose,
   onReceiptSubmitted,
 }: VietQrPaymentModalProps) {
-  const [qrData, setQrData] = useState<StudentInvoiceQrDto | null>(null);
+  const isBatchMode = Array.isArray(batchInvoices) && batchInvoices.length >= 2;
+  const batchIdsKey = isBatchMode
+    ? batchInvoices.map((i) => i.id).sort().join(",")
+    : "";
+
+  const [singleQrData, setSingleQrData] = useState<StudentInvoiceQrDto | null>(
+    null
+  );
+  const [batchQrData, setBatchQrData] = useState<StudentBatchQrDto | null>(null);
   const [loadingQr, setLoadingQr] = useState(true);
   const [qrError, setQrError] = useState<string | null>(null);
 
@@ -85,29 +97,57 @@ export function VietQrPaymentModal({
     async function loadQr() {
       setLoadingQr(true);
       setQrError(null);
+      setSingleQrData(null);
+      setBatchQrData(null);
+
       try {
-        const res = await fetch(
-          `/api/student/tuition/invoices/${invoice.id}/qr`,
-          {
+        if (isBatchMode) {
+          const ids = batchIdsKey.split(",").filter(Boolean);
+          const res = await fetch("/api/student/tuition/batches/qr", {
             method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ invoiceIds: ids }),
             signal: controller.signal,
+          });
+          if (!active) return;
+
+          if (!res.ok) {
+            setQrError(
+              await extractApiError(
+                res,
+                "Không thể tạo mã VietQR gộp lúc này. Vui lòng thử lại hoặc báo giáo viên."
+              )
+            );
+            return;
           }
-        );
-        if (!active) return;
 
-        if (!res.ok) {
-          setQrError(
-            await extractApiError(
-              res,
-              "Không thể tạo mã VietQR lúc này. Vui lòng thử lại hoặc báo giáo viên."
-            )
+          const data = (await res.json()) as StudentBatchQrDto;
+          if (!active) return;
+          setBatchQrData(data);
+        } else if (invoice) {
+          const res = await fetch(
+            `/api/student/tuition/invoices/${invoice.id}/qr`,
+            {
+              method: "POST",
+              signal: controller.signal,
+            }
           );
-          return;
-        }
+          if (!active) return;
 
-        const data = (await res.json()) as StudentInvoiceQrDto;
-        if (!active) return;
-        setQrData(data);
+          if (!res.ok) {
+            setQrError(
+              await extractApiError(
+                res,
+                "Không thể tạo mã VietQR lúc này. Vui lòng thử lại hoặc báo giáo viên."
+              )
+            );
+            return;
+          }
+
+          const data = (await res.json()) as StudentInvoiceQrDto;
+          if (!active) return;
+          setSingleQrData(data);
+        }
       } catch (err) {
         if (!active || (err instanceof Error && err.name === "AbortError")) {
           return;
@@ -126,7 +166,7 @@ export function VietQrPaymentModal({
       active = false;
       controller.abort();
     };
-  }, [invoice.id]);
+  }, [isBatchMode, batchIdsKey, invoice?.id]);
 
   useEffect(() => {
     return () => {
@@ -144,7 +184,9 @@ export function VietQrPaymentModal({
         setCopiedField((cur) => (cur === field ? null : cur));
       }, 2000);
     } catch {
-      setUploadError("Trình duyệt không hỗ trợ sao chép nhanh. Vui lòng sao chép thủ công.");
+      setUploadError(
+        "Trình duyệt không hỗ trợ sao chép nhanh. Vui lòng sao chép thủ công."
+      );
     }
   }
 
@@ -170,8 +212,10 @@ export function VietQrPaymentModal({
   }
 
   async function cleanupOrphanReceipt(receiptImageKey: string) {
+    const targetInvoiceId = invoice?.id ?? batchInvoices?.[0]?.id;
+    if (!targetInvoiceId) return;
     try {
-      await fetch(`/api/student/tuition/invoices/${invoice.id}/receipt`, {
+      await fetch(`/api/student/tuition/invoices/${targetInvoiceId}/receipt`, {
         method: "DELETE",
         headers: { "Content-Type": "application/json" },
         keepalive: true,
@@ -190,6 +234,8 @@ export function VietQrPaymentModal({
       );
       return;
     }
+    if (isBatchMode && !batchQrData) return;
+    if (!isBatchMode && !invoice) return;
     submittingRef.current = true;
     setUploadError(null);
     let uploadedR2Key: string | null = null;
@@ -238,14 +284,16 @@ export function VietQrPaymentModal({
       uploadedR2Key = key;
 
       setUploadStep("Đang gửi xác nhận đã đóng học phí...");
-      const submitRes = await fetch(
-        `/api/student/tuition/invoices/${invoice.id}/receipt`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ receiptImageKey: key }),
-        }
-      );
+      const endpoint =
+        isBatchMode && batchQrData
+          ? `/api/student/tuition/batches/${batchQrData.batch.id}/receipt`
+          : `/api/student/tuition/invoices/${invoice!.id}/receipt`;
+
+      const submitRes = await fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ receiptImageKey: key }),
+      });
       if (!submitRes.ok) {
         await cleanupOrphanReceipt(key);
         uploadedR2Key = null;
@@ -276,6 +324,19 @@ export function VietQrPaymentModal({
     }
   }
 
+  const displayBank = isBatchMode
+    ? batchQrData?.bankAccount ?? null
+    : singleQrData?.bankAccount ?? null;
+  const displayQrUrl = isBatchMode
+    ? batchQrData?.qrDataUrl ?? null
+    : singleQrData?.qrDataUrl ?? null;
+  const displayAmount = isBatchMode
+    ? batchQrData?.batch.totalAmount ?? 0
+    : singleQrData?.invoice.remainingAmount ?? singleQrData?.invoice.amount ?? 0;
+  const displayTransferCode = isBatchMode
+    ? batchQrData?.batch.transferCode ?? ""
+    : singleQrData?.invoice.transferCode ?? "";
+
   return (
     <div
       role="dialog"
@@ -295,12 +356,17 @@ export function VietQrPaymentModal({
               id="vietqr-modal-title"
               className="text-sm font-bold leading-snug text-[#0F172A] sm:text-base"
             >
-              Chuyển khoản VietQR &amp; Gửi minh chứng
+              {isBatchMode
+                ? `Nộp gộp ${batchInvoices!.length} khoản học phí (VietQR)`
+                : "Chuyển khoản VietQR & Gửi minh chứng"}
             </h2>
             <p className="truncate text-xs text-[#475569]">
-              {invoice.billingCycle?.title ??
-                `Học phí khóa: ${invoice.classGroup.courseTitle}`}{" "}
-              · {invoice.classGroup.name}
+              {isBatchMode
+                ? "Chuyển khoản 1 lần duy nhất và gửi 1 ảnh biên lai cho tất cả các tháng đã chọn."
+                : `${
+                    invoice?.billingCycle?.title ??
+                    `Học phí khóa: ${invoice?.classGroup.courseTitle ?? ""}`
+                  } · ${invoice?.classGroup.name ?? ""}`}
             </p>
           </div>
 
@@ -318,16 +384,60 @@ export function VietQrPaymentModal({
 
         {/* Flat hairline-divided 2-step body (zero nested cards) */}
         <div className="flex-1 divide-y divide-[#E2E8F0] overflow-y-auto bg-white">
-          {invoice.rejectReason && (
-            <div className="flex items-start gap-2.5 bg-[#FEF2F2] px-5 py-3.5 text-xs text-[#B91C1C]">
-              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-              <div>
-                <div className="font-bold">
-                  Minh chứng lần trước bị từ chối:
+          {(() => {
+            const activeRejectReason = isBatchMode
+              ? batchInvoices?.find((item) => item.rejectReason)?.rejectReason ??
+                null
+              : invoice?.rejectReason ?? null;
+            if (!activeRejectReason) return null;
+            return (
+              <div className="flex items-start gap-2.5 bg-[#FEF2F2] px-4 py-3 text-xs text-[#B91C1C] sm:px-5 sm:py-3.5">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                <div>
+                  <div className="font-bold">
+                    Minh chứng lần trước bị từ chối:
+                  </div>
+                  <p className="mt-0.5">{activeRejectReason}</p>
                 </div>
-                <p className="mt-0.5">{invoice.rejectReason}</p>
               </div>
-            </div>
+            );
+          })()}
+
+          {isBatchMode && batchQrData && (
+            <section className="bg-[#EFF6FF]/60 px-4 py-3 text-xs sm:px-5 sm:py-3.5">
+              <div className="mb-2 flex items-center gap-1.5 font-semibold text-[#1E3A8A]">
+                <Layers className="h-4 w-4 shrink-0 text-[#1D4ED8]" />
+                <span>
+                  Chi tiết {batchQrData.batch.invoices.length} khoản gộp trong giao dịch này:
+                </span>
+              </div>
+              <ul className="divide-y divide-[#BFDBFE]/60 rounded-lg border border-[#BFDBFE] bg-white">
+                {batchQrData.batch.invoices.map((item) => (
+                  <li
+                    key={item.id}
+                    className="flex items-center justify-between gap-2 px-3 py-2"
+                  >
+                    <div className="min-w-0">
+                      <span className="font-semibold text-[#18181B]">
+                        {item.title}
+                      </span>
+                      <span className="text-[#52525B]">
+                        {" "}
+                        · {item.classGroupName}
+                      </span>
+                      {item.paidAmount > 0 && (
+                        <span className="ml-1 text-[11px] text-[#B45309]">
+                          (đã đóng {formatVnd(item.paidAmount)})
+                        </span>
+                      )}
+                    </div>
+                    <span className="shrink-0 font-mono font-bold text-[#1D4ED8] tabular-nums">
+                      {formatVnd(item.remainingAmount)}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </section>
           )}
 
           {/* Step 1: VietQR & Bank Transfer Info */}
@@ -344,19 +454,23 @@ export function VietQrPaymentModal({
             {loadingQr ? (
               <div className="flex flex-col items-center justify-center gap-2 py-10 text-sm text-[#475569]">
                 <Loader2 className="h-6 w-6 animate-spin text-[#1D4ED8]" />
-                <span>Đang sinh mã VietQR dành riêng cho bạn...</span>
+                <span>
+                  {isBatchMode
+                    ? "Đang tổng hợp và sinh mã VietQR nộp gộp..."
+                    : "Đang sinh mã VietQR dành riêng cho bạn..."}
+                </span>
               </div>
             ) : qrError ? (
               <div className="rounded-lg border border-[#FECACA] bg-[#FEF2F2] p-3.5 text-sm text-[#B91C1C]">
                 {qrError}
               </div>
-            ) : qrData ? (
+            ) : displayBank && displayQrUrl ? (
               <div className="grid gap-3 sm:grid-cols-[200px_minmax(0,1fr)] sm:items-start sm:gap-5">
                 <div className="flex flex-col items-center rounded-xl border border-[#D5DDE8] bg-[#F8FAFC] p-2.5 sm:p-3">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
-                    src={qrData.qrDataUrl}
-                    alt={`Mã VietQR thanh toán ${qrData.invoice.transferCode}`}
+                    src={displayQrUrl}
+                    alt={`Mã VietQR thanh toán ${displayTransferCode}`}
                     className="h-32 w-32 rounded-lg bg-white p-1.5 shadow-xs sm:h-44 sm:w-44"
                   />
                   <span className="mt-1.5 text-center text-[11px] font-medium text-[#475569] sm:mt-2">
@@ -368,8 +482,7 @@ export function VietQrPaymentModal({
                   <div className="px-3 py-2 sm:px-3.5 sm:py-2.5">
                     <div className="text-[11px] font-medium text-[#475569]">Ngân hàng &amp; Chủ TK</div>
                     <div className="mt-0.5 text-sm font-semibold text-[#0F172A]">
-                      {qrData.bankAccount.bankShortName} —{" "}
-                      {qrData.bankAccount.accountHolder}
+                      {displayBank.bankShortName} — {displayBank.accountHolder}
                     </div>
                   </div>
 
@@ -377,7 +490,7 @@ export function VietQrPaymentModal({
                     <div className="min-w-0">
                       <div className="text-[11px] font-medium text-[#475569]">Số tài khoản</div>
                       <div className="mt-0.5 truncate font-mono text-sm font-bold text-[#0F172A] tabular-nums">
-                        {qrData.bankAccount.accountNumber}
+                        {displayBank.accountNumber}
                       </div>
                     </div>
                     <button
@@ -385,7 +498,7 @@ export function VietQrPaymentModal({
                       onClick={() =>
                         void handleCopy(
                           "accountNumber",
-                          qrData.bankAccount.accountNumber
+                          displayBank.accountNumber
                         )
                       }
                       className="inline-flex min-h-[44px] shrink-0 cursor-pointer items-center gap-1 rounded-lg border border-[#CBD5E1] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#334155] hover:bg-[#F8FAFC] sm:min-h-[34px]"
@@ -406,15 +519,21 @@ export function VietQrPaymentModal({
 
                   <div className="flex items-center justify-between gap-2 px-3 py-2 sm:px-3.5 sm:py-2.5">
                     <div className="min-w-0">
-                      <div className="text-[11px] font-medium text-[#475569]">Số tiền chính xác</div>
+                      <div className="text-[11px] font-medium text-[#475569]">
+                        {isBatchMode
+                          ? "Tổng số tiền nộp gộp"
+                          : singleQrData && singleQrData.invoice.paidAmount > 0
+                            ? `Số tiền còn nợ (đã đóng ${formatVnd(singleQrData.invoice.paidAmount)})`
+                            : "Số tiền chính xác"}
+                      </div>
                       <div className="mt-0.5 font-sans text-base font-bold whitespace-nowrap text-[#1D4ED8] tabular-nums">
-                        {formatVnd(qrData.invoice.amount)}
+                        {formatVnd(displayAmount)}
                       </div>
                     </div>
                     <button
                       type="button"
                       onClick={() =>
-                        void handleCopy("amount", String(qrData.invoice.amount))
+                        void handleCopy("amount", String(displayAmount))
                       }
                       className="inline-flex min-h-[44px] shrink-0 cursor-pointer items-center gap-1 rounded-lg border border-[#CBD5E1] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#334155] hover:bg-[#F8FAFC] sm:min-h-[34px]"
                     >
@@ -438,16 +557,13 @@ export function VietQrPaymentModal({
                         Nội dung chuyển khoản (bắt buộc giữ nguyên)
                       </div>
                       <div className="mt-0.5 font-mono text-sm font-bold text-[#1D4ED8]">
-                        {qrData.invoice.transferCode}
+                        {displayTransferCode}
                       </div>
                     </div>
                     <button
                       type="button"
                       onClick={() =>
-                        void handleCopy(
-                          "transferCode",
-                          qrData.invoice.transferCode
-                        )
+                        void handleCopy("transferCode", displayTransferCode)
                       }
                       className="inline-flex min-h-[44px] shrink-0 cursor-pointer items-center gap-1 rounded-lg bg-[#1D4ED8] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#1E40AF] sm:min-h-[34px]"
                     >
@@ -465,9 +581,10 @@ export function VietQrPaymentModal({
                     </button>
                   </div>
 
-                  {qrData.invoice.dueDate && (
+                  {!isBatchMode && singleQrData?.invoice.dueDate && (
                     <div className="px-3 py-1.5 text-[11px] font-medium text-[#475569] tabular-nums sm:px-3.5 sm:py-2">
-                      Hạn thanh toán: {formatShortViDate(qrData.invoice.dueDate)}
+                      Hạn thanh toán:{" "}
+                      {formatShortViDate(singleQrData.invoice.dueDate)}
                     </div>
                   )}
                 </div>
@@ -486,7 +603,9 @@ export function VietQrPaymentModal({
               </h3>
             </div>
             <p className="pl-8 text-xs text-[#475569]">
-              Sau khi chuyển khoản thành công, chụp ảnh màn hình biên lai và tải lên đây. Hệ thống sẽ tự động nén nhẹ ảnh trước khi gửi giáo viên duyệt.
+              {isBatchMode
+                ? "Chỉ cần tải 1 ảnh chụp màn hình biên lai chuyển khoản gộp — tất cả các tháng đã chọn sẽ tự động chuyển sang Chờ giáo viên duyệt."
+                : "Sau khi chuyển khoản thành công, chụp ảnh màn hình biên lai và tải lên đây. Hệ thống sẽ tự động nén nhẹ ảnh trước khi gửi giáo viên duyệt."}
             </p>
 
             <input
@@ -566,7 +685,12 @@ export function VietQrPaymentModal({
 
             <button
               type="button"
-              disabled={!selectedFile || uploadStep !== null}
+              disabled={
+                !selectedFile ||
+                uploadStep !== null ||
+                loadingQr ||
+                qrError !== null
+              }
               onClick={() => void handleSubmitReceipt()}
               className="inline-flex min-h-[44px] flex-1 cursor-pointer items-center justify-center gap-2 rounded-lg bg-[#047857] px-5 py-2 text-sm font-semibold text-white shadow-xs transition-colors hover:bg-[#065F46] disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-[40px] sm:flex-none"
             >
@@ -578,7 +702,11 @@ export function VietQrPaymentModal({
               ) : (
                 <>
                   <Check className="h-4 w-4" />
-                  <span>Gửi xác nhận đã đóng</span>
+                  <span>
+                    {isBatchMode
+                      ? `Gửi biên lai gộp (${batchInvoices!.length} khoản)`
+                      : "Gửi xác nhận đã đóng"}
+                  </span>
                 </>
               )}
             </button>
