@@ -96,8 +96,9 @@ model Tenant {
   courses         Course[]
   classGroups     ClassGroup[]
   exams           Exam[]
-  bankAccounts      BankAccount[]
-  tuitionInvoices   TuitionInvoice[]
+  bankAccounts         BankAccount[]
+  tuitionInvoices      TuitionInvoice[]
+  tuitionPaymentBatches TuitionPaymentBatch[]
   honorEntries         HonorEntry[]
   classSessions        ClassSession[]
   attendanceRecords    AttendanceRecord[]
@@ -125,6 +126,7 @@ model User {
   enrollments              Enrollment[]
   examAttempts             ExamAttempt[]
   tuitionInvoices          TuitionInvoice[]
+  tuitionPaymentBatches    TuitionPaymentBatch[]
   createdClassSessions     ClassSession[]     @relation("ClassSessionCreator")
   studentAttendanceRecords AttendanceRecord[] @relation("AttendanceStudent")
   markedAttendanceRecords  AttendanceRecord[] @relation("AttendanceMarker")
@@ -234,13 +236,15 @@ model ClassGroup {
 }
 
 model Enrollment {
-  id                String           @id @default(cuid())
-  userId            String
-  classGroupId      String
-  status            EnrollmentStatus @default(PENDING)
-  manualAccessUntil DateTime?
-  joinedAt          DateTime         @default(now())
-  updatedAt         DateTime         @updatedAt
+  id                  String           @id @default(cuid())
+  userId              String
+  classGroupId        String
+  status              EnrollmentStatus @default(PENDING)
+  manualAccessUntil   DateTime?
+  customTuitionAmount Int?
+  customTuitionNote   String?
+  joinedAt            DateTime         @default(now())
+  updatedAt           DateTime         @updatedAt
 
   user       User       @relation(fields: [userId], references: [id], onDelete: Cascade)
   classGroup ClassGroup @relation(fields: [classGroupId], references: [id], onDelete: Cascade)
@@ -422,9 +426,10 @@ model BankAccount {
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt
 
-  tenant          Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  fixedForClasses ClassGroup[]
-  tuitionInvoices TuitionInvoice[]
+  tenant                Tenant                @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  fixedForClasses       ClassGroup[]
+  tuitionInvoices       TuitionInvoice[]
+  tuitionPaymentBatches TuitionPaymentBatch[]
 
   @@index([tenantId])
 }
@@ -446,15 +451,45 @@ model BillingCycle {
   @@index([classGroupId, periodMonth])
 }
 
+model TuitionPaymentBatch {
+  id                String        @id @default(cuid())
+  tenantId          String
+  userId            String
+  transferCode      String        @unique
+  totalAmount       Int
+  status            InvoiceStatus @default(UNPAID)
+  bankAccountId     String?
+  qrPinnedAt        DateTime?
+  pinnedHistoryJson Json?
+  receiptImageKey   String?
+  rejectReason      String?
+  approvedAt        DateTime?
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+
+  tenant      Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user        User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  bankAccount BankAccount?     @relation(fields: [bankAccountId], references: [id], onDelete: SetNull)
+  invoices    TuitionInvoice[]
+
+  @@index([tenantId, userId, status])
+  @@index([tenantId, bankAccountId, status])
+}
+
 model TuitionInvoice {
   id                String        @id @default(cuid())
   tenantId          String
   userId            String
   classGroupId      String
   billingCycleId    String?
+  paymentBatchId    String?
   transferCode      String        @unique
   amount            Int
+  paidAmount        Int           @default(0)
   status            InvoiceStatus @default(UNPAID)
+  isDeferred        Boolean       @default(false)
+  debtDueDate       DateTime?
+  debtNote          String?
   bankAccountId     String?
   qrPinnedAt        DateTime?
   pinnedHistoryJson Json?
@@ -465,14 +500,17 @@ model TuitionInvoice {
   createdAt         DateTime      @default(now())
   updatedAt         DateTime      @updatedAt
 
-  tenant       Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
-  classGroup   ClassGroup    @relation(fields: [classGroupId], references: [id], onDelete: Cascade)
-  billingCycle BillingCycle? @relation(fields: [billingCycleId], references: [id], onDelete: SetNull)
-  bankAccount  BankAccount?  @relation(fields: [bankAccountId], references: [id], onDelete: SetNull)
+  tenant       Tenant               @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user         User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  classGroup   ClassGroup           @relation(fields: [classGroupId], references: [id], onDelete: Cascade)
+  billingCycle BillingCycle?        @relation(fields: [billingCycleId], references: [id], onDelete: SetNull)
+  paymentBatch TuitionPaymentBatch? @relation(fields: [paymentBatchId], references: [id], onDelete: SetNull)
+  bankAccount  BankAccount?         @relation(fields: [bankAccountId], references: [id], onDelete: SetNull)
 
   @@index([tenantId])
   @@index([tenantId, bankAccountId, status])
+  @@index([tenantId, paymentBatchId])
+  @@index([tenantId, isDeferred, status])
   @@index([bankAccountId, status, approvedAt])
   @@index([userId, classGroupId])
 }
