@@ -1017,17 +1017,21 @@ export function TuitionReviewTable({
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-2">
                           {batchSelectableIds.length > 0 && (
-                            <input
-                              type="checkbox"
-                              aria-label={`Chọn gói nộp gộp ${item.monthCount} tháng của ${student.fullName}`}
-                              checked={allChecked}
-                              disabled={busyKey !== null}
+                            <label
                               onClick={(e) => e.stopPropagation()}
-                              onChange={() =>
-                                toggleBatchSelect(batchSelectableIds)
-                              }
-                              className="h-4 w-4 shrink-0 rounded border-[#CBD5E1] accent-[#1D4ED8] disabled:opacity-50"
-                            />
+                              className="-m-2.5 inline-flex min-h-[44px] min-w-[44px] shrink-0 cursor-pointer items-center justify-center sm:m-0 sm:min-h-0 sm:min-w-0"
+                            >
+                              <input
+                                type="checkbox"
+                                aria-label={`Chọn gói nộp gộp ${item.monthCount} tháng của ${student.fullName}`}
+                                checked={allChecked}
+                                disabled={busyKey !== null}
+                                onChange={() =>
+                                  toggleBatchSelect(batchSelectableIds)
+                                }
+                                className="h-4 w-4 shrink-0 cursor-pointer rounded border-[#CBD5E1] accent-[#1D4ED8] disabled:opacity-50"
+                              />
+                            </label>
                           )}
                           <h3 className="truncate text-sm font-semibold text-[#0F172A]">
                             {student.fullName}
@@ -1231,15 +1235,19 @@ export function TuitionReviewTable({
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2">
                         {approvable && (
-                          <input
-                            type="checkbox"
-                            aria-label={`Chọn hóa đơn của ${inv.student.fullName}`}
-                            checked={checked}
-                            disabled={busyKey !== null}
+                          <label
                             onClick={(e) => e.stopPropagation()}
-                            onChange={() => toggleSelect(inv.id)}
-                            className="h-4 w-4 shrink-0 rounded border-[#CBD5E1] accent-[#1D4ED8] disabled:opacity-50"
-                          />
+                            className="-m-2.5 inline-flex min-h-[44px] min-w-[44px] shrink-0 cursor-pointer items-center justify-center sm:m-0 sm:min-h-0 sm:min-w-0"
+                          >
+                            <input
+                              type="checkbox"
+                              aria-label={`Chọn hóa đơn của ${inv.student.fullName}`}
+                              checked={checked}
+                              disabled={busyKey !== null}
+                              onChange={() => toggleSelect(inv.id)}
+                              className="h-4 w-4 shrink-0 cursor-pointer rounded border-[#CBD5E1] accent-[#1D4ED8] disabled:opacity-50"
+                            />
+                          </label>
                         )}
                         <h3 className="truncate text-sm font-semibold text-[#0F172A]">
                           {inv.student.fullName}
@@ -2026,10 +2034,8 @@ export function TuitionReviewTable({
                     <p className="mt-2 text-sm font-medium text-[#0F172A]">
                       Học sinh mới tạo mã QR gộp, chưa tải ảnh minh chứng lên
                     </p>
-                    <p className="mt-1 text-xs text-[#475569]">
-                      Nếu phụ huynh đã chuyển khoản hoặc đóng tiền mặt đủ{" "}
-                      {formatVnd(activeBatch.totalAmount)}, cô có thể bấm duyệt
-                      cả gói bên phải.
+                    <p className="mt-1 max-w-xs text-xs leading-relaxed text-[#475569]">
+                      Khi học sinh gửi ảnh biên lai, nút duyệt cả gói ({formatVnd(activeBatch.totalAmount)}) sẽ mở ở cột bên phải. Nếu thu tiền mặt hoặc miễn giảm riêng, hãy bấm &ldquo;Chi tiết&rdquo; từng tháng.
                     </p>
                   </div>
                 )}
@@ -3040,7 +3046,7 @@ export function TuitionReviewTable({
                         </div>
                       </div>
 
-                      <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-[#1E3A8A]">
+                      <label className="flex min-h-[44px] cursor-pointer items-center gap-2 text-xs font-medium text-[#1E3A8A] sm:min-h-0">
                         <input
                           type="checkbox"
                           checked={applyToFutureMonths}
@@ -3095,7 +3101,7 @@ export function TuitionReviewTable({
 
                   {showDebtBox && !isSettled(activeInvoice.status) && (
                     <div className="space-y-3 rounded-lg border border-[#DDD6FE] bg-[#F5F3FF]/70 p-3">
-                      <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-[#5B21B6]">
+                      <label className="flex min-h-[44px] cursor-pointer items-center gap-2 text-xs font-semibold text-[#5B21B6] sm:min-h-0">
                         <input
                           id="debt-deferred-checkbox"
                           type="checkbox"

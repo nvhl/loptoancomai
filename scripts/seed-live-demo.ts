@@ -227,7 +227,7 @@ function shiftPeriodMonth(periodMonth: string, deltaMonths: number): string {
   return `${nextYear}-${nextMonth}`;
 }
 
-async function enrichLiveDemoWorld(
+export async function enrichLiveDemoWorld(
   prisma: PrismaClient,
   seed: QaSeedResult,
   cleanExtras: boolean
@@ -517,6 +517,17 @@ async function enrichLiveDemoWorld(
   const receiptHs7BatchKey = `tenants/${tenantAId}/receipts/2026/12/demo-receipt-batch-hs7.png`;
 
   if (cleanExtras) {
+    const demoClassGroupIds = [ca1Id, ca2Id];
+    const demoStudentUserIds = [
+      hs1UserId,
+      hs2UserId,
+      seed.tenantA.students.googleStudent.userId,
+      hs4Id,
+      hs5Id,
+      extraUserIds.hs6,
+      hs7Id,
+    ].filter((id) => id.length > 0);
+
     await prisma.examAttempt.deleteMany({
       where: {
         examId: gdptExamId,
@@ -526,6 +537,7 @@ async function enrichLiveDemoWorld(
     await prisma.trialExamSubmission.deleteMany({
       where: {
         tenantId: tenantAId,
+        examId: trialExamId,
         id: { notIn: ["demo-trial-sub-1"] },
       },
     });
@@ -533,11 +545,17 @@ async function enrichLiveDemoWorld(
       where: {
         tenantId: tenantAId,
         id: { notIn: ["demo-lead-1"] },
+        submissions: {
+          none: {
+            examId: { not: trialExamId },
+          },
+        },
       },
     });
     await prisma.tuitionInvoice.deleteMany({
       where: {
         tenantId: tenantAId,
+        classGroupId: { in: demoClassGroupIds },
         id: {
           notIn: [
             "qa-invoice-a-hs1",
@@ -553,7 +571,14 @@ async function enrichLiveDemoWorld(
     await prisma.tuitionPaymentBatch.deleteMany({
       where: {
         tenantId: tenantAId,
+        userId: { in: demoStudentUserIds },
         id: { notIn: ["demo-batch-pending-hs7"] },
+      },
+    });
+    await prisma.billingCycle.deleteMany({
+      where: {
+        classGroupId: { in: demoClassGroupIds },
+        id: { notIn: ["qa-cycle-a-ca1", "demo-cycle-a-ca1-prev"] },
       },
     });
   }

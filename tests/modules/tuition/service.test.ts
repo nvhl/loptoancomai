@@ -1696,4 +1696,232 @@ describe("tuition/service (billing cycles, invoices, VietQR, receipts, approval 
       deleteSpy.mockRestore();
     }
   });
+
+  it("serializes concurrent batch vs single-invoice mutations (ADJUST, PAID_OFFLINE/WAIVED, receipt upload, batch approve), auto-settles partial-paid invoices reduced <= paidAmount, reverses 0đ WAIVED -> UNPAID, and caps reopen reason <= 500 chars", async () => {
+    const tenant = await createTenant("batch-concurrency-hardening");
+    const student = await createStudent(tenant.id, "HS Race Batch");
+
+    const { defaultClassGroup } = await createCourse(db, {
+      tenantId: tenant.id,
+      title: "Toán 12 Concurrency",
+      isPublished: true,
+    });
+    const bank1 = await createBankAccount(db, {
+      tenantId: tenant.id,
+      bankBin: "970436",
+      bankShortName: "VCB",
+      accountNumber: "111222333",
+      accountHolder: "CO MAI VCB",
+      priorityOrder: 1,
+    });
+    const bank2 = await createBankAccount(db, {
+      tenantId: tenant.id,
+      bankBin: "970422",
+      bankShortName: "MB",
+      accountNumber: "444555666",
+      accountHolder: "CO MAI MB",
+      priorityOrder: 2,
+    });
+    await updateClassGroup(db, {
+      tenantId: tenant.id,
+      classGroupId: defaultClassGroup.id,
+      billingMode: BillingMode.MONTHLY,
+      tuitionAmount: 600_000,
+      bankRoutingMode: BankRoutingMode.ROTATE_BY_CAP,
+    });
+    await db.enrollment.create({
+      data: {
+        userId: student.id,
+        classGroupId: defaultClassGroup.id,
+        status: EnrollmentStatus.ACTIVE,
+      },
+    });
+
+    const c1 = await createBillingCycleAndInvoices(db, {
+      tenantId: tenant.id,
+      classGroupId: defaultClassGroup.id,
+      title: "Tháng 09/2026",
+      amount: 600_000,
+      dueDate: new Date("2026-09-10T16:59:59Z"),
+      periodMonth: "2026-09",
+    });
+    const c2 = await createBillingCycleAndInvoices(db, {
+      tenantId: tenant.id,
+      classGroupId: defaultClassGroup.id,
+      title: "Tháng 10/2026",
+      amount: 600_000,
+      dueDate: new Date("2026-10-10T16:59:59Z"),
+      periodMonth: "2026-10",
+    });
+    const c3 = await createBillingCycleAndInvoices(db, {
+      tenantId: tenant.id,
+      classGroupId: defaultClassGroup.id,
+      title: "Tháng 11/2026",
+      amount: 600_000,
+      dueDate: new Date("2026-11-10T16:59:59Z"),
+      periodMonth: "2026-11",
+    });
+    const inv1 = c1.invoices[0]!;
+    const inv2 = c2.invoices[0]!;
+    const inv3 = c3.invoices[0]!;
+
+    // 1. Partial-paid deferred invoice (600k, paid 400k -> remaining 200k) reduced via ADJUST to 400k (or 350k)
+    // MUST auto-settle to PAID_OFFLINE with remainingAmount = 0, clear isDeferred, unlock paywall, and NOT stay in DEBT!
+    await deferOrRecordPartialTuitionInvoice(db, {
+      tenantId: tenant.id,
+      invoiceId: inv3.id,
+      isDeferred: true,
+      debtDueDate: new Date("2026-11-25T16:59:59Z"),
+      paidAmount: 400_000,
+    });
+    const settledByAdjust = await adjustTuitionInvoice(db, {
+      tenantId: tenant.id,
+      invoiceId: inv3.id,
+      amount: 350_000,
+      adjustmentNote: "Nghỉ phép nửa tháng, tiền đóng trước đã đủ",
+    });
+    expect(settledByAdjust.status).toBe(InvoiceStatus.PAID_OFFLINE);
+    expect(settledByAdjust.paidAmount).toBe(350_000);
+    expect(settledByAdjust.remainingAmount).toBe(0);
+    expect(settledByAdjust.isDeferred).toBe(false);
+    expect(settledByAdjust.debtDueDate).toBeNull();
+
+    const debtAfterAutoSettle = await listTeacherTuitionInvoices(db, {
+      tenantId: tenant.id,
+      status: "DEBT",
+      billingCycleId: c3.billingCycle.id,
+    });
+    expect(debtAfterAutoSettle.invoices).toHaveLength(0);
+
+    // 2. Adjusting an invoice to 0đ (WAIVED) then raising it back to 500,000đ MUST transition back to UNPAID!
+    await reopenTuitionInvoice(db, {
+      tenantId: tenant.id,
+      invoiceId: inv3.id,
+      reason: "Kiểm tra miễn rồi thu lại",
+    });
+    await deferOrRecordPartialTuitionInvoice(db, {
+      tenantId: tenant.id,
+      invoiceId: inv3.id,
+      isDeferred: true,
+      debtDueDate: new Date("2026-12-01T16:59:59Z"),
+      paidAmount: 0,
+    });
+    const waivedZero = await adjustTuitionInvoice(db, {
+      tenantId: tenant.id,
+      invoiceId: inv3.id,
+      amount: 0,
+    });
+    expect(waivedZero.status).toBe(InvoiceStatus.WAIVED);
+    expect(waivedZero.isDeferred).toBe(false);
+    expect(waivedZero.debtDueDate).toBeNull();
+
+    const unwaived = await adjustTuitionInvoice(db, {
+      tenantId: tenant.id,
+      invoiceId: inv3.id,
+      amount: 500_000,
+    });
+    expect(unwaived.status).toBe(InvoiceStatus.UNPAID);
+    expect(unwaived.amount).toBe(500_000);
+    expect(unwaived.paidAmount).toBe(0);
+    expect(unwaived.remainingAmount).toBe(500_000);
+    expect(unwaived.approvedAt).toBeNull();
+
+    // 3. Reopen reason with 490 chars must reject cleanly with 400 (not write >500-char rejectReason)
+    await settleTuitionInvoiceManually(db, {
+      tenantId: tenant.id,
+      invoiceId: inv3.id,
+      status: InvoiceStatus.PAID_OFFLINE,
+    });
+    await expect(
+      reopenTuitionInvoice(db, {
+        tenantId: tenant.id,
+        invoiceId: inv3.id,
+        reason: "r".repeat(490),
+      })
+    ).rejects.toMatchObject({ code: "REOPEN_REASON_REQUIRED", status: 400 });
+
+    // Double manual settlement on an already settled invoice rejects with 409 INVOICE_STATUS_CONFLICT
+    await expect(
+      settleTuitionInvoiceManually(db, {
+        tenantId: tenant.id,
+        invoiceId: inv3.id,
+        status: InvoiceStatus.WAIVED,
+      })
+    ).rejects.toMatchObject({ code: "INVOICE_STATUS_CONFLICT", status: 409 });
+
+    // 4. Concurrent submitStudentPaymentBatchReceipt with DIFFERENT R2 keys -> exactly 1 succeeds, 1 rejects with 400/409, batch & invoices carry identical receiptImageKey!
+    await db.tuitionInvoice.update({
+      where: { id: inv1.id },
+      data: { bankAccountId: bank1.id, qrPinnedAt: new Date() },
+    });
+    const batchQr = await createOrGetStudentPaymentBatchQr(db, {
+      tenantId: tenant.id,
+      userId: student.id,
+      invoiceIds: [inv1.id, inv2.id],
+    });
+    // Force batch onto bank2 to also verify approveTuitionPaymentBatch syncs bank2 over stale bank1 on inv1
+    await db.tuitionPaymentBatch.update({
+      where: { id: batchQr.batch.id },
+      data: { bankAccountId: bank2.id },
+    });
+
+    const keyA = `tenants/${tenant.id}/receipts/2026/12/race-batch-key-a.webp`;
+    const keyB = `tenants/${tenant.id}/receipts/2026/12/race-batch-key-b.webp`;
+    const uploadRace = await Promise.allSettled([
+      submitStudentPaymentBatchReceipt(db, {
+        tenantId: tenant.id,
+        userId: student.id,
+        batchId: batchQr.batch.id,
+        receiptImageKey: keyA,
+      }),
+      submitStudentPaymentBatchReceipt(db, {
+        tenantId: tenant.id,
+        userId: student.id,
+        batchId: batchQr.batch.id,
+        receiptImageKey: keyB,
+      }),
+    ]);
+    expect(uploadRace.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    expect(uploadRace.filter((r) => r.status === "rejected")).toHaveLength(1);
+
+    const batchAfterUploadRace = await db.tuitionPaymentBatch.findUniqueOrThrow({
+      where: { id: batchQr.batch.id },
+      include: { invoices: true },
+    });
+    expect(batchAfterUploadRace.status).toBe(InvoiceStatus.PENDING_REVIEW);
+    for (const member of batchAfterUploadRace.invoices) {
+      expect(member.receiptImageKey).toBe(batchAfterUploadRace.receiptImageKey);
+    }
+
+    // 5. Concurrent adjustTuitionInvoice (lowering inv1 from 600k -> 400k) vs approveTuitionPaymentBatch:
+    // MUST NEVER crash with PostgreSQL 23514 paidAmount > amount check violation, and approved inv1 MUST have paidAmount === amount === 400k (or 600k -> 400k synced) and bankAccountId === bank2.id!
+    const [adjustRaceRes, approveRaceRes] = await Promise.all([
+      adjustTuitionInvoice(db, {
+        tenantId: tenant.id,
+        invoiceId: inv1.id,
+        amount: 400_000,
+      }),
+      approveTuitionPaymentBatch(db, {
+        tenantId: tenant.id,
+        batchId: batchQr.batch.id,
+      }),
+    ]);
+    expect(adjustRaceRes.amount).toBe(400_000);
+    expect(approveRaceRes.approvedCount).toBe(2);
+
+    const [inv1Final, inv2Final, batchFinal] = await Promise.all([
+      db.tuitionInvoice.findUniqueOrThrow({ where: { id: inv1.id } }),
+      db.tuitionInvoice.findUniqueOrThrow({ where: { id: inv2.id } }),
+      db.tuitionPaymentBatch.findUniqueOrThrow({ where: { id: batchQr.batch.id } }),
+    ]);
+    expect(inv1Final.status).toBe(InvoiceStatus.APPROVED);
+    expect(inv1Final.amount).toBe(400_000);
+    expect(inv1Final.paidAmount).toBe(400_000);
+    expect(inv1Final.bankAccountId).toBe(bank2.id);
+    expect(inv2Final.status).toBe(InvoiceStatus.APPROVED);
+    expect(inv2Final.paidAmount).toBe(600_000);
+    expect(inv2Final.bankAccountId).toBe(bank2.id);
+    expect(batchFinal.status).toBe(InvoiceStatus.APPROVED);
+    expect(batchFinal.totalAmount).toBe(1_000_000);
+  });
 });

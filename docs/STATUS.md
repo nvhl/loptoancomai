@@ -1,7 +1,7 @@
 # Project Status (`WebDayHoc`)
 
 - **Current Phase:** Toàn bộ Phase 1–6.5, gói **Prod Cleanup, Security/R2 Hardening & Rebrand (`WebDayHoc` / `wdh`)**, **Phase 7 (QA Suite 6 Tầng, Tối ưu Hiệu năng 500 VU & GitHub Actions CI)**, **Gói Nâng cấp Toàn diện UX & Logic Nghiệp vụ (`0007`)** và **Gói Nâng cấp Học phí Linh hoạt, Ghi nợ & Gộp nhiều tháng VietQR (`0008_tuition_custom_amount_debt_and_bundles`)** đã hoàn tất và tích hợp trên `main`
-- **Status:** Đạt toàn bộ Final Quality Gate (`60/60` Vitest files, `494/494` tests pass; Playwright E2E/Security/UI/A11y/Web Vitals pass trên `desktop-chrome`, `mobile-iphone` `375px`, `zalo-webview`; `5/5` 500-VU PostgreSQL 16 load SLAs pass; `tsc` 0 errors; `next build --turbopack` exited 0 với `33/33` static pages) — chi tiết tại [docs/QA_REPORT.md](./QA_REPORT.md)
+- **Status:** Đạt toàn bộ Final Quality Gate (`61/61` Vitest files, `496/496` tests pass; Playwright E2E/Security/UI/A11y/Web Vitals pass trên `desktop-chrome`, `mobile-iphone` `375px`, `zalo-webview`; `5/5` 500-VU PostgreSQL 16 load SLAs pass; `tsc` 0 errors; `next build --turbopack` exited 0 với `33/33` static pages) — chi tiết tại [docs/QA_REPORT.md](./QA_REPORT.md)
 - **Last Updated:** 2026-12-07
 
 ## Lộ trình Tổng quan
@@ -22,11 +22,11 @@
 
 ## Kết quả Kiểm thử hiện tại (Final Quality Gate — Post Migration `0008`)
 - `npx tsc --noEmit`: **0 errors** (kèm 0 code `any`, `@ts-ignore`, `@ts-expect-error` trên `src/`, `tests/`, `e2e/`, `scripts/`)
-- `npm test`: **60/60 test files, 494/494 tests passed** (gồm `tests/security/*` 2/2 files trên PGlite + R2 mock)
+- `npm test`: **61/61 test files, 496/496 tests passed** (gồm `tests/security/*` 2/2 files trên PGlite + R2 mock)
 - `npm run build`: **`next build --turbopack` exited 0** (`.next/standalone` generated; `33/33` static pages; `First Load JS shared by all: 136 kB`; `Middleware: 41.1 kB`)
 - `npm run qa:e2e`: **120 passed, 54 skipped (27 desktop-only specs × 2 mobile/Zalo projects), 0 failed** trên `desktop-chrome` (`64/0/0`), `mobile-iphone` (`28/27/0`), `zalo-webview` (`28/27/0`) — 0 Axe WCAG 2.2 AA violations, `CLS=0`, `LCP <= 288ms`
 - `npm run qa:load`: **5/5 SLAs PASSED** trên `embedded-postgres@16.16` + 4-worker `docker/cluster.mjs` (500 concurrent starts `p95=20.99ms`, 500 draft syncs + 25 admin reads combined `p95=15.5ms`, 500 4-part submits `p95=25ms` / `0` deadlocks, 100 VietQR `ROTATE_BY_CAP` split `30/70` chính xác, ma trận `15,000` cells `p95=321.01ms` + Excel `685.1ms`, RSS delta `+50.75 MB`)
-- `npm run qa:docker`: **`NATIVE PG16 DR PASSED (Docker daemon unavailable on host)`** (`24/24` bảng khớp `COUNT(*)` sau dump/restore + UTC timestamp parity)
+- `npm run qa:docker`: **`NATIVE PG16 DR PASSED (Docker daemon unavailable on host)`** (`25/25` bảng khớp `COUNT(*)` sau dump/restore + UTC timestamp parity)
 - `npm run qa:smoke:r2`: **`SKIPPED (live R2 credentials not configured)`** (chờ chạy lại trên VPS/CI có bucket Cloudflare R2 thật)
 - **Báo cáo chi tiết & nhật ký Fix-on-Discovery:** [docs/QA_REPORT.md](./QA_REPORT.md)
 

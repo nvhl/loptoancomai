@@ -554,5 +554,26 @@ describe("tuition/bank-routing (BankAccount CRUD, ROTATE_BY_CAP, 72h pinning, te
     // Load on bank2 tracks remainingAmount (300,000), NOT full amount (800,000)
     const loadsAfterPartial = await getMonthlyBankLoads(db, tenant.id, now);
     expect(loadsAfterPartial.get(bank2.id)?.activePinnedUnpaidAmount).toBe(300_000);
+
+    // If student1 abandons the UNPAID 1,000,000 batch and instead opens single-invoice QR for inv1 (500,000):
+    // pinBankAccountForInvoice MUST detach/clean the stale UNPAID batch so bank1 is NOT blocked at 1,000,000/1,000,000!
+    await db.tuitionInvoice.update({
+      where: { id: inv1.id },
+      data: { bankAccountId: null, qrPinnedAt: null },
+    });
+    const singlePinAfterAbandonedBatch = await pinBankAccountForInvoice(db, {
+      tenantId: tenant.id,
+      invoiceId: inv1.id,
+      now,
+    });
+    expect(singlePinAfterAbandonedBatch.bankAccount.id).toBe(bank1.id);
+
+    const staleBatchAfterSinglePin = await db.tuitionPaymentBatch.findUnique({
+      where: { id: batch.id },
+    });
+    expect(staleBatchAfterSinglePin).toBeNull();
+
+    const loadsAfterSwitchToSingle = await getMonthlyBankLoads(db, tenant.id, now);
+    expect(loadsAfterSwitchToSingle.get(bank1.id)?.activePinnedUnpaidAmount).toBe(500_000);
   });
 });
