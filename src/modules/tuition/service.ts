@@ -542,6 +542,16 @@ async function generateUniqueBatchTransferCode(
   );
 }
 
+async function acquireSortedTuitionLocks(
+  tx: Prisma.TransactionClient,
+  lockKeys: string[]
+): Promise<void> {
+  const sorted = Array.from(new Set(lockKeys)).sort();
+  for (const key of sorted) {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${key})::bigint)`;
+  }
+}
+
 async function isReceiptKeyReferencedInTenant(
   client: TuitionDbClient,
   tenantId: string,
@@ -1085,6 +1095,21 @@ export async function updateBillingCycle(
       });
       const customUserIds = customEnrollments.map((e) => e.userId);
 
+      const candidateSyncUsers = await tx.tuitionInvoice.findMany({
+        where: {
+          tenantId,
+          billingCycleId: existing.id,
+          status: InvoiceStatus.UNPAID,
+        },
+        select: { userId: true },
+      });
+      if (candidateSyncUsers.length > 0) {
+        await acquireSortedTuitionLocks(
+          tx,
+          candidateSyncUsers.map((u) => `tuition-user:${tenantId}:${u.userId}`)
+        );
+      }
+
       const syncableInvoices = await tx.tuitionInvoice.findMany({
         where: {
           tenantId,
@@ -1118,7 +1143,10 @@ export async function updateBillingCycle(
             tenantId,
             id: { in: syncableInvoices.map((i) => i.id) },
             status: InvoiceStatus.UNPAID,
+            adjustmentNote: null,
+            receiptImageKey: null,
             paidAmount: 0,
+            isDeferred: false,
           },
           data: {
             amount: input.amount,
@@ -1766,7 +1794,10 @@ export async function submitTuitionReceipt(
   const lockKey = `tuition-receipt:${tenantId}:${safeKey}`;
 
   const result = await database.$transaction(async (tx) => {
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey})::bigint)`;
+    await acquireSortedTuitionLocks(tx, [
+      `tuition-user:${tenantId}:${student.id}`,
+      lockKey,
+    ]);
 
     const invoice = await tx.tuitionInvoice.findFirst({
       where: { id: invoiceId, tenantId },
@@ -2329,6 +2360,25 @@ export async function approveTuitionInvoices(
   }
 
   return database.$transaction(async (tx) => {
+    const candidateUsers = await tx.tuitionInvoice.findMany({
+      where: {
+        tenantId,
+        id: { in: uniqueIds },
+      },
+      select: { userId: true },
+    });
+
+    if (candidateUsers.length === 0) {
+      throw new TuitionNotFoundError(
+        "Không tìm thấy hóa đơn học phí trong không gian của bạn."
+      );
+    }
+
+    await acquireSortedTuitionLocks(
+      tx,
+      candidateUsers.map((u) => `tuition-user:${tenantId}:${u.userId}`)
+    );
+
     const invoices = await tx.tuitionInvoice.findMany({
       where: {
         tenantId,
@@ -2503,7 +2553,20 @@ export async function rejectTuitionInvoice(
   }
 
   const updated = await database.$transaction(async (tx) => {
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`tuition-invoice:${tenantId}:${invoiceId}`})::bigint)`;
+    const target = await tx.tuitionInvoice.findFirst({
+      where: { id: invoiceId, tenantId },
+      select: { userId: true },
+    });
+    if (!target) {
+      throw new TuitionNotFoundError(
+        "Không tìm thấy hóa đơn học phí trong không gian của bạn."
+      );
+    }
+
+    await acquireSortedTuitionLocks(tx, [
+      `tuition-user:${tenantId}:${target.userId}`,
+      `tuition-invoice:${tenantId}:${invoiceId}`,
+    ]);
 
     const existing = await tx.tuitionInvoice.findFirst({
       where: { id: invoiceId, tenantId },
@@ -2596,11 +2659,27 @@ export async function settleTuitionInvoiceManually(
   }
 
   const updated = await database.$transaction(async (tx) => {
+    const target = await tx.tuitionInvoice.findFirst({
+      where: { id: invoiceId, tenantId },
+      select: { userId: true },
+    });
+    if (!target) {
+      throw new TuitionNotFoundError(
+        "Không tìm thấy hóa đơn học phí trong không gian của bạn."
+      );
+    }
+
+    await acquireSortedTuitionLocks(tx, [
+      `tuition-user:${tenantId}:${target.userId}`,
+      `tuition-invoice:${tenantId}:${invoiceId}`,
+    ]);
+
     const existing = await tx.tuitionInvoice.findFirst({
       where: { id: invoiceId, tenantId },
       select: {
         id: true,
         amount: true,
+        status: true,
         billingCycleId: true,
         paymentBatchId: true,
       },
@@ -2608,6 +2687,13 @@ export async function settleTuitionInvoiceManually(
     if (!existing) {
       throw new TuitionNotFoundError(
         "Không tìm thấy hóa đơn học phí trong không gian của bạn."
+      );
+    }
+    if (SETTLED_INVOICE_STATUSES.has(existing.status)) {
+      throw new TuitionValidationError(
+        "Hóa đơn này đã được xác nhận thanh toán trước đó. Hãy mở lại trạng thái trước nếu cần.",
+        "INVOICE_STATUS_CONFLICT",
+        409
       );
     }
     if (existing.billingCycleId) {
@@ -2629,7 +2715,11 @@ export async function settleTuitionInvoiceManually(
     );
 
     const [row] = await tx.tuitionInvoice.updateManyAndReturn({
-      where: { id: invoiceId, tenantId },
+      where: {
+        id: invoiceId,
+        tenantId,
+        status: { notIn: Array.from(SETTLED_INVOICE_STATUSES) },
+      },
       data: {
         status: input.status,
         paidAmount:
@@ -2654,8 +2744,10 @@ export async function settleTuitionInvoiceManually(
     });
 
     if (!row) {
-      throw new TuitionNotFoundError(
-        "Không tìm thấy hóa đơn học phí trong không gian của bạn."
+      throw new TuitionValidationError(
+        "Trạng thái hóa đơn đã thay đổi, vui lòng tải lại.",
+        "INVOICE_STATUS_CONFLICT",
+        409
       );
     }
 
@@ -2700,16 +2792,30 @@ export async function reopenTuitionInvoice(
     "Không tìm thấy hóa đơn học phí trong không gian của bạn."
   );
 
+  const REOPEN_REASON_PREFIX = "[Điều chỉnh bởi giáo viên] ";
   const reason = typeof input.reason === "string" ? input.reason.trim() : "";
-  if (reason.length < 2 || reason.length > 500) {
+  if (reason.length < 2 || REOPEN_REASON_PREFIX.length + reason.length > 500) {
     throw new TuitionValidationError(
-      "Vui lòng nhập lý do điều chỉnh lại trạng thái hóa đơn (2–500 ký tự).",
+      "Vui lòng nhập lý do điều chỉnh lại trạng thái hóa đơn (2–470 ký tự).",
       "REOPEN_REASON_REQUIRED"
     );
   }
 
   const updated = await database.$transaction(async (tx) => {
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`tuition-invoice:${tenantId}:${invoiceId}`})::bigint)`;
+    const target = await tx.tuitionInvoice.findFirst({
+      where: { id: invoiceId, tenantId },
+      select: { userId: true },
+    });
+    if (!target) {
+      throw new TuitionNotFoundError(
+        "Không tìm thấy hóa đơn học phí trong không gian của bạn."
+      );
+    }
+
+    await acquireSortedTuitionLocks(tx, [
+      `tuition-user:${tenantId}:${target.userId}`,
+      `tuition-invoice:${tenantId}:${invoiceId}`,
+    ]);
 
     const existing = await tx.tuitionInvoice.findFirst({
       where: { id: invoiceId, tenantId },
@@ -2831,7 +2937,20 @@ export async function adjustTuitionInvoice(
   }
 
   const updated = await database.$transaction(async (tx) => {
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`tuition-invoice:${tenantId}:${invoiceId}`})::bigint)`;
+    const target = await tx.tuitionInvoice.findFirst({
+      where: { id: invoiceId, tenantId },
+      select: { userId: true },
+    });
+    if (!target) {
+      throw new TuitionNotFoundError(
+        "Không tìm thấy hóa đơn học phí trong không gian của bạn."
+      );
+    }
+
+    await acquireSortedTuitionLocks(tx, [
+      `tuition-user:${tenantId}:${target.userId}`,
+      `tuition-invoice:${tenantId}:${invoiceId}`,
+    ]);
 
     const existing = await tx.tuitionInvoice.findFirst({
       where: { id: invoiceId, tenantId },
@@ -2854,40 +2973,61 @@ export async function adjustTuitionInvoice(
       );
     }
 
+    const now = new Date();
     const amountChanged = existing.amount !== amount;
     const isUnsettled = !SETTLED_INVOICE_STATUSES.has(existing.status);
-    const shouldResetQrPin =
+
+    // Compute updated paidAmount, status & batch/pin cleanup cleanly across all transitions
+    let nextPaidAmount = existing.paidAmount;
+    let nextStatus = existing.status;
+    let nextApprovedAt: Date | null | undefined = undefined;
+    let clearDebtAndBatch = false;
+    let shouldResetQrPin =
       (existing.status === InvoiceStatus.UNPAID ||
         existing.status === InvoiceStatus.REJECTED) &&
       amountChanged;
 
-    if (shouldResetQrPin && existing.paymentBatchId) {
+    if (amount === 0) {
+      nextPaidAmount = 0;
+      if (isUnsettled) {
+        nextStatus = InvoiceStatus.WAIVED;
+        nextApprovedAt = now;
+        clearDebtAndBatch = true;
+      } else {
+        nextStatus = InvoiceStatus.WAIVED;
+      }
+    } else if (
+      existing.status === InvoiceStatus.WAIVED &&
+      existing.amount === 0
+    ) {
+      // Re-charging an invoice previously auto-waived at 0 đ
+      nextPaidAmount = 0;
+      nextStatus = InvoiceStatus.UNPAID;
+      nextApprovedAt = null;
+      shouldResetQrPin = true;
+    } else if (
+      existing.status === InvoiceStatus.APPROVED ||
+      existing.status === InvoiceStatus.PAID_OFFLINE
+    ) {
+      nextPaidAmount = amount;
+    } else if (isUnsettled && existing.paidAmount >= amount) {
+      // Recorded partial payment now covers 100% of the newly reduced tuition amount
+      nextPaidAmount = amount;
+      nextStatus =
+        existing.status === InvoiceStatus.PENDING_REVIEW
+          ? InvoiceStatus.APPROVED
+          : InvoiceStatus.PAID_OFFLINE;
+      nextApprovedAt = now;
+      clearDebtAndBatch = true;
+    }
+
+    if ((shouldResetQrPin || clearDebtAndBatch) && existing.paymentBatchId) {
       await detachInvoiceFromUnpaidBatch(
         tx,
         tenantId,
         existing.id,
         existing.paymentBatchId
       );
-    }
-
-    // Compute updated paidAmount & status cleanly
-    let nextPaidAmount = existing.paidAmount;
-    let nextStatus = existing.status;
-    let nextApprovedAt: Date | null | undefined = undefined;
-
-    if (amount === 0) {
-      nextPaidAmount = 0;
-      if (isUnsettled) {
-        nextStatus = InvoiceStatus.WAIVED;
-        nextApprovedAt = new Date();
-      }
-    } else if (
-      existing.status === InvoiceStatus.APPROVED ||
-      existing.status === InvoiceStatus.PAID_OFFLINE
-    ) {
-      nextPaidAmount = amount;
-    } else if (existing.paidAmount > amount) {
-      nextPaidAmount = amount;
     }
 
     const [row] = await tx.tuitionInvoice.updateManyAndReturn({
@@ -2901,6 +3041,14 @@ export async function adjustTuitionInvoice(
         status: nextStatus,
         ...(nextApprovedAt !== undefined ? { approvedAt: nextApprovedAt } : {}),
         ...(input.adjustmentNote !== undefined ? { adjustmentNote } : {}),
+        ...(clearDebtAndBatch
+          ? {
+              isDeferred: false,
+              debtDueDate: null,
+              rejectReason: null,
+              paymentBatchId: null,
+            }
+          : {}),
         ...(shouldResetQrPin
           ? { bankAccountId: null, qrPinnedAt: null, paymentBatchId: null }
           : {}),
@@ -2930,8 +3078,8 @@ export async function adjustTuitionInvoice(
       );
     }
 
-    if (!shouldResetQrPin && existing.paymentBatchId) {
-      await reconcilePaymentBatchState(tx, tenantId, existing.paymentBatchId);
+    if (existing.paymentBatchId) {
+      await reconcilePaymentBatchState(tx, tenantId, existing.paymentBatchId, now);
     }
 
     if (input.applyToFutureMonths === true) {
@@ -3013,7 +3161,20 @@ export async function deferOrRecordPartialTuitionInvoice(
   }
 
   const updated = await database.$transaction(async (tx) => {
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`tuition-invoice:${tenantId}:${invoiceId}`})::bigint)`;
+    const target = await tx.tuitionInvoice.findFirst({
+      where: { id: invoiceId, tenantId },
+      select: { userId: true },
+    });
+    if (!target) {
+      throw new TuitionNotFoundError(
+        "Không tìm thấy hóa đơn học phí trong không gian của bạn."
+      );
+    }
+
+    await acquireSortedTuitionLocks(tx, [
+      `tuition-user:${tenantId}:${target.userId}`,
+      `tuition-invoice:${tenantId}:${invoiceId}`,
+    ]);
 
     const existing = await tx.tuitionInvoice.findFirst({
       where: { id: invoiceId, tenantId },
@@ -3183,7 +3344,10 @@ export async function createOrGetStudentPaymentBatchQr(
   const batchLockKey = `tuition-batch:${tenantId}:${student.id}`;
 
   const prepared = await database.$transaction(async (tx) => {
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${batchLockKey})::bigint)`;
+    await acquireSortedTuitionLocks(tx, [
+      `tuition-user:${tenantId}:${student.id}`,
+      batchLockKey,
+    ]);
 
     const invoices = await tx.tuitionInvoice.findMany({
       where: {
@@ -3409,7 +3573,10 @@ export async function submitStudentPaymentBatchReceipt(
   const lockKey = `tuition-receipt:${tenantId}:${safeKey}`;
 
   const txResult = await database.$transaction(async (tx) => {
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey})::bigint)`;
+    await acquireSortedTuitionLocks(tx, [
+      `tuition-user:${tenantId}:${student.id}`,
+      lockKey,
+    ]);
 
     const batch = await tx.tuitionPaymentBatch.findFirst({
       where: { id: batchId, tenantId },
@@ -3522,14 +3689,26 @@ export async function submitStudentPaymentBatchReceipt(
       );
     }
 
-    await tx.tuitionPaymentBatch.updateMany({
-      where: { id: batch.id, tenantId, userId: student.id },
+    const batchUpdated = await tx.tuitionPaymentBatch.updateMany({
+      where: {
+        id: batch.id,
+        tenantId,
+        userId: student.id,
+        status: { in: [InvoiceStatus.UNPAID, InvoiceStatus.REJECTED] },
+      },
       data: {
         status: InvoiceStatus.PENDING_REVIEW,
         receiptImageKey: safeKey,
         rejectReason: null,
       },
     });
+    if (batchUpdated.count === 0) {
+      throw new TuitionValidationError(
+        "Trạng thái gói nộp gộp đã thay đổi, vui lòng tải lại trang.",
+        "INVOICE_STATUS_CONFLICT",
+        409
+      );
+    }
 
     await tx.tuitionInvoice.updateMany({
       where: {
@@ -3606,7 +3785,20 @@ export async function approveTuitionPaymentBatch(
   const now = input.now ?? new Date();
 
   return database.$transaction(async (tx) => {
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`tuition-batch-admin:${tenantId}:${batchId}`})::bigint)`;
+    const targetBatch = await tx.tuitionPaymentBatch.findFirst({
+      where: { id: batchId, tenantId },
+      select: { userId: true },
+    });
+    if (!targetBatch) {
+      throw new TuitionNotFoundError(
+        "Không tìm thấy gói nộp gộp trong không gian của bạn."
+      );
+    }
+
+    await acquireSortedTuitionLocks(tx, [
+      `tuition-user:${tenantId}:${targetBatch.userId}`,
+      `tuition-batch-admin:${tenantId}:${batchId}`,
+    ]);
 
     const batch = await tx.tuitionPaymentBatch.findFirst({
       where: { id: batchId, tenantId },
@@ -3679,9 +3871,7 @@ export async function approveTuitionPaymentBatch(
           debtDueDate: null,
           approvedAt: now,
           rejectReason: null,
-          ...(inv.bankAccountId === null && batch.bankAccountId
-            ? { bankAccountId: batch.bankAccountId }
-            : {}),
+          ...(batch.bankAccountId ? { bankAccountId: batch.bankAccountId } : {}),
         },
       });
       if (res.count > 0) approvedIds.push(inv.id);
@@ -3695,14 +3885,7 @@ export async function approveTuitionPaymentBatch(
       );
     }
 
-    await tx.tuitionPaymentBatch.updateMany({
-      where: { id: batch.id, tenantId },
-      data: {
-        status: InvoiceStatus.APPROVED,
-        approvedAt: now,
-        rejectReason: null,
-      },
-    });
+    await reconcilePaymentBatchState(tx, tenantId, batch.id, now);
 
     return {
       batchId: batch.id,
@@ -3739,7 +3922,20 @@ export async function rejectTuitionPaymentBatch(
   }
 
   return database.$transaction(async (tx) => {
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`tuition-batch-admin:${tenantId}:${batchId}`})::bigint)`;
+    const targetBatch = await tx.tuitionPaymentBatch.findFirst({
+      where: { id: batchId, tenantId },
+      select: { userId: true },
+    });
+    if (!targetBatch) {
+      throw new TuitionNotFoundError(
+        "Không tìm thấy gói nộp gộp trong không gian của bạn."
+      );
+    }
+
+    await acquireSortedTuitionLocks(tx, [
+      `tuition-user:${tenantId}:${targetBatch.userId}`,
+      `tuition-batch-admin:${tenantId}:${batchId}`,
+    ]);
 
     const batch = await tx.tuitionPaymentBatch.findFirst({
       where: { id: batchId, tenantId },

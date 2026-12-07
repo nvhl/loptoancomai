@@ -29,7 +29,16 @@ const updateEnrollmentSchema = z.object({
   enrollmentId: z.string().trim().min(1, "Thiếu mã ghi danh."),
   status: enrollmentStatusSchema.optional(),
   parentPhone: z.string().max(20).nullable().optional(),
-  customTuitionAmount: z.number().int().min(0).max(100_000_000).nullable().optional(),
+  customTuitionAmount: z
+    .number()
+    .int()
+    .min(0)
+    .max(100_000_000)
+    .refine((v) => v === 0 || v >= 1000, {
+      message: "Mức học phí riêng phải là 0 đ hoặc từ 1.000 đ đến 100.000.000 đ.",
+    })
+    .nullable()
+    .optional(),
   customTuitionNote: z.string().max(300).nullable().optional(),
 });
 
@@ -100,7 +109,11 @@ export async function PATCH(
         classGroupId,
         classGroup: { tenantId: auth.tenant.id },
       },
-      select: { id: true },
+      select: {
+        id: true,
+        customTuitionAmount: true,
+        customTuitionNote: true,
+      },
     });
     if (!target) {
       throw new CourseNotFoundError(
@@ -117,13 +130,22 @@ export async function PATCH(
         parentPhone: body.parentPhone,
       });
     }
-    if (body.customTuitionAmount !== undefined) {
+    if (
+      body.customTuitionAmount !== undefined ||
+      body.customTuitionNote !== undefined
+    ) {
       enrollment = await updateEnrollmentCustomTuition(db, {
         tenantId: auth.tenant.id,
         classGroupId,
         enrollmentId: target.id,
-        customTuitionAmount: body.customTuitionAmount,
-        customTuitionNote: body.customTuitionNote,
+        customTuitionAmount:
+          body.customTuitionAmount !== undefined
+            ? body.customTuitionAmount
+            : target.customTuitionAmount,
+        customTuitionNote:
+          body.customTuitionNote !== undefined
+            ? body.customTuitionNote
+            : target.customTuitionNote,
       });
     }
     if (body.status !== undefined) {

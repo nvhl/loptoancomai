@@ -948,6 +948,7 @@ export async function pinBankAccountForInvoice(
         amount: true,
         paidAmount: true,
         status: true,
+        paymentBatchId: true,
         bankAccountId: true,
         qrPinnedAt: true,
         pinnedHistoryJson: true,
@@ -975,6 +976,25 @@ export async function pinBankAccountForInvoice(
         "Hóa đơn này đã được xác nhận hoàn tất thanh toán.",
         "INVOICE_ALREADY_SETTLED"
       );
+    }
+
+    // If student previously generated an UNPAID multi-month bundle QR containing this invoice
+    // and is now switching back to single-invoice payment, detach and remove the unsubmitted
+    // bundle so its <72h batch pin does not double-count against monthlyTargetCap.
+    if (invoice.paymentBatchId && invoice.status !== InvoiceStatus.PENDING_REVIEW) {
+      const linkedBatch = await tx.tuitionPaymentBatch.findFirst({
+        where: { id: invoice.paymentBatchId, tenantId },
+        select: { id: true, status: true },
+      });
+      if (linkedBatch && linkedBatch.status === InvoiceStatus.UNPAID) {
+        await tx.tuitionInvoice.updateMany({
+          where: { tenantId, paymentBatchId: linkedBatch.id },
+          data: { paymentBatchId: null },
+        });
+        await tx.tuitionPaymentBatch.deleteMany({
+          where: { id: linkedBatch.id, tenantId },
+        });
+      }
     }
 
     const existingHistory = normalizePinnedHistoryFromDb(

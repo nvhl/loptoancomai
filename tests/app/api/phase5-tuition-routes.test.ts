@@ -30,6 +30,7 @@ import {
   GET as adminBillingCyclesGet,
   POST as adminBillingCyclesPost,
 } from "@/app/api/admin/class-groups/[classGroupId]/billing-cycles/route";
+import { PATCH as adminClassEnrollmentsPatch } from "@/app/api/admin/class-groups/[classGroupId]/enrollments/route";
 import { PATCH as adminClassGroupPatch } from "@/app/api/admin/class-groups/[classGroupId]/route";
 import { PATCH as adminManualAccessPatch } from "@/app/api/admin/enrollments/[enrollmentId]/manual-access/route";
 import {
@@ -877,5 +878,49 @@ describe("phase 5 tuition VietQR, approval & paywall HTTP API routes", () => {
       approvedCount: number;
     };
     expect(approveJson.approvedCount).toBe(2);
+
+    // 8. Enrollment custom tuition PATCH: rejects 1..999 with 400 and supports note-only updates
+    const enrollment = await db.enrollment.findFirstOrThrow({
+      where: { userId: studentA.user.id, classGroupId: defaultClassGroup.id },
+    });
+
+    const invalidCustomAmtRes = await adminClassEnrollmentsPatch(
+      makeTenantRequest(
+        tenantA.slug,
+        `/api/admin/class-groups/${defaultClassGroup.id}/enrollments`,
+        {
+          method: "PATCH",
+          cookieHeader: teacherA.cookieHeader,
+          jsonBody: {
+            enrollmentId: enrollment.id,
+            customTuitionAmount: 500,
+          },
+        }
+      ),
+      makeContext({ classGroupId: defaultClassGroup.id })
+    );
+    expect(invalidCustomAmtRes.status).toBe(400);
+
+    const noteOnlyPatchRes = await adminClassEnrollmentsPatch(
+      makeTenantRequest(
+        tenantA.slug,
+        `/api/admin/class-groups/${defaultClassGroup.id}/enrollments`,
+        {
+          method: "PATCH",
+          cookieHeader: teacherA.cookieHeader,
+          jsonBody: {
+            enrollmentId: enrollment.id,
+            customTuitionNote: "Học bổng học kỳ II",
+          },
+        }
+      ),
+      makeContext({ classGroupId: defaultClassGroup.id })
+    );
+    expect(noteOnlyPatchRes.status).toBe(200);
+    const noteOnlyJson = (await noteOnlyPatchRes.json()) as {
+      enrollment: { customTuitionAmount: number | null; customTuitionNote: string | null };
+    };
+    expect(noteOnlyJson.enrollment.customTuitionAmount).toBe(500_000);
+    expect(noteOnlyJson.enrollment.customTuitionNote).toBe("Học bổng học kỳ II");
   });
 });

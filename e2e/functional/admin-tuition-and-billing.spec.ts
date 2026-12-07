@@ -1155,6 +1155,28 @@ test.describe("Admin Tuition & Billing Upgrades (Items #34, #35, #36, #37-tuitio
             );
           }
         }
+        const checkboxes = Array.from(
+          document.querySelectorAll<HTMLInputElement>("input[type='checkbox']")
+        );
+        for (const cb of checkboxes) {
+          const style = window.getComputedStyle(cb);
+          if (
+            style.display === "none" ||
+            style.visibility === "hidden" ||
+            style.opacity === "0"
+          ) {
+            continue;
+          }
+          const cbRect = cb.getBoundingClientRect();
+          if (cbRect.width === 0 || cbRect.height === 0) continue;
+          const hitEl = cb.closest("label") ?? cb;
+          const hitRect = hitEl.getBoundingClientRect();
+          if (hitRect.height < 43.5 || hitRect.width < 43.5) {
+            smallTargets.push(
+              `checkbox("${(cb.getAttribute("aria-label") || hitEl.textContent || "").trim().slice(0, 32)}")=${Math.round(hitRect.width * 10) / 10}x${Math.round(hitRect.height * 10) / 10}px`
+            );
+          }
+        }
         return { innerWidth, scrollWidth, smallTargets };
       });
       expect(
