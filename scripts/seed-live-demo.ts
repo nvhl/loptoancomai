@@ -868,13 +868,15 @@ async function enrichLiveDemoWorld(
   });
 
   const todayDbDate = parseVnDateStringToDbDate(getTodayVnDateString(now));
-  const session = await prisma.classSession.upsert({
+  await prisma.classSession.deleteMany({
     where: {
-      classGroupId_sessionDate: {
-        classGroupId: ca1Id,
-        sessionDate: todayDbDate,
-      },
+      classGroupId: ca1Id,
+      sessionDate: todayDbDate,
+      id: { not: "demo-session-today" },
     },
+  });
+  const session = await prisma.classSession.upsert({
+    where: { id: "demo-session-today" },
     create: {
       id: "demo-session-today",
       tenantId: tenantAId,
@@ -885,6 +887,8 @@ async function enrichLiveDemoWorld(
       createdById: teacherAUserId,
     },
     update: {
+      classGroupId: ca1Id,
+      sessionDate: todayDbDate,
       lessonId: lessonAId,
       note: "Ôn tập cực trị hàm số & chữa đề Chương 1",
     },
