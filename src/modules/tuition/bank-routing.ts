@@ -277,46 +277,73 @@ export async function getMonthlyBankLoads(
   database: TuitionDbClient,
   rawTenantId: string,
   now: Date = new Date(),
-  options?: { excludeInvoiceId?: string }
+  options?: { excludeInvoiceId?: string; excludeBatchId?: string }
 ): Promise<Map<string, BankAccountMonthlyLoad>> {
   const tenantId = requireTenantId(rawTenantId);
   const { start, end } = getVnCalendarMonthRange(now);
   const pinCutoff = new Date(now.getTime() - QR_PIN_TTL_MS);
 
-  const excludeClause = options?.excludeInvoiceId
+  const excludeInvoiceClause = options?.excludeInvoiceId
     ? Prisma.sql`AND "id" <> ${options.excludeInvoiceId}`
     : Prisma.empty;
+  const excludeBatchInvoicesClause = options?.excludeBatchId
+    ? Prisma.sql`AND ("paymentBatchId" IS NULL OR "paymentBatchId" <> ${options.excludeBatchId})`
+    : Prisma.empty;
+  const excludeBatchClause = options?.excludeBatchId
+    ? Prisma.sql`AND "id" <> ${options.excludeBatchId}`
+    : Prisma.empty;
 
-  const rows = await database.$queryRaw<
-    Array<{
-      bankAccountId: string;
-      approvedAmount: bigint | number | string | null;
-      pendingAmount: bigint | number | string | null;
-      activePinnedUnpaidAmount: bigint | number | string | null;
-    }>
-  >`
-    SELECT
-      "bankAccountId",
-      COALESCE(SUM("amount") FILTER (
-        WHERE "status" = 'APPROVED'::"InvoiceStatus"
-          AND "approvedAt" >= ${start}
-          AND "approvedAt" < ${end}
-      ), 0) AS "approvedAmount",
-      COALESCE(SUM("amount") FILTER (
-        WHERE "status" = 'PENDING_REVIEW'::"InvoiceStatus"
-          AND "updatedAt" >= ${start}
-          AND "updatedAt" < ${end}
-      ), 0) AS "pendingAmount",
-      COALESCE(SUM("amount") FILTER (
-        WHERE "status" IN ('UNPAID'::"InvoiceStatus", 'REJECTED'::"InvoiceStatus")
-          AND "qrPinnedAt" > ${pinCutoff}
-      ), 0) AS "activePinnedUnpaidAmount"
-    FROM "TuitionInvoice"
-    WHERE "tenantId" = ${tenantId}
-      AND "bankAccountId" IS NOT NULL
-      ${excludeClause}
-    GROUP BY "bankAccountId"
-  `;
+  const [rows, batchRows] = await Promise.all([
+    database.$queryRaw<
+      Array<{
+        bankAccountId: string;
+        approvedAmount: bigint | number | string | null;
+        pendingAmount: bigint | number | string | null;
+        activePinnedUnpaidAmount: bigint | number | string | null;
+      }>
+    >`
+      SELECT
+        "bankAccountId",
+        COALESCE(SUM("amount") FILTER (
+          WHERE "status" = 'APPROVED'::"InvoiceStatus"
+            AND "approvedAt" >= ${start}
+            AND "approvedAt" < ${end}
+        ), 0) AS "approvedAmount",
+        COALESCE(SUM(GREATEST("amount" - GREATEST("paidAmount", 0), 0)) FILTER (
+          WHERE "status" = 'PENDING_REVIEW'::"InvoiceStatus"
+            AND "updatedAt" >= ${start}
+            AND "updatedAt" < ${end}
+        ), 0) AS "pendingAmount",
+        COALESCE(SUM(GREATEST("amount" - GREATEST("paidAmount", 0), 0)) FILTER (
+          WHERE "status" IN ('UNPAID'::"InvoiceStatus", 'REJECTED'::"InvoiceStatus")
+            AND "qrPinnedAt" > ${pinCutoff}
+            AND "paymentBatchId" IS NULL
+        ), 0) AS "activePinnedUnpaidAmount"
+      FROM "TuitionInvoice"
+      WHERE "tenantId" = ${tenantId}
+        AND "bankAccountId" IS NOT NULL
+        ${excludeInvoiceClause}
+        ${excludeBatchInvoicesClause}
+      GROUP BY "bankAccountId"
+    `,
+    database.$queryRaw<
+      Array<{
+        bankAccountId: string;
+        activePinnedBatchAmount: bigint | number | string | null;
+      }>
+    >`
+      SELECT
+        "bankAccountId",
+        COALESCE(SUM("totalAmount"), 0) AS "activePinnedBatchAmount"
+      FROM "TuitionPaymentBatch"
+      WHERE "tenantId" = ${tenantId}
+        AND "bankAccountId" IS NOT NULL
+        AND "status" IN ('UNPAID'::"InvoiceStatus", 'REJECTED'::"InvoiceStatus")
+        AND "qrPinnedAt" > ${pinCutoff}
+        ${excludeBatchClause}
+      GROUP BY "bankAccountId"
+    `,
+  ]);
 
   const loadMap = new Map<string, BankAccountMonthlyLoad>();
   for (const row of rows) {
@@ -331,6 +358,29 @@ export async function getMonthlyBankLoads(
       totalTrackedLoad:
         approvedAmount + pendingAmount + activePinnedUnpaidAmount,
     });
+  }
+
+  for (const batchRow of batchRows) {
+    if (!batchRow.bankAccountId) continue;
+    const batchPinned = Number(batchRow.activePinnedBatchAmount ?? 0);
+    if (batchPinned <= 0) continue;
+    const existing = loadMap.get(batchRow.bankAccountId);
+    if (existing) {
+      const nextPinned = existing.activePinnedUnpaidAmount + batchPinned;
+      loadMap.set(batchRow.bankAccountId, {
+        ...existing,
+        activePinnedUnpaidAmount: nextPinned,
+        totalTrackedLoad:
+          existing.approvedAmount + existing.pendingAmount + nextPinned,
+      });
+    } else {
+      loadMap.set(batchRow.bankAccountId, {
+        approvedAmount: 0,
+        pendingAmount: 0,
+        activePinnedUnpaidAmount: batchPinned,
+        totalTrackedLoad: batchPinned,
+      });
+    }
   }
 
   return loadMap;
@@ -587,16 +637,19 @@ export async function deleteBankAccount(
       );
     }
 
-    const [classRefCount, invoiceRefCount] = await Promise.all([
+    const [classRefCount, invoiceRefCount, batchRefCount] = await Promise.all([
       tx.classGroup.count({
         where: { tenantId, fixedBankAccountId: bankAccountId },
       }),
       tx.tuitionInvoice.count({
         where: { tenantId, bankAccountId },
       }),
+      tx.tuitionPaymentBatch.count({
+        where: { tenantId, bankAccountId },
+      }),
     ]);
 
-    if (classRefCount > 0 || invoiceRefCount > 0) {
+    if (classRefCount > 0 || invoiceRefCount > 0 || batchRefCount > 0) {
       throw new TuitionValidationError(
         "Tài khoản ngân hàng đang được gắn với lớp học hoặc hóa đơn. Vui lòng tắt trạng thái hoạt động thay vì xóa.",
         "BANK_ACCOUNT_IN_USE",
@@ -798,7 +851,9 @@ export async function pinBankAccountForBatch(
           orderBy: [{ priorityOrder: "asc" }, { createdAt: "asc" }],
           select: BANK_ACCOUNT_SELECT,
         }),
-        getMonthlyBankLoads(tx, tenantId, now),
+        getMonthlyBankLoads(tx, tenantId, now, {
+          excludeBatchId: batch.id,
+        }),
       ]);
 
       if (activeAccounts.length === 0) {
@@ -891,6 +946,7 @@ export async function pinBankAccountForInvoice(
         id: true,
         tenantId: true,
         amount: true,
+        paidAmount: true,
         status: true,
         bankAccountId: true,
         qrPinnedAt: true,
@@ -1037,6 +1093,11 @@ export async function pinBankAccountForInvoice(
       );
     }
 
+    const remainingAmount = Math.max(
+      0,
+      invoice.amount - Math.max(0, invoice.paidAmount)
+    );
+
     const selectedId = selectBankAccountForRotateByCap(
       activeAccounts.map((account) => ({
         id: account.id,
@@ -1044,7 +1105,7 @@ export async function pinBankAccountForInvoice(
         priorityOrder: account.priorityOrder,
         currentLoad: loads.get(account.id)?.totalTrackedLoad ?? 0,
       })),
-      invoice.amount
+      remainingAmount
     );
 
     const selectedBank = activeAccounts.find((a) => a.id === selectedId);

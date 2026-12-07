@@ -21,6 +21,7 @@ import {
 import { hashPassword } from "@/modules/auth/password";
 import { normalizeVnPhone } from "@/modules/auth/phone";
 import { createR2Client } from "@/modules/storage/r2";
+import { getVnPeriodMonth } from "@/modules/tuition/bank-routing";
 import { seedQaWorld, type QaSeedResult } from "../e2e/helpers/qa-seed";
 
 function escapePdfText(input: string): string {
@@ -213,6 +214,17 @@ interface ExtraAssetKeys {
   essayHs4Page1Key: string;
   essayHs4Page2Key: string;
   receiptHs4Key: string;
+  receiptHs7BatchKey: string;
+}
+
+function shiftPeriodMonth(periodMonth: string, deltaMonths: number): string {
+  const [yearRaw, monthRaw] = periodMonth.split("-");
+  const year = Number(yearRaw);
+  const month = Number(monthRaw);
+  const date = new Date(Date.UTC(year, month - 1 + deltaMonths, 1));
+  const nextYear = date.getUTCFullYear();
+  const nextMonth = String(date.getUTCMonth() + 1).padStart(2, "0");
+  return `${nextYear}-${nextMonth}`;
 }
 
 async function enrichLiveDemoWorld(
@@ -341,6 +353,8 @@ async function enrichLiveDemoWorld(
       classGroupId: ca1Id,
       enrollmentId: "demo-enroll-a-hs5",
       status: EnrollmentStatus.ACTIVE,
+      customTuitionAmount: 500_000,
+      customTuitionNote: "Ưu đãi học sinh giỏi Toán cấp Tỉnh",
     },
     {
       key: "hs6" as const,
@@ -352,13 +366,29 @@ async function enrichLiveDemoWorld(
       classGroupId: ca2Id,
       enrollmentId: "demo-enroll-a-hs6",
       status: EnrollmentStatus.PENDING,
+      customTuitionAmount: null,
+      customTuitionNote: null,
+    },
+    {
+      key: "hs7" as const,
+      id: "demo-student-a-hs7",
+      phone: normalizeVnPhone("0911111107"),
+      parentPhone: "0909111107",
+      fullName: "Phan Gia Huy",
+      schoolGrade: "Lớp 12A1",
+      classGroupId: ca1Id,
+      enrollmentId: "demo-enroll-a-hs7",
+      status: EnrollmentStatus.ACTIVE,
+      customTuitionAmount: null,
+      customTuitionNote: null,
     },
   ];
 
-  const extraUserIds: Record<"hs4" | "hs5" | "hs6", string> = {
+  const extraUserIds: Record<"hs4" | "hs5" | "hs6" | "hs7", string> = {
     hs4: "",
     hs5: "",
     hs6: "",
+    hs7: "",
   };
 
   for (const s of extraStudents) {
@@ -405,16 +435,25 @@ async function enrichLiveDemoWorld(
         classGroupId: s.classGroupId,
         status: s.status,
         manualAccessUntil: null,
+        customTuitionAmount:
+          "customTuitionAmount" in s ? s.customTuitionAmount : null,
+        customTuitionNote:
+          "customTuitionNote" in s ? s.customTuitionNote : null,
       },
       update: {
         status: s.status,
         manualAccessUntil: null,
+        customTuitionAmount:
+          "customTuitionAmount" in s ? s.customTuitionAmount : null,
+        customTuitionNote:
+          "customTuitionNote" in s ? s.customTuitionNote : null,
       },
     });
   }
 
   const hs4Id = extraUserIds.hs4;
   const hs5Id = extraUserIds.hs5;
+  const hs7Id = extraUserIds.hs7;
 
   const honorsA = [
     {
@@ -475,6 +514,7 @@ async function enrichLiveDemoWorld(
   const essayHs4Page1Key = `tenants/${tenantAId}/essays/2026/12/demo-essay-p1.png`;
   const essayHs4Page2Key = `tenants/${tenantAId}/essays/2026/12/demo-essay-p2.png`;
   const receiptHs4Key = `tenants/${tenantAId}/receipts/2026/12/demo-receipt-hs4.png`;
+  const receiptHs7BatchKey = `tenants/${tenantAId}/receipts/2026/12/demo-receipt-batch-hs7.png`;
 
   if (cleanExtras) {
     await prisma.examAttempt.deleteMany({
@@ -493,6 +533,27 @@ async function enrichLiveDemoWorld(
       where: {
         tenantId: tenantAId,
         id: { notIn: ["demo-lead-1"] },
+      },
+    });
+    await prisma.tuitionInvoice.deleteMany({
+      where: {
+        tenantId: tenantAId,
+        id: {
+          notIn: [
+            "qa-invoice-a-hs1",
+            "demo-invoice-pending-hs4",
+            "demo-invoice-unpaid-hs5",
+            "demo-invoice-unpaid-hs5-m2",
+            "demo-invoice-batch-hs7-m1",
+            "demo-invoice-batch-hs7-m2",
+          ],
+        },
+      },
+    });
+    await prisma.tuitionPaymentBatch.deleteMany({
+      where: {
+        tenantId: tenantAId,
+        id: { notIn: ["demo-batch-pending-hs7"] },
       },
     });
   }
@@ -572,13 +633,44 @@ async function enrichLiveDemoWorld(
     update: waitingAttemptData,
   });
 
+  const currentPeriodMonth = getVnPeriodMonth(now);
+  const prevPeriodMonth = shiftPeriodMonth(currentPeriodMonth, -1);
+  const prevCycleDueDate = new Date(now.getTime() - 25 * 86_400_000);
+  const deferredDueDate = new Date(now.getTime() + 14 * 86_400_000);
+
+  await prisma.billingCycle.upsert({
+    where: { id: "demo-cycle-a-ca1-prev" },
+    create: {
+      id: "demo-cycle-a-ca1-prev",
+      classGroupId: ca1Id,
+      title: `Học phí tháng ${prevPeriodMonth}`,
+      amount: 600_000,
+      dueDate: prevCycleDueDate,
+      graceDays: 5,
+      periodMonth: prevPeriodMonth,
+    },
+    update: {
+      classGroupId: ca1Id,
+      title: `Học phí tháng ${prevPeriodMonth}`,
+      amount: 600_000,
+      dueDate: prevCycleDueDate,
+      graceDays: 5,
+      periodMonth: prevPeriodMonth,
+    },
+  });
+
   const pendingInvoiceData = {
     tenantId: tenantAId,
     userId: hs4Id,
     classGroupId: ca1Id,
     billingCycleId: "qa-cycle-a-ca1",
+    paymentBatchId: null,
     amount: 600_000,
+    paidAmount: 0,
     status: InvoiceStatus.PENDING_REVIEW,
+    isDeferred: false,
+    debtDueDate: null,
+    debtNote: null,
     bankAccountId: bankA1Id,
     qrPinnedAt: minsAgo(60),
     receiptImageKey: receiptHs4Key,
@@ -597,19 +689,27 @@ async function enrichLiveDemoWorld(
     update: pendingInvoiceData,
   });
 
-  const unpaidInvoiceData = {
+  // hs5: Custom tuition (500k) + deferred debt with partial payment (200k paid, 300k remaining)
+  // on previous month + unpaid current month (500k) -> unlocks paywall via DEFERRED_DEBT & enables 2-month VietQR bundling
+  const deferredInvoiceHs5Data = {
     tenantId: tenantAId,
     userId: hs5Id,
     classGroupId: ca1Id,
-    billingCycleId: "qa-cycle-a-ca1",
-    amount: 600_000,
+    billingCycleId: "demo-cycle-a-ca1-prev",
+    paymentBatchId: null,
+    amount: 500_000,
+    paidAmount: 200_000,
     status: InvoiceStatus.UNPAID,
+    isDeferred: true,
+    debtDueDate: deferredDueDate,
+    debtNote:
+      "Phụ huynh đóng trước 200.000đ, hẹn gộp 300.000đ còn lại vào kỳ này",
     bankAccountId: null,
     qrPinnedAt: null,
     receiptImageKey: null,
     approvedAt: null,
     rejectReason: null,
-    adjustmentNote: null,
+    adjustmentNote: "Ưu đãi học sinh giỏi Toán cấp Tỉnh",
   };
 
   await prisma.tuitionInvoice.upsert({
@@ -617,9 +717,110 @@ async function enrichLiveDemoWorld(
     create: {
       id: "demo-invoice-unpaid-hs5",
       transferCode: "HP DEMO05",
-      ...unpaidInvoiceData,
+      ...deferredInvoiceHs5Data,
     },
-    update: unpaidInvoiceData,
+    update: deferredInvoiceHs5Data,
+  });
+
+  const currentUnpaidHs5Data = {
+    tenantId: tenantAId,
+    userId: hs5Id,
+    classGroupId: ca1Id,
+    billingCycleId: "qa-cycle-a-ca1",
+    paymentBatchId: null,
+    amount: 500_000,
+    paidAmount: 0,
+    status: InvoiceStatus.UNPAID,
+    isDeferred: false,
+    debtDueDate: null,
+    debtNote: null,
+    bankAccountId: null,
+    qrPinnedAt: null,
+    receiptImageKey: null,
+    approvedAt: null,
+    rejectReason: null,
+    adjustmentNote: "Ưu đãi học sinh giỏi Toán cấp Tỉnh",
+  };
+
+  await prisma.tuitionInvoice.upsert({
+    where: { transferCode: "HP DEMO05B" },
+    create: {
+      id: "demo-invoice-unpaid-hs5-m2",
+      transferCode: "HP DEMO05B",
+      ...currentUnpaidHs5Data,
+    },
+    update: currentUnpaidHs5Data,
+  });
+
+  // hs7: 2-month bundled VietQR batch in PENDING_REVIEW so /admin/tuition immediately showcases grouped batch review
+  const batchHs7Data = {
+    tenantId: tenantAId,
+    userId: hs7Id,
+    totalAmount: 1_200_000,
+    status: InvoiceStatus.PENDING_REVIEW,
+    bankAccountId: bankA1Id,
+    qrPinnedAt: minsAgo(40),
+    receiptImageKey: receiptHs7BatchKey,
+    rejectReason: null,
+    approvedAt: null,
+  };
+
+  const batchHs7 = await prisma.tuitionPaymentBatch.upsert({
+    where: { transferCode: "HP GOP DEMO07" },
+    create: {
+      id: "demo-batch-pending-hs7",
+      transferCode: "HP GOP DEMO07",
+      ...batchHs7Data,
+    },
+    update: batchHs7Data,
+    select: { id: true },
+  });
+
+  const batchHs7MemberShared = {
+    tenantId: tenantAId,
+    userId: hs7Id,
+    classGroupId: ca1Id,
+    paymentBatchId: batchHs7.id,
+    amount: 600_000,
+    paidAmount: 0,
+    status: InvoiceStatus.PENDING_REVIEW,
+    isDeferred: false,
+    debtDueDate: null,
+    debtNote: null,
+    bankAccountId: bankA1Id,
+    qrPinnedAt: minsAgo(40),
+    receiptImageKey: receiptHs7BatchKey,
+    approvedAt: null,
+    rejectReason: null,
+    adjustmentNote: null,
+  };
+
+  await prisma.tuitionInvoice.upsert({
+    where: { transferCode: "HP DEMO07A" },
+    create: {
+      id: "demo-invoice-batch-hs7-m1",
+      transferCode: "HP DEMO07A",
+      billingCycleId: "demo-cycle-a-ca1-prev",
+      ...batchHs7MemberShared,
+    },
+    update: {
+      billingCycleId: "demo-cycle-a-ca1-prev",
+      ...batchHs7MemberShared,
+    },
+  });
+
+  await prisma.tuitionInvoice.upsert({
+    where: { transferCode: "HP DEMO07B" },
+    create: {
+      id: "demo-invoice-batch-hs7-m2",
+      transferCode: "HP DEMO07B",
+      billingCycleId: "qa-cycle-a-ca1",
+      ...batchHs7MemberShared,
+    },
+    update: {
+      billingCycleId: "qa-cycle-a-ca1",
+      ...batchHs7MemberShared,
+    },
   });
 
   const lead = await prisma.trialLead.upsert({
@@ -805,6 +1006,7 @@ async function enrichLiveDemoWorld(
     essayHs4Page1Key,
     essayHs4Page2Key,
     receiptHs4Key,
+    receiptHs7BatchKey,
   };
 }
 
@@ -969,6 +1171,11 @@ async function uploadDemoAssetsToR2(
   await putObject(
     extraKeys.receiptHs4Key,
     buildDemoSheetPng([4, 120, 87], 420, 560, 5),
+    "image/png"
+  );
+  await putObject(
+    extraKeys.receiptHs7BatchKey,
+    buildDemoSheetPng([29, 78, 216], 420, 560, 7),
     "image/png"
   );
 

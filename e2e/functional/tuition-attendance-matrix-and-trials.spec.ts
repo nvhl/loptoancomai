@@ -380,12 +380,12 @@ test.describe("Spec 3: Tuition Paywall/VietQR, Attendance/Zalo, Progress Matrix/
         .locator("#tuition-class-filter")
         .selectOption(fixture.classGroup.id);
 
-      const invoiceCard = teacherPage
-        .locator("article")
+      const invoiceRow = teacherPage
+        .locator("tbody tr:visible, article:visible")
         .filter({ hasText: "Nguyễn Thị Học Phí QA" })
         .first();
-      await expect(invoiceCard).toBeVisible();
-      await invoiceCard.getByRole("button", { name: "Chi tiết" }).click();
+      await expect(invoiceRow).toBeVisible();
+      await invoiceRow.getByRole("button", { name: "Chi tiết" }).click();
 
       await teacherPage
         .getByRole("button", { name: "Điều chỉnh số tiền" })
@@ -451,8 +451,8 @@ test.describe("Spec 3: Tuition Paywall/VietQR, Attendance/Zalo, Progress Matrix/
       await teacherPage
         .locator("#tuition-class-filter")
         .selectOption(fixture.classGroup.id);
-      const pendingInvoiceCard = teacherPage
-        .locator("article")
+      const pendingInvoiceRow = teacherPage
+        .locator("tbody tr:visible, article:visible")
         .filter({ hasText: "Nguyễn Thị Học Phí QA" })
         .first();
       await Promise.all([
@@ -462,7 +462,7 @@ test.describe("Spec 3: Tuition Paywall/VietQR, Attendance/Zalo, Progress Matrix/
             res.request().method() === "PATCH" &&
             res.ok()
         ),
-        pendingInvoiceCard
+        pendingInvoiceRow
           .getByRole("button", { name: "Duyệt", exact: true })
           .click(),
       ]);

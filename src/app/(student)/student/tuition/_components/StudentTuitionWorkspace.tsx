@@ -342,7 +342,7 @@ export function StudentTuitionWorkspace({
             {stats.unpaidOrRejected}
           </div>
           {stats.totalDueVnd > 0 && (
-            <div className="mt-0.5 font-mono text-[11px] font-semibold text-[#1D4ED8] tabular-nums">
+            <div className="mt-0.5 truncate whitespace-nowrap font-mono text-[11px] font-semibold text-[#1D4ED8] tabular-nums">
               {formatVnd(stats.totalDueVnd)}
             </div>
           )}
@@ -382,11 +382,11 @@ export function StudentTuitionWorkspace({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
             <button
               type="button"
               onClick={toggleSelectAllPayable}
-              className="inline-flex min-h-[44px] cursor-pointer items-center rounded-lg border border-[#93C5FD] bg-white px-3.5 py-2 text-xs font-semibold text-[#1D4ED8] hover:bg-[#DBEAFE] sm:min-h-[40px]"
+              className="inline-flex min-h-[44px] w-full cursor-pointer items-center justify-center rounded-lg border border-[#93C5FD] bg-white px-3.5 py-2 text-xs font-semibold text-[#1D4ED8] hover:bg-[#DBEAFE] sm:min-h-[40px] sm:w-auto"
             >
               {selectedInvoices.length === payableInvoices.length
                 ? "Bỏ chọn tất cả"
@@ -397,9 +397,9 @@ export function StudentTuitionWorkspace({
               type="button"
               disabled={selectedInvoices.length < 2}
               onClick={() => setShowBatchModal(true)}
-              className="inline-flex min-h-[44px] cursor-pointer items-center gap-2 rounded-lg bg-[#1D4ED8] px-4 py-2 text-xs font-semibold text-white hover:bg-[#1E40AF] disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-[40px]"
+              className="inline-flex min-h-[44px] w-full cursor-pointer items-center justify-center gap-2 rounded-lg bg-[#1D4ED8] px-4 py-2 text-xs font-semibold text-white hover:bg-[#1E40AF] disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-[40px] sm:w-auto"
             >
-              <QrCode className="h-4 w-4" />
+              <QrCode className="h-4 w-4 shrink-0" />
               <span>
                 {selectedInvoices.length >= 2
                   ? `Nộp gộp ${selectedInvoices.length} khoản (${formatVnd(selectedTotalAmount)})`
@@ -467,15 +467,17 @@ export function StudentTuitionWorkspace({
                 <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
                   <div className="flex min-w-0 items-start gap-3">
                     {canPay && payableInvoices.length >= 2 && (
-                      <input
-                        type="checkbox"
-                        checked={checkedForBatch}
-                        onChange={() => toggleBatchSelect(inv.id)}
-                        aria-label={`Chọn nộp gộp ${
-                          inv.billingCycle?.title ?? inv.classGroup.name
-                        }`}
-                        className="mt-1 h-5 w-5 shrink-0 cursor-pointer rounded border-[#CBD5E1] accent-[#1D4ED8]"
-                      />
+                      <label className="-m-2 inline-flex min-h-[44px] min-w-[44px] shrink-0 cursor-pointer items-center justify-center sm:m-0 sm:mt-1 sm:min-h-0 sm:min-w-0">
+                        <input
+                          type="checkbox"
+                          checked={checkedForBatch}
+                          onChange={() => toggleBatchSelect(inv.id)}
+                          aria-label={`Chọn nộp gộp ${
+                            inv.billingCycle?.title ?? inv.classGroup.name
+                          }`}
+                          className="h-5 w-5 shrink-0 cursor-pointer rounded border-[#CBD5E1] accent-[#1D4ED8]"
+                        />
+                      </label>
                     )}
 
                     <div className="min-w-0 space-y-1.5">

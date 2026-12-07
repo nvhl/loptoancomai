@@ -7,7 +7,7 @@ ALTER TABLE "Enrollment" ADD COLUMN IF NOT EXISTS "customTuitionNote" TEXT;
 ALTER TABLE "Enrollment"
   DROP CONSTRAINT IF EXISTS "Enrollment_customTuitionAmount_check",
   ADD CONSTRAINT "Enrollment_customTuitionAmount_check"
-    CHECK ("customTuitionAmount" IS NULL OR ("customTuitionAmount" >= 0 AND "customTuitionAmount" <= 100000000)),
+    CHECK ("customTuitionAmount" IS NULL OR "customTuitionAmount" = 0 OR ("customTuitionAmount" >= 1000 AND "customTuitionAmount" <= 100000000)),
   DROP CONSTRAINT IF EXISTS "Enrollment_customTuitionNote_length_check",
   ADD CONSTRAINT "Enrollment_customTuitionNote_length_check"
     CHECK ("customTuitionNote" IS NULL OR char_length("customTuitionNote") <= 300);
@@ -31,6 +31,8 @@ CREATE TABLE IF NOT EXISTS "TuitionPaymentBatch" (
 
   CONSTRAINT "TuitionPaymentBatch_pkey" PRIMARY KEY ("id"),
   CONSTRAINT "TuitionPaymentBatch_totalAmount_check" CHECK ("totalAmount" >= 0),
+  CONSTRAINT "TuitionPaymentBatch_rejectReason_length_check"
+    CHECK ("rejectReason" IS NULL OR char_length("rejectReason") <= 500),
   CONSTRAINT "TuitionPaymentBatch_tenantId_fkey"
     FOREIGN KEY ("tenantId") REFERENCES "Tenant"("id") ON DELETE CASCADE ON UPDATE CASCADE,
   CONSTRAINT "TuitionPaymentBatch_userId_fkey"
@@ -62,7 +64,7 @@ WHERE "status" IN ('APPROVED'::"InvoiceStatus", 'PAID_OFFLINE'::"InvoiceStatus")
 ALTER TABLE "TuitionInvoice"
   DROP CONSTRAINT IF EXISTS "TuitionInvoice_paidAmount_check",
   ADD CONSTRAINT "TuitionInvoice_paidAmount_check"
-    CHECK ("paidAmount" >= 0),
+    CHECK ("paidAmount" >= 0 AND "paidAmount" <= "amount"),
   DROP CONSTRAINT IF EXISTS "TuitionInvoice_debtNote_length_check",
   ADD CONSTRAINT "TuitionInvoice_debtNote_length_check"
     CHECK ("debtNote" IS NULL OR char_length("debtNote") <= 300),

@@ -16,6 +16,13 @@ export interface StudentPaymentBatchSummaryDto {
   receiptImageKey: string | null;
   receiptImageUrl: string | null;
   rejectReason: string | null;
+  bankAccount?: {
+    id: string;
+    bankBin: string;
+    bankShortName: string;
+    accountNumber: string;
+    accountHolder: string;
+  } | null;
 }
 
 export interface StudentInvoiceDto {

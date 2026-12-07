@@ -384,31 +384,38 @@ export function VietQrPaymentModal({
 
         {/* Flat hairline-divided 2-step body (zero nested cards) */}
         <div className="flex-1 divide-y divide-[#E2E8F0] overflow-y-auto bg-white">
-          {!isBatchMode && invoice?.rejectReason && (
-            <div className="flex items-start gap-2.5 bg-[#FEF2F2] px-5 py-3.5 text-xs text-[#B91C1C]">
-              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-              <div>
-                <div className="font-bold">
-                  Minh chứng lần trước bị từ chối:
+          {(() => {
+            const activeRejectReason = isBatchMode
+              ? batchInvoices?.find((item) => item.rejectReason)?.rejectReason ??
+                null
+              : invoice?.rejectReason ?? null;
+            if (!activeRejectReason) return null;
+            return (
+              <div className="flex items-start gap-2.5 bg-[#FEF2F2] px-4 py-3 text-xs text-[#B91C1C] sm:px-5 sm:py-3.5">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                <div>
+                  <div className="font-bold">
+                    Minh chứng lần trước bị từ chối:
+                  </div>
+                  <p className="mt-0.5">{activeRejectReason}</p>
                 </div>
-                <p className="mt-0.5">{invoice?.rejectReason}</p>
               </div>
-            </div>
-          )}
+            );
+          })()}
 
           {isBatchMode && batchQrData && (
-            <section className="rounded-xl border border-[#BFDBFE] bg-[#EFF6FF]/70 p-3.5 text-xs">
+            <section className="bg-[#EFF6FF]/60 px-4 py-3 text-xs sm:px-5 sm:py-3.5">
               <div className="mb-2 flex items-center gap-1.5 font-semibold text-[#1E3A8A]">
-                <Layers className="h-4 w-4 text-[#1D4ED8]" />
+                <Layers className="h-4 w-4 shrink-0 text-[#1D4ED8]" />
                 <span>
                   Chi tiết {batchQrData.batch.invoices.length} khoản gộp trong giao dịch này:
                 </span>
               </div>
-              <ul className="space-y-1.5">
+              <ul className="divide-y divide-[#BFDBFE]/60 rounded-lg border border-[#BFDBFE] bg-white">
                 {batchQrData.batch.invoices.map((item) => (
                   <li
                     key={item.id}
-                    className="flex items-center justify-between gap-2 rounded-lg bg-white/90 px-3 py-1.5"
+                    className="flex items-center justify-between gap-2 px-3 py-2"
                   >
                     <div className="min-w-0">
                       <span className="font-semibold text-[#18181B]">

@@ -17,6 +17,7 @@ import {
   getMonthlyBankLoads,
   getVnCalendarMonthRange,
   listBankAccounts,
+  pinBankAccountForBatch,
   pinBankAccountForInvoice,
   selectBankAccountForRotateByCap,
   updateBankAccount,
@@ -439,5 +440,119 @@ describe("tuition/bank-routing (BankAccount CRUD, ROTATE_BY_CAP, 72h pinning, te
       isActive: false,
     });
     expect(deactivated.isActive).toBe(false);
+  });
+
+  it("tracks active <72h TuitionPaymentBatch pins in ROTATE_BY_CAP loads without double-counting, routes partial-paid invoices by remainingAmount, and blocks deleting batch-referenced BankAccount", async () => {
+    const { tenant, classGroup, student1, student2 } =
+      await seedTenantWithClassAndStudents({
+        bankRoutingMode: BankRoutingMode.ROTATE_BY_CAP,
+      });
+
+    const bank1 = await createBankAccount(db, {
+      tenantId: tenant.id,
+      bankBin: "970436",
+      bankShortName: "VCB",
+      accountNumber: "111000111",
+      accountHolder: "CO MAI BANK 1",
+      monthlyTargetCap: 1_000_000,
+      priorityOrder: 1,
+    });
+    const bank2 = await createBankAccount(db, {
+      tenantId: tenant.id,
+      bankBin: "970415",
+      bankShortName: "VietinBank",
+      accountNumber: "222000222",
+      accountHolder: "CO MAI BANK 2",
+      monthlyTargetCap: 2_000_000,
+      priorityOrder: 2,
+    });
+
+    const now = new Date("2026-12-15T08:00:00.000Z");
+    const inv1 = await db.tuitionInvoice.create({
+      data: {
+        tenantId: tenant.id,
+        userId: student1.id,
+        classGroupId: classGroup.id,
+        transferCode: "HP BRBATCH01",
+        amount: 500_000,
+        status: InvoiceStatus.UNPAID,
+      },
+    });
+    const inv2 = await db.tuitionInvoice.create({
+      data: {
+        tenantId: tenant.id,
+        userId: student1.id,
+        classGroupId: classGroup.id,
+        transferCode: "HP BRBATCH02",
+        amount: 500_000,
+        status: InvoiceStatus.UNPAID,
+      },
+    });
+
+    // Suppose inv1 was previously pinned individually on bank1, then bundled into a 1,000,000 batch
+    await pinBankAccountForInvoice(db, {
+      tenantId: tenant.id,
+      invoiceId: inv1.id,
+      now,
+    });
+
+    const batch = await db.tuitionPaymentBatch.create({
+      data: {
+        tenantId: tenant.id,
+        userId: student1.id,
+        transferCode: "HP GOP BRBATCH1",
+        totalAmount: 1_000_000,
+        status: InvoiceStatus.UNPAID,
+      },
+    });
+    await db.tuitionInvoice.updateMany({
+      where: { id: { in: [inv1.id, inv2.id] } },
+      data: { paymentBatchId: batch.id },
+    });
+
+    const pinnedBatch = await pinBankAccountForBatch(db, {
+      tenantId: tenant.id,
+      batchId: batch.id,
+      now,
+    });
+    expect(pinnedBatch.bankAccount.id).toBe(bank1.id);
+
+    // Monthly load on bank1 MUST equal 1,000,000 (NOT 0 and NOT 1,500,000 double-counted!)
+    const loadsAfterBatch = await getMonthlyBankLoads(db, tenant.id, now);
+    expect(loadsAfterBatch.get(bank1.id)?.activePinnedUnpaidAmount).toBe(1_000_000);
+    expect(loadsAfterBatch.get(bank1.id)?.totalTrackedLoad).toBe(1_000_000);
+
+    // Cannot delete bank1 while referenced ONLY by TuitionPaymentBatch (even if inv1 is cleared)
+    await db.tuitionInvoice.update({
+      where: { id: inv1.id },
+      data: { bankAccountId: null, qrPinnedAt: null },
+    });
+    await expect(
+      deleteBankAccount(db, { tenantId: tenant.id, bankAccountId: bank1.id })
+    ).rejects.toMatchObject({ code: "BANK_ACCOUNT_IN_USE", status: 409 });
+
+    // Next student with a partial-paid invoice (amount 800k, paidAmount 500k -> remaining 300k):
+    // bank1 is now full at 1,000,000 / 1,000,000, so it must rotate to bank2!
+    const invPartial = await db.tuitionInvoice.create({
+      data: {
+        tenantId: tenant.id,
+        userId: student2.id,
+        classGroupId: classGroup.id,
+        transferCode: "HP BRPARTIAL1",
+        amount: 800_000,
+        paidAmount: 500_000,
+        status: InvoiceStatus.UNPAID,
+      },
+    });
+    const pinnedPartial = await pinBankAccountForInvoice(db, {
+      tenantId: tenant.id,
+      invoiceId: invPartial.id,
+      now,
+    });
+    expect(pinnedPartial.bankAccount.id).toBe(bank2.id);
+
+    // Load on bank2 tracks remainingAmount (300,000), NOT full amount (800,000)
+    const loadsAfterPartial = await getMonthlyBankLoads(db, tenant.id, now);
+    expect(loadsAfterPartial.get(bank2.id)?.activePinnedUnpaidAmount).toBe(300_000);
   });
 });

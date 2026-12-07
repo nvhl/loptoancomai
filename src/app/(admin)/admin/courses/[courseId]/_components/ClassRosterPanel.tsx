@@ -825,6 +825,9 @@ export function ClassRosterPanel({
     setManualAccessEnrollmentId(null);
     setManualAccessDateInput("");
     setEditingParentPhoneId(null);
+    setEditingCustomTuitionId(null);
+    setCustomTuitionAmountDraft("");
+    setCustomTuitionNoteDraft("");
     setStatusFilter("");
     setSearchInput("");
     setAppliedSearch("");
@@ -1851,7 +1854,8 @@ export function ClassRosterPanel({
                       busyKey === `status-${item.id}` ||
                       busyKey === `reset-${item.userId}` ||
                       busyKey === `manual-${item.id}` ||
-                      busyKey === `parent-${item.id}`;
+                      busyKey === `parent-${item.id}` ||
+                      busyKey === `tuition-${item.id}`;
                     const isEditingParentPhone =
                       editingParentPhoneId === item.id;
 
@@ -1961,61 +1965,65 @@ export function ClassRosterPanel({
 
                         {activeGroup.billingMode !== BillingMode.FREE &&
                           (editingCustomTuitionId === item.id ? (
-                            <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-[#BFDBFE] bg-[#EFF6FF] p-2">
-                              <input
-                                type="number"
-                                min={0}
-                                step={1000}
-                                value={customTuitionAmountDraft}
-                                onChange={(e) =>
-                                  setCustomTuitionAmountDraft(e.target.value)
-                                }
-                                placeholder="Số tiền VNĐ"
-                                className="min-h-[44px] w-32 rounded border border-[#E4E3DD] bg-white px-2.5 font-mono text-xs text-[#18181B]"
-                              />
-                              <input
-                                type="text"
-                                maxLength={100}
-                                value={customTuitionNoteDraft}
-                                onChange={(e) =>
-                                  setCustomTuitionNoteDraft(e.target.value)
-                                }
-                                placeholder="Ghi chú (tùy chọn)"
-                                className="min-h-[44px] flex-1 min-w-[120px] rounded border border-[#E4E3DD] bg-white px-2.5 text-xs text-[#18181B]"
-                              />
-                              <button
-                                type="button"
-                                disabled={rowBusy}
-                                onClick={() =>
-                                  void handleSaveCustomTuition(item.id, false)
-                                }
-                                className="min-h-[44px] cursor-pointer rounded bg-[#1D4ED8] px-3 text-xs font-semibold text-white hover:bg-[#1E40AF]"
-                              >
-                                Lưu
-                              </button>
-                              {item.customTuitionAmount !== null &&
-                                item.customTuitionAmount !== undefined && (
-                                  <button
-                                    type="button"
-                                    disabled={rowBusy}
-                                    onClick={() =>
-                                      void handleSaveCustomTuition(
-                                        item.id,
-                                        true
-                                      )
-                                    }
-                                    className="min-h-[44px] cursor-pointer rounded border border-[#FECACA] bg-white px-2.5 text-xs text-[#B91C1C]"
-                                  >
-                                    Mặc định
-                                  </button>
-                                )}
-                              <button
-                                type="button"
-                                onClick={() => setEditingCustomTuitionId(null)}
-                                className="min-h-[44px] px-2 text-xs text-[#52525B]"
-                              >
-                                Hủy
-                              </button>
+                            <div className="space-y-2 rounded-lg border border-[#BFDBFE] bg-[#EFF6FF] p-2.5">
+                              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                                <input
+                                  type="number"
+                                  min={0}
+                                  step={1000}
+                                  value={customTuitionAmountDraft}
+                                  onChange={(e) =>
+                                    setCustomTuitionAmountDraft(e.target.value)
+                                  }
+                                  placeholder="Số tiền VNĐ"
+                                  className="min-h-[44px] w-full rounded-lg border border-[#CBD5E1] bg-white px-3 font-mono text-xs text-[#18181B]"
+                                />
+                                <input
+                                  type="text"
+                                  maxLength={300}
+                                  value={customTuitionNoteDraft}
+                                  onChange={(e) =>
+                                    setCustomTuitionNoteDraft(e.target.value)
+                                  }
+                                  placeholder="Ghi chú (tùy chọn)"
+                                  className="min-h-[44px] w-full rounded-lg border border-[#CBD5E1] bg-white px-3 text-xs text-[#18181B]"
+                                />
+                              </div>
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  disabled={rowBusy}
+                                  onClick={() =>
+                                    void handleSaveCustomTuition(item.id, false)
+                                  }
+                                  className="inline-flex min-h-[44px] flex-1 cursor-pointer items-center justify-center rounded-lg bg-[#1D4ED8] px-3.5 text-xs font-semibold text-white hover:bg-[#1E40AF] disabled:opacity-50"
+                                >
+                                  Lưu
+                                </button>
+                                {item.customTuitionAmount !== null &&
+                                  item.customTuitionAmount !== undefined && (
+                                    <button
+                                      type="button"
+                                      disabled={rowBusy}
+                                      onClick={() =>
+                                        void handleSaveCustomTuition(
+                                          item.id,
+                                          true
+                                        )
+                                      }
+                                      className="inline-flex min-h-[44px] cursor-pointer items-center justify-center rounded-lg border border-[#FECACA] bg-white px-3 text-xs font-medium text-[#B91C1C] disabled:opacity-50"
+                                    >
+                                      Mặc định
+                                    </button>
+                                  )}
+                                <button
+                                  type="button"
+                                  onClick={() => setEditingCustomTuitionId(null)}
+                                  className="inline-flex min-h-[44px] cursor-pointer items-center justify-center rounded-lg border border-[#CBD5E1] bg-white px-3 text-xs font-medium text-[#52525B]"
+                                >
+                                  Hủy
+                                </button>
+                              </div>
                             </div>
                           ) : (
                             <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -2284,7 +2292,8 @@ export function ClassRosterPanel({
                           busyKey === `status-${item.id}` ||
                           busyKey === `reset-${item.userId}` ||
                           busyKey === `manual-${item.id}` ||
-                          busyKey === `parent-${item.id}`;
+                          busyKey === `parent-${item.id}` ||
+                          busyKey === `tuition-${item.id}`;
                         const isEditingParentPhone =
                           editingParentPhoneId === item.id;
 
@@ -2405,7 +2414,7 @@ export function ClassRosterPanel({
                                       />
                                       <input
                                         type="text"
-                                        maxLength={100}
+                                        maxLength={300}
                                         value={customTuitionNoteDraft}
                                         onChange={(e) =>
                                           setCustomTuitionNoteDraft(
@@ -2488,7 +2497,7 @@ export function ClassRosterPanel({
                                           );
                                           setEditingCustomTuitionId(item.id);
                                         }}
-                                        className="cursor-pointer whitespace-nowrap font-medium text-[#1D4ED8] hover:underline"
+                                        className="inline-flex min-h-[44px] cursor-pointer items-center whitespace-nowrap font-medium text-[#1D4ED8] hover:underline sm:min-h-0"
                                       >
                                         {item.customTuitionAmount !== null &&
                                         item.customTuitionAmount !== undefined

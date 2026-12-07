@@ -1478,4 +1478,222 @@ describe("tuition/service (billing cycles, invoices, VietQR, receipts, approval 
     expect(listed.summary.totalAmountExpected).toBe(2_000_000);
     expect(listed.summary.totalAmountConfirmed).toBe(1_000_000);
   });
+
+  it("reconciles TuitionPaymentBatch state, R2 receipt cleanup, cycle updates/deletes, and single-invoice edits/rejects/reopens without orphan rows or R2 leaks", async () => {
+    const deleteSpy = vi
+      .spyOn(r2Module, "deleteObjectFromR2BestEffort")
+      .mockResolvedValue(undefined);
+
+    try {
+      const tenant = await createTenant("batch-edge-integrity");
+      const s1 = await createStudent(tenant.id, "HS Batch Edge 1");
+      const s2 = await createStudent(tenant.id, "HS Batch Edge 2");
+
+      const { defaultClassGroup } = await createCourse(db, {
+        tenantId: tenant.id,
+        title: "Toán 12 Batch Edge",
+        isPublished: true,
+      });
+      await createBankAccount(db, {
+        tenantId: tenant.id,
+        bankBin: "970422",
+        bankShortName: "MBBank",
+        accountNumber: "0999888777",
+        accountHolder: "CO MAI BATCH EDGE",
+        priorityOrder: 1,
+      });
+      await updateClassGroup(db, {
+        tenantId: tenant.id,
+        classGroupId: defaultClassGroup.id,
+        billingMode: BillingMode.MONTHLY,
+        tuitionAmount: 600_000,
+        bankRoutingMode: BankRoutingMode.ROTATE_BY_CAP,
+      });
+      await db.enrollment.createMany({
+        data: [
+          { userId: s1.id, classGroupId: defaultClassGroup.id, status: EnrollmentStatus.ACTIVE },
+          { userId: s2.id, classGroupId: defaultClassGroup.id, status: EnrollmentStatus.ACTIVE },
+        ],
+      });
+
+      const cOct = await createBillingCycleAndInvoices(db, {
+        tenantId: tenant.id,
+        classGroupId: defaultClassGroup.id,
+        title: "Tháng 10/2026",
+        amount: 600_000,
+        dueDate: new Date("2026-10-10T16:59:59Z"),
+        periodMonth: "2026-10",
+      });
+      const cNov = await createBillingCycleAndInvoices(db, {
+        tenantId: tenant.id,
+        classGroupId: defaultClassGroup.id,
+        title: "Tháng 11/2026",
+        amount: 600_000,
+        dueDate: new Date("2026-11-10T16:59:59Z"),
+        periodMonth: "2026-11",
+      });
+      const cDec = await createBillingCycleAndInvoices(db, {
+        tenantId: tenant.id,
+        classGroupId: defaultClassGroup.id,
+        title: "Tháng 12/2026",
+        amount: 600_000,
+        dueDate: new Date("2026-12-10T16:59:59Z"),
+        periodMonth: "2026-12",
+      });
+
+      const s1Oct = cOct.invoices.find((i) => i.userId === s1.id)!;
+      const s1Nov = cNov.invoices.find((i) => i.userId === s1.id)!;
+      const s1Dec = cDec.invoices.find((i) => i.userId === s1.id)!;
+
+      // 1. Create UNPAID batch for Oct + Dec, then updateBillingCycle on Dec -> stale UNPAID batch MUST be cleaned up!
+      const draftBatch = await createOrGetStudentPaymentBatchQr(db, {
+        tenantId: tenant.id,
+        userId: s1.id,
+        invoiceIds: [s1Oct.id, s1Dec.id],
+      });
+      await updateBillingCycle(db, {
+        tenantId: tenant.id,
+        classGroupId: defaultClassGroup.id,
+        billingCycleId: cDec.billingCycle.id,
+        amount: 650_000,
+      });
+      const staleDraftAfterUpdate = await db.tuitionPaymentBatch.findUnique({
+        where: { id: draftBatch.batch.id },
+      });
+      expect(staleDraftAfterUpdate).toBeNull();
+
+      // 2. Create UNPAID batch for Nov + Dec, then deleteBillingCycle on Dec -> stale UNPAID batch MUST be cleaned up!
+      const draftBatch2 = await createOrGetStudentPaymentBatchQr(db, {
+        tenantId: tenant.id,
+        userId: s1.id,
+        invoiceIds: [s1Nov.id, s1Dec.id],
+      });
+      await deleteBillingCycle(db, {
+        tenantId: tenant.id,
+        classGroupId: defaultClassGroup.id,
+        billingCycleId: cDec.billingCycle.id,
+      });
+      const staleDraftAfterDelete = await db.tuitionPaymentBatch.findUnique({
+        where: { id: draftBatch2.batch.id },
+      });
+      expect(staleDraftAfterDelete).toBeNull();
+
+      // 3. Partial payment recorded on s2's Nov invoice (paidAmount = 500k) -> lowering cycle amount to 400k must NOT corrupt s2's partial-paid invoice!
+      const s2Nov = cNov.invoices.find((i) => i.userId === s2.id)!;
+      await deferOrRecordPartialTuitionInvoice(db, {
+        tenantId: tenant.id,
+        invoiceId: s2Nov.id,
+        isDeferred: false,
+        paidAmount: 500_000,
+      });
+      await updateBillingCycle(db, {
+        tenantId: tenant.id,
+        classGroupId: defaultClassGroup.id,
+        billingCycleId: cNov.billingCycle.id,
+        amount: 400_000,
+      });
+      const s2NovAfter = await db.tuitionInvoice.findUniqueOrThrow({
+        where: { id: s2Nov.id },
+      });
+      expect(s2NovAfter.amount).toBe(600_000);
+      expect(s2NovAfter.paidAmount).toBe(500_000);
+
+      // 4. Create batch for s1 Oct (600k) + s1 Nov (400k) = 1,000,000 -> submit receipt v1 -> reject -> resubmit receipt v2 MUST delete v1 from R2!
+      const activeBatch = await createOrGetStudentPaymentBatchQr(db, {
+        tenantId: tenant.id,
+        userId: s1.id,
+        invoiceIds: [s1Oct.id, s1Nov.id],
+      });
+      expect(activeBatch.batch.totalAmount).toBe(1_000_000);
+
+      // Teacher view exposes pinned bankAccount on batch even before receipt submission
+      const beforeSubmitList = await listTeacherTuitionInvoices(db, {
+        tenantId: tenant.id,
+        search: "Batch Edge 1",
+      });
+      expect(beforeSubmitList.invoices[0]?.paymentBatch?.bankAccount).not.toBeNull();
+
+      const batchKey1 = `tenants/${tenant.id}/receipts/2026/12/batch-edge-v1.webp`;
+      await submitStudentPaymentBatchReceipt(db, {
+        tenantId: tenant.id,
+        userId: s1.id,
+        batchId: activeBatch.batch.id,
+        receiptImageKey: batchKey1,
+      });
+
+      // cleanupOrphanedTuitionReceiptKey refuses to delete committed batch key
+      const keepRes = await cleanupOrphanedTuitionReceiptKey(db, {
+        tenantId: tenant.id,
+        userId: s1.id,
+        invoiceId: s1Oct.id,
+        receiptImageKey: batchKey1,
+      });
+      expect(keepRes).toEqual({ deleted: false });
+
+      // Teacher rejects BOTH invoices individually (one by one) -> batch status MUST reconcile to REJECTED so student can resubmit!
+      await rejectTuitionInvoice(db, {
+        tenantId: tenant.id,
+        invoiceId: s1Oct.id,
+        rejectReason: "Thiếu chữ ký",
+      });
+      await rejectTuitionInvoice(db, {
+        tenantId: tenant.id,
+        invoiceId: s1Nov.id,
+        rejectReason: "Thiếu chữ ký",
+      });
+      const batchAfterIndivRejects = await db.tuitionPaymentBatch.findUniqueOrThrow({
+        where: { id: activeBatch.batch.id },
+      });
+      expect(batchAfterIndivRejects.status).toBe(InvoiceStatus.REJECTED);
+
+      // Student resubmits batchKey2 -> batchKey1 MUST be deleted from R2!
+      const batchKey2 = `tenants/${tenant.id}/receipts/2026/12/batch-edge-v2.webp`;
+      await submitStudentPaymentBatchReceipt(db, {
+        tenantId: tenant.id,
+        userId: s1.id,
+        batchId: activeBatch.batch.id,
+        receiptImageKey: batchKey2,
+      });
+      expect(deleteSpy).toHaveBeenCalledWith(tenant.id, batchKey1);
+
+      // Teacher adjusts s1Oct while PENDING_REVIEW from 600k -> 500k -> batch.totalAmount syncs to 900k!
+      await adjustTuitionInvoice(db, {
+        tenantId: tenant.id,
+        invoiceId: s1Oct.id,
+        amount: 500_000,
+      });
+      const batchAfterAdjust = await db.tuitionPaymentBatch.findUniqueOrThrow({
+        where: { id: activeBatch.batch.id },
+      });
+      expect(batchAfterAdjust.totalAmount).toBe(900_000);
+
+      // Teacher approves batch -> succeeds once; second call rejects with 409 INVOICE_STATUS_CONFLICT!
+      const firstApprove = await approveTuitionPaymentBatch(db, {
+        tenantId: tenant.id,
+        batchId: activeBatch.batch.id,
+      });
+      expect(firstApprove.approvedCount).toBe(2);
+
+      await expect(
+        approveTuitionPaymentBatch(db, {
+          tenantId: tenant.id,
+          batchId: activeBatch.batch.id,
+        })
+      ).rejects.toMatchObject({ code: "INVOICE_STATUS_CONFLICT", status: 409 });
+
+      // Reopening 1 invoice from a settled batch detaches it cleanly without reverting the remaining settled invoice
+      await reopenTuitionInvoice(db, {
+        tenantId: tenant.id,
+        invoiceId: s1Oct.id,
+        reason: "Đối soát lại tháng 10",
+      });
+      const s1OctReopened = await db.tuitionInvoice.findUniqueOrThrow({
+        where: { id: s1Oct.id },
+      });
+      expect(s1OctReopened.status).toBe(InvoiceStatus.REJECTED);
+      expect(s1OctReopened.paymentBatchId).toBeNull();
+    } finally {
+      deleteSpy.mockRestore();
+    }
+  });
 });

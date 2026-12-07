@@ -293,7 +293,10 @@ export function groupTeacherInvoicesForDisplay<
         batch.rejectReason ??
         members.find((m) => m.rejectReason)?.rejectReason ??
         null,
-      bankAccount: members.find((m) => m.bankAccount)?.bankAccount ?? null,
+      bankAccount:
+        batch.bankAccount ??
+        members.find((m) => m.bankAccount)?.bankAccount ??
+        null,
       latestUpdatedAt,
     });
   }

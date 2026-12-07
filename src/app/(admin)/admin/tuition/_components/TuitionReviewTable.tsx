@@ -85,6 +85,24 @@ function isApprovable(status: InvoiceStatus): boolean {
 
 const isSettled = isTuitionInvoiceSettled;
 
+function toVnDateInputValue(iso: string | null): string {
+  if (!iso) return "";
+  const parsed = new Date(iso);
+  if (Number.isNaN(parsed.getTime())) return "";
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Ho_Chi_Minh",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(parsed);
+}
+
+function parseVnDateEndIso(dateStr: string): string | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return null;
+  const parsed = new Date(`${dateStr}T23:59:59+07:00`);
+  return Number.isNaN(parsed.getTime()) ? null : parsed.toISOString();
+}
+
 export function TuitionReviewTable({
   invoices,
   summary,
@@ -244,10 +262,8 @@ export function TuitionReviewTable({
     setModalFeedback(null);
     setApplyToFutureMonths(false);
     setShowDebtBox(Boolean(options?.openDebt));
-    setDebtDeferred(invoice.isDeferred || true);
-    setDebtDueDateStr(
-      invoice.debtDueDate ? invoice.debtDueDate.slice(0, 10) : ""
-    );
+    setDebtDeferred(invoice.isDeferred || (invoice.paidAmount ?? 0) === 0);
+    setDebtDueDateStr(toVnDateInputValue(invoice.debtDueDate));
     setDebtPaidAmountStr(String(invoice.paidAmount ?? 0));
     setDebtNote(invoice.debtNote ?? "");
     setShowBatchRejectBox(false);
@@ -596,7 +612,7 @@ export function TuitionReviewTable({
   return (
     <div className="space-y-4">
       {/* Unified interactive 6-metric KPI ribbon (click any metric to filter immediately) */}
-      <div className="wdh-card grid grid-cols-2 divide-y divide-[#E2E8F0] overflow-hidden sm:grid-cols-3 sm:divide-x xl:grid-cols-6 xl:divide-y-0">
+      <div className="wdh-card grid grid-cols-2 gap-px overflow-hidden bg-[#E2E8F0] sm:grid-cols-3 xl:grid-cols-6">
         {(
           [
             {
@@ -883,7 +899,7 @@ export function TuitionReviewTable({
               </button>
             )}
 
-            <div className="grid w-full grid-cols-2 gap-1 rounded-lg bg-[#E5EBF3] p-1 sm:inline-flex sm:w-auto">
+            <div className="hidden gap-1 rounded-lg bg-[#E5EBF3] p-1 sm:inline-flex sm:w-auto">
               <button
                 type="button"
                 onClick={() => setViewMode("table")}
@@ -912,26 +928,28 @@ export function TuitionReviewTable({
           </div>
         </div>
 
-        {/* Compact single-row card color legend (only in card mode; satisfies UI clarity & E2E guard) */}
-        {viewMode === "cards" && (
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-[#E2E8F0] bg-white px-4 py-2 text-xs text-[#475569]">
-            <span className="shrink-0 whitespace-nowrap font-semibold text-[#334155]">
-              Chú thích màu thẻ:
-            </span>
-            <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap">
-              <span className="h-2.5 w-2.5 shrink-0 rounded-sm border border-[#94A3B8] bg-white" aria-hidden="true" />
-              <span><strong className="font-semibold text-[#0F172A]">Trắng:</strong> Chưa nộp / Từ chối</span>
-            </span>
-            <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap">
-              <span className="h-2.5 w-2.5 shrink-0 rounded-sm border border-[#F59E0B] bg-[#FEF3C7]" aria-hidden="true" />
-              <span><strong className="font-semibold text-[#B45309]">Vàng:</strong> Chờ duyệt</span>
-            </span>
-            <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap">
-              <span className="h-2.5 w-2.5 shrink-0 rounded-sm border border-[#10B981] bg-[#ECFDF5]" aria-hidden="true" />
-              <span><strong className="font-semibold text-[#047857]">Xanh:</strong> Đã xác nhận</span>
-            </span>
-          </div>
-        )}
+        {/* Compact single-row color legend (shown across both table & card modes for row/card surface clarity) */}
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-[#E2E8F0] bg-white px-4 py-2 text-xs text-[#475569]">
+          <span className="shrink-0 whitespace-nowrap font-semibold text-[#334155]">
+            Chú thích màu thẻ:
+          </span>
+          <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap">
+            <span className="h-2.5 w-2.5 shrink-0 rounded-sm border border-[#94A3B8] bg-white" aria-hidden="true" />
+            <span><strong className="font-semibold text-[#0F172A]">Trắng:</strong> Chưa nộp / Từ chối</span>
+          </span>
+          <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap">
+            <span className="h-2.5 w-2.5 shrink-0 rounded-sm border border-[#F59E0B] bg-[#FEF3C7]" aria-hidden="true" />
+            <span><strong className="font-semibold text-[#B45309]">Vàng:</strong> Chờ duyệt</span>
+          </span>
+          <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap">
+            <span className="h-2.5 w-2.5 shrink-0 rounded-sm border border-[#10B981] bg-[#ECFDF5]" aria-hidden="true" />
+            <span><strong className="font-semibold text-[#047857]">Xanh:</strong> Đã xác nhận</span>
+          </span>
+          <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap">
+            <span className="h-2.5 w-2.5 shrink-0 rounded-sm border border-[#7C3AED] bg-[#F5F3FF]" aria-hidden="true" />
+            <span><strong className="font-semibold text-[#6D28D9]">Tím:</strong> Đang ghi nợ</span>
+          </span>
+        </div>
       </section>
 
       {/* Results list */}
@@ -968,8 +986,13 @@ export function TuitionReviewTable({
             </div>
           )}
         </div>
-      ) : viewMode === "cards" ? (
-        <div className="grid min-w-0 gap-3.5 sm:grid-cols-2 2xl:grid-cols-3">
+      ) : (
+        <>
+        <div
+          className={`${
+            viewMode === "cards" ? "grid" : "grid sm:hidden"
+          } min-w-0 gap-3.5 sm:grid-cols-2 2xl:grid-cols-3`}
+        >
           {paginatedDisplayItems.items.map((item) => {
             if (item.kind === "batch") {
               const student = item.primaryInvoice.student;
@@ -1064,22 +1087,20 @@ export function TuitionReviewTable({
                               ? member.remainingAmount
                               : member.amount;
                           return (
-                            <div
+                            <button
                               key={member.id}
-                              className="flex items-center justify-between gap-2 text-[11px]"
+                              type="button"
+                              onClick={() =>
+                                openDetailModal(member, {
+                                  fromBatchId: item.batch.id,
+                                })
+                              }
+                              className="flex min-h-[44px] w-full cursor-pointer items-center justify-between gap-2 rounded-md px-2 py-1 text-[11px] transition-colors hover:bg-[#F1F5F9] sm:min-h-[28px]"
                             >
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  openDetailModal(member, {
-                                    fromBatchId: item.batch.id,
-                                  })
-                                }
-                                className="min-w-0 truncate text-left font-medium text-[#18181B] hover:text-[#1D4ED8] hover:underline"
-                              >
+                              <span className="min-w-0 truncate text-left font-medium text-[#18181B] hover:text-[#1D4ED8]">
                                 {member.billingCycle?.title ??
                                   member.classGroup.name}
-                              </button>
+                              </span>
                               <span className="shrink-0 font-mono font-semibold text-[#18181B] tabular-nums">
                                 {formatVnd(displayMemberAmount)}
                                 {!memberSettled && member.paidAmount > 0 && (
@@ -1088,7 +1109,7 @@ export function TuitionReviewTable({
                                   </span>
                                 )}
                               </span>
-                            </div>
+                            </button>
                           );
                         })}
                       </div>
@@ -1138,7 +1159,7 @@ export function TuitionReviewTable({
                     </div>
                   </div>
 
-                  <div className="mt-3.5 flex items-center justify-between gap-2 border-t border-[#E2E8F0] pt-2.5">
+                  <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2 border-t border-[#E2E8F0] pt-2.5">
                     <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-xs text-[#52525B]">
                       {item.receiptImageUrl ? (
                         <span className="inline-flex items-center gap-1 font-medium text-[#1D4ED8]">
@@ -1154,10 +1175,10 @@ export function TuitionReviewTable({
                     </div>
 
                     <div
-                      className="flex shrink-0 items-center gap-1.5"
+                      className="flex flex-wrap items-center gap-1.5"
                       onClick={(e) => e.stopPropagation()}
                     >
-                      {!item.isFullySettled && (
+                      {item.reviewStatus === "PENDING_REVIEW" && (
                         <button
                           type="button"
                           disabled={busyKey !== null}
@@ -1327,7 +1348,7 @@ export function TuitionReviewTable({
                 </div>
 
                 {/* Card footer with quick 1-click approve */}
-                <div className="mt-3.5 flex items-center justify-between gap-2 border-t border-[#E2E8F0] pt-2.5">
+                <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2 border-t border-[#E2E8F0] pt-2.5">
                   <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-xs text-[#52525B]">
                     {inv.receiptImageUrl ? (
                       <span className="inline-flex items-center gap-1 font-medium text-[#1D4ED8]">
@@ -1343,7 +1364,7 @@ export function TuitionReviewTable({
                   </div>
 
                   <div
-                    className="flex shrink-0 items-center gap-1.5"
+                    className="flex flex-wrap items-center gap-1.5"
                     onClick={(e) => e.stopPropagation()}
                   >
                     {inv.reviewStatus === "PENDING_REVIEW" && (
@@ -1369,9 +1390,9 @@ export function TuitionReviewTable({
                       type="button"
                       onClick={() => openDetailModal(inv, { openAdjust: true })}
                       title="Sửa số tiền học phí cho học sinh này"
-                      className="inline-flex min-h-[44px] cursor-pointer items-center gap-1 rounded-md border border-[#BFDBFE] bg-[#EFF6FF] px-2.5 py-1 text-xs font-medium text-[#1D4ED8] hover:bg-[#DBEAFE] sm:min-h-[36px]"
+                      className="inline-flex min-h-[44px] shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-md border border-[#BFDBFE] bg-[#EFF6FF] px-2.5 py-1 text-xs font-medium text-[#1D4ED8] hover:bg-[#DBEAFE] sm:min-h-[36px]"
                     >
-                      <SlidersHorizontal className="h-3.5 w-3.5" />
+                      <SlidersHorizontal className="h-3.5 w-3.5 shrink-0" />
                       <span>Sửa tiền</span>
                     </button>
 
@@ -1388,8 +1409,9 @@ export function TuitionReviewTable({
             );
           })}
         </div>
-      ) : (
-        <div className="wdh-card overflow-x-auto">
+
+        {viewMode === "table" && (
+        <div className="wdh-card hidden overflow-x-auto sm:block">
           <table className="w-full min-w-[920px] text-left text-sm">
             <thead className="border-b border-[#E2E8F0] bg-[#F8FAFC] text-[11px] font-semibold uppercase tracking-[0.04em] text-[#475569]">
               <tr>
@@ -1475,7 +1497,7 @@ export function TuitionReviewTable({
                             <button
                               type="button"
                               onClick={() => toggleExpandBatch(item.batch.id)}
-                              className="inline-flex cursor-pointer items-center gap-0.5 rounded px-1.5 py-0.5 text-[11px] font-medium text-[#475569] hover:bg-black/5 hover:text-[#0F172A]"
+                              className="inline-flex min-h-[44px] cursor-pointer items-center gap-0.5 rounded px-1.5 py-0.5 text-[11px] font-medium text-[#475569] hover:bg-black/5 hover:text-[#0F172A] sm:min-h-[28px]"
                             >
                               <span>
                                 {isExpanded
@@ -1547,7 +1569,7 @@ export function TuitionReviewTable({
                         </td>
                         <td className="px-3 py-3">
                           <div className="flex flex-nowrap items-center justify-end gap-1.5">
-                            {!item.isFullySettled && (
+                            {item.reviewStatus === "PENDING_REVIEW" && (
                               <button
                                 type="button"
                                 disabled={busyKey !== null}
@@ -1638,9 +1660,9 @@ export function TuitionReviewTable({
                                         fromBatchId: item.batch.id,
                                       })
                                     }
-                                    className="inline-flex min-h-[36px] cursor-pointer items-center gap-1 rounded-md border border-[#BFDBFE] bg-[#EFF6FF] px-2 py-1 text-[11px] font-medium text-[#1D4ED8] hover:bg-[#DBEAFE]"
+                                    className="inline-flex min-h-[44px] cursor-pointer items-center gap-1 whitespace-nowrap rounded-md border border-[#BFDBFE] bg-[#EFF6FF] px-2 py-1 text-[11px] font-medium text-[#1D4ED8] hover:bg-[#DBEAFE] sm:min-h-[36px]"
                                   >
-                                    <SlidersHorizontal className="h-3 w-3" />
+                                    <SlidersHorizontal className="h-3 w-3 shrink-0" />
                                     <span>Sửa tiền</span>
                                   </button>
                                   <button
@@ -1650,7 +1672,7 @@ export function TuitionReviewTable({
                                         fromBatchId: item.batch.id,
                                       })
                                     }
-                                    className="inline-flex min-h-[36px] cursor-pointer items-center rounded-md border border-[#CBD5E1] bg-white px-2 py-1 text-[11px] font-medium text-[#0F172A] hover:bg-[#F8FAFC]"
+                                    className="inline-flex min-h-[44px] cursor-pointer items-center whitespace-nowrap rounded-md border border-[#CBD5E1] bg-white px-2 py-1 text-[11px] font-medium text-[#0F172A] hover:bg-[#F8FAFC] sm:min-h-[36px]"
                                   >
                                     Chi tiết lẻ
                                   </button>
@@ -1810,6 +1832,8 @@ export function TuitionReviewTable({
             </tbody>
           </table>
         </div>
+        )}
+        </>
       )}
 
       {!loading && paginatedDisplayItems.totalPages > 1 && (
@@ -1943,7 +1967,7 @@ export function TuitionReviewTable({
                             )
                           }
                           aria-label="Thu nhỏ ảnh"
-                          className="inline-flex h-10 w-10 cursor-pointer items-center justify-center rounded-md text-[#334155] hover:bg-[#F1F5F9] sm:h-7 sm:w-7"
+                          className="inline-flex h-11 w-11 cursor-pointer items-center justify-center rounded-md text-[#334155] hover:bg-[#F1F5F9] sm:h-7 sm:w-7"
                         >
                           <ZoomOut className="h-3.5 w-3.5" />
                         </button>
@@ -1958,7 +1982,7 @@ export function TuitionReviewTable({
                             )
                           }
                           aria-label="Phóng to ảnh"
-                          className="inline-flex h-10 w-10 cursor-pointer items-center justify-center rounded-md text-[#334155] hover:bg-[#F1F5F9] sm:h-7 sm:w-7"
+                          className="inline-flex h-11 w-11 cursor-pointer items-center justify-center rounded-md text-[#334155] hover:bg-[#F1F5F9] sm:h-7 sm:w-7"
                         >
                           <ZoomIn className="h-3.5 w-3.5" />
                         </button>
@@ -2096,7 +2120,7 @@ export function TuitionReviewTable({
                 {/* Primary Batch Approve / Reject Actions */}
                 <div className="space-y-3 px-5 py-3.5">
                   <div className="flex flex-wrap gap-2">
-                    {!activeBatch.isFullySettled && (
+                    {activeBatch.reviewStatus === "PENDING_REVIEW" && (
                       <button
                         type="button"
                         disabled={busyKey !== null}
@@ -2144,6 +2168,16 @@ export function TuitionReviewTable({
                         </span>
                       </div>
                     )}
+
+                    {!activeBatch.isFullySettled &&
+                      activeBatch.reviewStatus !== "PENDING_REVIEW" && (
+                        <div className="flex flex-1 items-center gap-1.5 rounded-lg border border-[#CBD5E1] bg-[#F8FAFC] px-3 py-2 text-xs font-medium text-[#475569]">
+                          <Clock className="h-4 w-4 shrink-0" />
+                          <span>
+                            Gói gộp chưa có minh chứng hợp lệ chờ duyệt. Bạn có thể bấm &ldquo;Chi tiết&rdquo; từng tháng bên dưới để xử lý ngoại lệ.
+                          </span>
+                        </div>
+                      )}
                   </div>
 
                   {showBatchRejectBox && (
@@ -2166,7 +2200,7 @@ export function TuitionReviewTable({
                         <button
                           type="button"
                           onClick={() => setShowBatchRejectBox(false)}
-                          className="min-h-[36px] cursor-pointer rounded-md px-3 py-1 text-xs font-medium text-[#475569]"
+                          className="min-h-[44px] cursor-pointer rounded-md px-3 py-1 text-xs font-medium text-[#475569] sm:min-h-[36px]"
                         >
                           Hủy
                         </button>
@@ -2186,7 +2220,7 @@ export function TuitionReviewTable({
                               { inModal: true }
                             )
                           }
-                          className="min-h-[36px] cursor-pointer rounded-md bg-[#B91C1C] px-3.5 py-1 text-xs font-semibold text-white hover:bg-[#991B1B] disabled:opacity-50"
+                          className="min-h-[44px] cursor-pointer rounded-md bg-[#B91C1C] px-3.5 py-1 text-xs font-semibold text-white hover:bg-[#991B1B] disabled:opacity-50 sm:min-h-[36px]"
                         >
                           Gửi từ chối cả gói
                         </button>
@@ -2242,9 +2276,9 @@ export function TuitionReviewTable({
                                   fromBatchId: activeBatch.batch.id,
                                 })
                               }
-                              className="inline-flex min-h-[36px] cursor-pointer items-center gap-1 rounded-md border border-[#BFDBFE] bg-[#EFF6FF] px-2.5 py-1 text-[11px] font-medium text-[#1D4ED8] hover:bg-[#DBEAFE]"
+                              className="inline-flex min-h-[44px] cursor-pointer items-center gap-1 whitespace-nowrap rounded-md border border-[#BFDBFE] bg-[#EFF6FF] px-2.5 py-1 text-[11px] font-medium text-[#1D4ED8] hover:bg-[#DBEAFE] sm:min-h-[36px]"
                             >
-                              <SlidersHorizontal className="h-3 w-3" />
+                              <SlidersHorizontal className="h-3 w-3 shrink-0" />
                               <span>Sửa tiền</span>
                             </button>
                             <button
@@ -2254,7 +2288,7 @@ export function TuitionReviewTable({
                                   fromBatchId: activeBatch.batch.id,
                                 })
                               }
-                              className="inline-flex min-h-[36px] cursor-pointer items-center rounded-md border border-[#CBD5E1] bg-white px-2.5 py-1 text-[11px] font-medium text-[#0F172A] hover:bg-[#F8FAFC]"
+                              className="inline-flex min-h-[44px] cursor-pointer items-center whitespace-nowrap rounded-md border border-[#CBD5E1] bg-white px-2.5 py-1 text-[11px] font-medium text-[#0F172A] hover:bg-[#F8FAFC] sm:min-h-[36px]"
                             >
                               Chi tiết
                             </button>
@@ -2290,7 +2324,7 @@ export function TuitionReviewTable({
                   <button
                     type="button"
                     onClick={() => openBatchModal(returnToBatchId)}
-                    className="mb-1 inline-flex cursor-pointer items-center gap-1 rounded-md text-xs font-semibold text-[#1D4ED8] hover:underline"
+                    className="mb-1 inline-flex min-h-[44px] cursor-pointer items-center gap-1 rounded-md text-xs font-semibold text-[#1D4ED8] hover:underline sm:min-h-[32px]"
                   >
                     <ArrowLeft className="h-3.5 w-3.5" />
                     <span>Quay lại gói nộp gộp</span>
@@ -2359,7 +2393,7 @@ export function TuitionReviewTable({
                           }
                           aria-label="Thu nhỏ ảnh"
                           title="Thu nhỏ"
-                          className="inline-flex h-10 w-10 cursor-pointer items-center justify-center rounded-md text-[#334155] hover:bg-[#F1F5F9] sm:h-7 sm:w-7"
+                          className="inline-flex h-11 w-11 cursor-pointer items-center justify-center rounded-md text-[#334155] hover:bg-[#F1F5F9] sm:h-7 sm:w-7"
                         >
                           <ZoomOut className="h-3.5 w-3.5" />
                         </button>
@@ -2373,7 +2407,7 @@ export function TuitionReviewTable({
                           }
                           aria-label="Phóng to ảnh"
                           title="Phóng to"
-                          className="inline-flex h-10 w-10 cursor-pointer items-center justify-center rounded-md text-[#334155] hover:bg-[#F1F5F9] sm:h-7 sm:w-7"
+                          className="inline-flex h-11 w-11 cursor-pointer items-center justify-center rounded-md text-[#334155] hover:bg-[#F1F5F9] sm:h-7 sm:w-7"
                         >
                           <ZoomIn className="h-3.5 w-3.5" />
                         </button>
@@ -2644,7 +2678,8 @@ export function TuitionReviewTable({
                         </strong>
                       </p>
 
-                      {!isSettled(activeInvoice.paymentBatch.status) && (
+                      {activeInvoice.paymentBatch.status ===
+                        InvoiceStatus.PENDING_REVIEW && (
                         <div className="flex flex-wrap gap-2 pt-1">
                           <button
                             type="button"
@@ -2656,7 +2691,7 @@ export function TuitionReviewTable({
                                 { inModal: true }
                               )
                             }
-                            className="inline-flex min-h-[38px] cursor-pointer items-center gap-1.5 rounded-lg bg-[#047857] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#065F46] disabled:opacity-60"
+                            className="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-lg bg-[#047857] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#065F46] disabled:opacity-60 sm:min-h-[38px]"
                           >
                             <CheckCheck className="h-4 w-4" />
                             <span>
@@ -2665,20 +2700,17 @@ export function TuitionReviewTable({
                             </span>
                           </button>
 
-                          {activeInvoice.paymentBatch.status ===
-                            InvoiceStatus.PENDING_REVIEW && (
-                            <button
-                              type="button"
-                              disabled={busyKey !== null}
-                              onClick={() =>
-                                setShowBatchRejectBox((prev) => !prev)
-                              }
-                              className="inline-flex min-h-[38px] cursor-pointer items-center gap-1.5 rounded-lg border border-[#FECACA] bg-white px-3 py-1.5 text-xs font-semibold text-[#B91C1C] hover:bg-[#FEF2F2] disabled:opacity-60"
-                            >
-                              <X className="h-3.5 w-3.5" />
-                              <span>Từ chối cả gói gộp</span>
-                            </button>
-                          )}
+                          <button
+                            type="button"
+                            disabled={busyKey !== null}
+                            onClick={() =>
+                              setShowBatchRejectBox((prev) => !prev)
+                            }
+                            className="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-lg border border-[#FECACA] bg-white px-3 py-1.5 text-xs font-semibold text-[#B91C1C] hover:bg-[#FEF2F2] disabled:opacity-60 sm:min-h-[38px]"
+                          >
+                            <X className="h-3.5 w-3.5" />
+                            <span>Từ chối cả gói gộp</span>
+                          </button>
                         </div>
                       )}
 
@@ -2704,7 +2736,7 @@ export function TuitionReviewTable({
                             <button
                               type="button"
                               onClick={() => setShowBatchRejectBox(false)}
-                              className="min-h-[36px] cursor-pointer rounded-md px-3 py-1 text-xs font-medium text-[#52525B]"
+                              className="min-h-[44px] cursor-pointer rounded-md px-3 py-1 text-xs font-medium text-[#52525B] sm:min-h-[36px]"
                             >
                               Hủy
                             </button>
@@ -2724,7 +2756,7 @@ export function TuitionReviewTable({
                                   { inModal: true }
                                 )
                               }
-                              className="min-h-[36px] cursor-pointer rounded-md bg-[#B91C1C] px-3.5 py-1 text-xs font-semibold text-white hover:bg-[#991B1B] disabled:opacity-50"
+                              className="min-h-[44px] cursor-pointer rounded-md bg-[#B91C1C] px-3.5 py-1 text-xs font-semibold text-white hover:bg-[#991B1B] disabled:opacity-50 sm:min-h-[36px]"
                             >
                               Gửi từ chối cả gói
                             </button>
@@ -2878,12 +2910,13 @@ export function TuitionReviewTable({
                                 const next = !prev;
                                 if (next) {
                                   setDebtDeferred(
-                                    activeInvoice.isDeferred || true
+                                    activeInvoice.isDeferred ||
+                                      (activeInvoice.paidAmount ?? 0) === 0
                                   );
                                   setDebtDueDateStr(
-                                    activeInvoice.debtDueDate
-                                      ? activeInvoice.debtDueDate.slice(0, 10)
-                                      : ""
+                                    toVnDateInputValue(
+                                      activeInvoice.debtDueDate
+                                    )
                                   );
                                   setDebtPaidAmountStr(
                                     String(activeInvoice.paidAmount ?? 0)
@@ -3093,7 +3126,7 @@ export function TuitionReviewTable({
                             onChange={(e) =>
                               setDebtPaidAmountStr(e.target.value)
                             }
-                            className="mt-1 min-h-[40px] w-full rounded-lg border border-[#DDD6FE] bg-white px-3 text-sm font-mono font-semibold text-[#18181B] tabular-nums"
+                            className="mt-1 min-h-[44px] w-full rounded-lg border border-[#DDD6FE] bg-white px-3 text-sm font-mono font-semibold text-[#18181B] tabular-nums sm:min-h-[40px]"
                           />
                           <p className="mt-1 text-[11px] text-[#5B21B6] tabular-nums">
                             Còn nợ:{" "}
@@ -3122,7 +3155,7 @@ export function TuitionReviewTable({
                             value={debtDueDateStr}
                             disabled={!debtDeferred}
                             onChange={(e) => setDebtDueDateStr(e.target.value)}
-                            className="mt-1 min-h-[40px] w-full rounded-lg border border-[#DDD6FE] bg-white px-3 text-sm text-[#18181B] disabled:opacity-50"
+                            className="mt-1 min-h-[44px] w-full rounded-lg border border-[#DDD6FE] bg-white px-3 text-sm text-[#18181B] disabled:opacity-50 sm:min-h-[40px]"
                           />
                           <p className="mt-1 text-[11px] text-[#52525B]">
                             Bỏ trống = cho nợ đến khi học sinh đóng gộp.
@@ -3144,7 +3177,7 @@ export function TuitionReviewTable({
                           value={debtNote}
                           onChange={(e) => setDebtNote(e.target.value)}
                           placeholder="VD: Phụ huynh xin nợ tháng này, đóng gộp cùng tháng sau..."
-                          className="mt-1 min-h-[40px] w-full rounded-lg border border-[#DDD6FE] bg-white px-3 text-sm text-[#18181B]"
+                          className="mt-1 min-h-[44px] w-full rounded-lg border border-[#DDD6FE] bg-white px-3 text-sm text-[#18181B] sm:min-h-[40px]"
                         />
                       </div>
 
@@ -3162,7 +3195,10 @@ export function TuitionReviewTable({
                             busyKey !== null ||
                             !Number.isInteger(Number(debtPaidAmountStr)) ||
                             Number(debtPaidAmountStr) < 0 ||
-                            Number(debtPaidAmountStr) >= activeInvoice.amount
+                            Number(debtPaidAmountStr) >= activeInvoice.amount ||
+                            (debtDeferred &&
+                              debtDueDateStr.trim() !== "" &&
+                              parseVnDateEndIso(debtDueDateStr) === null)
                           }
                           onClick={() =>
                             void handleInvoiceAction(
@@ -3172,9 +3208,7 @@ export function TuitionReviewTable({
                                 isDeferred: debtDeferred,
                                 debtDueDate:
                                   debtDeferred && debtDueDateStr
-                                    ? new Date(
-                                        `${debtDueDateStr}T23:59:59+07:00`
-                                      ).toISOString()
+                                    ? parseVnDateEndIso(debtDueDateStr)
                                     : null,
                                 debtNote: debtNote.trim() || null,
                                 paidAmount: Number(debtPaidAmountStr) || 0,

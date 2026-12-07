@@ -549,6 +549,7 @@ const DOMAIN_DATA_COUNT_SELECT = {
   enrollments: true,
   examAttempts: true,
   tuitionInvoices: true,
+  tuitionPaymentBatches: true,
   createdClassSessions: true,
   studentAttendanceRecords: true,
   markedAttendanceRecords: true,
@@ -558,6 +559,7 @@ function hasAnyDomainRecords(counts: {
   enrollments: number;
   examAttempts: number;
   tuitionInvoices: number;
+  tuitionPaymentBatches: number;
   createdClassSessions: number;
   studentAttendanceRecords: number;
   markedAttendanceRecords: number;
@@ -566,6 +568,7 @@ function hasAnyDomainRecords(counts: {
     counts.enrollments > 0 ||
     counts.examAttempts > 0 ||
     counts.tuitionInvoices > 0 ||
+    counts.tuitionPaymentBatches > 0 ||
     counts.createdClassSessions > 0 ||
     counts.studentAttendanceRecords > 0 ||
     counts.markedAttendanceRecords > 0

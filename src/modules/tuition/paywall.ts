@@ -125,38 +125,46 @@ export function evaluateClassPaywallFromRecords(input: {
       };
     }
 
+    if (
+      unsettledOneTime.length > 0 &&
+      unsettledOneTime.every((inv) => isInvoiceDeferredCurrently(inv, now))
+    ) {
+      let nearestDeferredDue: Date | null = null;
+      for (const inv of unsettledOneTime) {
+        if (
+          inv.debtDueDate &&
+          (nearestDeferredDue === null ||
+            inv.debtDueDate.getTime() < nearestDeferredDue.getTime())
+        ) {
+          nearestDeferredDue = inv.debtDueDate;
+        }
+      }
+      return {
+        unlocked: true,
+        reason: "DEFERRED_DEBT",
+        overdueInvoiceId: null,
+        graceEndsAt: nearestDeferredDue,
+      };
+    }
+
+    const blockingOneTime =
+      unsettledOneTime.find((inv) => !isInvoiceDeferredCurrently(inv, now)) ??
+      unsettledOneTime[0];
+
     return {
       unlocked: false,
       reason: "ONE_TIME_UNPAID",
-      overdueInvoiceId: unsettledOneTime[0]?.id ?? null,
+      overdueInvoiceId: blockingOneTime?.id ?? null,
       graceEndsAt: null,
     };
   }
 
   // MONTHLY mode
-  if (settledInvoices.length === 0) {
+  const hasAnyActiveDeferral = unsettledInvoices.some((inv) =>
+    isInvoiceDeferredCurrently(inv, now)
+  );
+  if (settledInvoices.length === 0 && !hasAnyActiveDeferral) {
     if (unsettledInvoices.length > 0) {
-      const allUnsettledDeferred = unsettledInvoices.every((inv) =>
-        isInvoiceDeferredCurrently(inv, now)
-      );
-      if (allUnsettledDeferred) {
-        let nearestDeferredDue: Date | null = null;
-        for (const inv of unsettledInvoices) {
-          if (
-            inv.debtDueDate &&
-            (nearestDeferredDue === null ||
-              inv.debtDueDate.getTime() < nearestDeferredDue.getTime())
-          ) {
-            nearestDeferredDue = inv.debtDueDate;
-          }
-        }
-        return {
-          unlocked: true,
-          reason: "DEFERRED_DEBT",
-          overdueInvoiceId: null,
-          graceEndsAt: nearestDeferredDue,
-        };
-      }
       return {
         unlocked: false,
         reason: "FIRST_PAYMENT_REQUIRED",
