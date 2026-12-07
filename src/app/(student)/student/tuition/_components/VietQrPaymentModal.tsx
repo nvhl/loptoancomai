@@ -212,8 +212,10 @@ export function VietQrPaymentModal({
   }
 
   async function cleanupOrphanReceipt(receiptImageKey: string) {
+    const targetInvoiceId = invoice?.id ?? batchInvoices?.[0]?.id;
+    if (!targetInvoiceId) return;
     try {
-      await fetch(`/api/student/tuition/invoices/${invoice.id}/receipt`, {
+      await fetch(`/api/student/tuition/invoices/${targetInvoiceId}/receipt`, {
         method: "DELETE",
         headers: { "Content-Type": "application/json" },
         keepalive: true,
